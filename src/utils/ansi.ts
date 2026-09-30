@@ -53,18 +53,46 @@ export function isEffectivelyEmpty(rawLine: string): boolean {
 export function ansiToHtml(text: string): string {
   if (!text) return ''
 
-  // 1. Escape HTML first to prevent XSS
-  let str = escapeHtml(text)
+  // 1. Extract URLs first, including URLs with internal ANSI formatting (e.g. Vite bolding ports: http://localhost:[1m41399[22m/)
+  const urlTokens: Array<{ token: string; cleanUrl: string }> = []
+  let tokenCounter = 0
 
-  // 2. Strip non-color ANSI control sequences (e.g. cursor position, clear line)
+  // Matches http:// or https:// and continues through URL characters OR embedded ANSI codes
+  const urlWithAnsiRegex = /https?:\/\/(?:[^\s"'<>]|(?:\x1b|\u001b)?\[[0-9;]+m)+/g
+
+  const processed = text.replace(urlWithAnsiRegex, (fullMatch) => {
+    // Separate trailing ANSI codes (e.g. [39m or [0m closing color tags at the end of the URL)
+    let trailingAnsi = ''
+    let urlPart = fullMatch.replace(/(?:(?:\x1b|\u001b)?\[[0-9;]+m)+$/, (match) => {
+      trailingAnsi = match
+      return ''
+    })
+
+    // Separate trailing punctuation (like comma, dot, parenthesis, semicolon)
+    let trailingPunct = ''
+    urlPart = urlPart.replace(/[.,;)]+$/, (punct) => {
+      trailingPunct = punct
+      return ''
+    })
+
+    const cleanUrl = stripAnsi(urlPart)
+    const token = `___URL_TOKEN_${tokenCounter++}___`
+    urlTokens.push({ token, cleanUrl })
+
+    return token + trailingPunct + trailingAnsi
+  })
+
+  // 2. Escape HTML to prevent XSS
+  let str = escapeHtml(processed)
+
+  // 3. Strip non-color ANSI control sequences (e.g. cursor position, clear line)
   str = str.replace(/(?:\x1b|\u001b)\[[0-9;]*[A-HJKSTfhilmnsu]/g, (match) => {
     if (match.endsWith('m')) return match
     return ''
   })
 
-  // 3. Process color & style sequences
+  // 4. Process color & style sequences
   let openSpanCount = 0
-  // Matches both \x1b[...m and literal [...m
   const colorRegex = /(?:\x1b\[|\u001b\[|\[)([0-9;]+)m/g
 
   str = str.replace(colorRegex, (_, codesStr) => {
@@ -112,11 +140,12 @@ export function ansiToHtml(text: string): string {
     openSpanCount--
   }
 
-  // 4. Linkify URLs (http:// or https://)
-  str = str.replace(
-    /(https?:\/\/[^\s<"']+)/g,
-    '<a href="$1" data-url="$1" class="console-url text-[#38bdf8] hover:text-white underline underline-offset-2 cursor-pointer">$1</a>'
-  )
+  // 5. Restore URL tokens as full, clickable links
+  for (const { token, cleanUrl } of urlTokens) {
+    const escapedCleanUrl = escapeHtml(cleanUrl)
+    const linkHtml = `<a href="${escapedCleanUrl}" data-url="${escapedCleanUrl}" class="console-url text-[#38bdf8] hover:text-white underline underline-offset-2 cursor-pointer font-semibold">${escapedCleanUrl}</a>`
+    str = str.replace(token, linkHtml)
+  }
 
   return str
 }
