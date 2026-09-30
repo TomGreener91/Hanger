@@ -27,6 +27,8 @@ export const api = {
   pullPortal: (projectId: string) => ipcRenderer.invoke('project:pull-portal', projectId),
   pushPortal: (projectId: string, portalData?: any) => ipcRenderer.invoke('project:push-portal', projectId, portalData),
   syncPortal: (projectId: string) => ipcRenderer.invoke('project:sync-portal', projectId),
+  resolvePortalConflict: (projectId: string, resolutions: Record<string, 'local' | 'remote' | 'both'>) =>
+    ipcRenderer.invoke('project:resolve-portal-conflict', projectId, resolutions),
   runScript: (projectId: string, scriptName: string) => ipcRenderer.invoke('project:run-script', projectId, scriptName),
   stopScript: (projectId: string) => ipcRenderer.invoke('project:stop-script', projectId),
   onScriptOutput: (callback: (data: { projectId: string; scriptName: string; data: string; isError: boolean }) => void) => {

@@ -24,6 +24,10 @@ const props = defineProps<{
   globalNetworkRoot: string
 }>()
 
+const emit = defineEmits<{
+  (e: 'hub-conflict', conflicts: any[]): void
+}>()
+
 const gitStatus = ref<GitStatus>({
   branch: 'loading...',
   isClean: true,
@@ -190,7 +194,14 @@ async function handleSaveLink() {
   isSyncingLinks.value = true
   try {
     const res = await apiService.saveLinks(props.project.id, links.value)
-    isServerSynced.value = res.serverSynced
+    if (res && res.conflict && Array.isArray(res.conflicts)) {
+      emit('hub-conflict', res.conflicts)
+    } else if (res && res.links) {
+      links.value = res.links
+      isServerSynced.value = res.serverSynced
+    } else {
+      isServerSynced.value = res.serverSynced
+    }
   } finally {
     isSyncingLinks.value = false
   }
@@ -207,7 +218,14 @@ async function handleDeleteLink(id: string) {
   isSyncingLinks.value = true
   try {
     const res = await apiService.saveLinks(props.project.id, links.value)
-    isServerSynced.value = res.serverSynced
+    if (res && res.conflict && Array.isArray(res.conflicts)) {
+      emit('hub-conflict', res.conflicts)
+    } else if (res && res.links) {
+      links.value = res.links
+      isServerSynced.value = res.serverSynced
+    } else {
+      isServerSynced.value = res.serverSynced
+    }
   } finally {
     isSyncingLinks.value = false
   }

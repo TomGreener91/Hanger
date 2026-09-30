@@ -10,6 +10,7 @@ import ProjectDocsTab from './components/ProjectDocsTab.vue'
 import DiffModal from './components/DiffModal.vue'
 import AddProjectModal from './components/AddProjectModal.vue'
 import SettingsModal from './components/SettingsModal.vue'
+import HubConflictModal, { type HubConflictItem } from './components/HubConflictModal.vue'
 import { apiService } from './services/api'
 import type { AppConfig, ProjectEntry, FileSyncItem } from './types'
 
@@ -29,6 +30,27 @@ const isSyncing = ref(false)
 const showAddModal = ref(false)
 const showSettingsModal = ref(false)
 const showDiffModal = ref(false)
+const showHubConflictModal = ref(false)
+const hubConflicts = ref<HubConflictItem[]>([])
+
+function handleHubConflict(conflicts: HubConflictItem[]) {
+  hubConflicts.value = conflicts
+  showHubConflictModal.value = true
+}
+
+async function handleResolveHubConflict(resolutions: Record<string, 'local' | 'remote' | 'both'>) {
+  if (!selectedProjectId.value) return
+  try {
+    const res = await apiService.resolvePortalConflict(selectedProjectId.value, resolutions)
+    if (res && res.success) {
+      showHubConflictModal.value = false
+      hubSyncKey.value++
+      await refreshProject()
+    }
+  } catch (err) {
+    console.error('Failed to resolve hub conflict:', err)
+  }
+}
 
 // Active Diff Data
 const diffFilePath = ref('')
@@ -168,6 +190,7 @@ onMounted(() => {
         @change-tab="(tab) => activeTab = tab"
         @open-settings="showSettingsModal = true"
         @sync-hub="hubSyncKey++"
+        @hub-conflict="handleHubConflict"
       />
 
       <!-- Inside Project Views -->
@@ -177,6 +200,7 @@ onMounted(() => {
           :key="`${selectedProject.id}_${hubSyncKey}`"
           :project="selectedProject"
           :global-network-root="appConfig.globalNetworkRoot"
+          @hub-conflict="handleHubConflict"
         />
 
         <ProjectSecretsView
@@ -221,6 +245,13 @@ onMounted(() => {
       :is-syncing="isSyncing"
       @close="showDiffModal = false"
       @sync="(dir) => handleSyncFile(diffFilePath, dir)"
+    />
+
+    <HubConflictModal
+      :show="showHubConflictModal"
+      :conflicts="hubConflicts"
+      @close="showHubConflictModal = false"
+      @resolve="handleResolveHubConflict"
     />
 
     <AddProjectModal

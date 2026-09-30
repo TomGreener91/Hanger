@@ -442,6 +442,28 @@ export const apiService = {
     return { success: false, error: 'IPC not available' }
   },
 
+  async resolvePortalConflict(
+    projectId: string,
+    resolutions: Record<string, 'local' | 'remote' | 'both'>
+  ): Promise<any> {
+    if (window.api && (window.api as any).resolvePortalConflict) {
+      try {
+        const cleanResolutions = JSON.parse(JSON.stringify(resolutions))
+        const res = await (window.api as any).resolvePortalConflict(projectId, cleanResolutions)
+        if (res && res.success && Array.isArray(res.links)) {
+          try {
+            localStorage.setItem(`envsync_links_${projectId}`, JSON.stringify(res.links))
+          } catch {}
+        }
+        return res
+      } catch (err: any) {
+        console.warn('IPC resolvePortalConflict error:', err)
+        return { success: false, error: err?.message || 'Failed to resolve portal conflict' }
+      }
+    }
+    return { success: false, error: 'IPC not available' }
+  },
+
   async runScript(projectId: string, scriptName: string): Promise<boolean> {
     if (window.api) return window.api.runScript(projectId, scriptName)
     console.log('[Mock] Run script:', scriptName)

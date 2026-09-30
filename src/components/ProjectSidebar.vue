@@ -29,6 +29,7 @@ const emit = defineEmits<{
   (e: 'change-tab', tab: 'overview' | 'secrets' | 'scripts' | 'docs'): void
   (e: 'open-settings'): void
   (e: 'sync-hub'): void
+  (e: 'hub-conflict', conflicts: any[]): void
 }>()
 
 const isSyncingHub = ref(false)
@@ -38,7 +39,9 @@ async function handleSyncHub() {
   isSyncingHub.value = true
   try {
     const res = await apiService.syncPortal(props.selectedProject.id)
-    if (res.success) {
+    if (res && res.conflict && Array.isArray(res.conflicts)) {
+      emit('hub-conflict', res.conflicts)
+    } else if (res && res.success) {
       emit('sync-hub')
     }
   } catch (err) {

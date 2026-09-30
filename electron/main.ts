@@ -798,12 +798,110 @@ function reconcileProjectLinks(params: ReconcileLinksParams): any[] {
     }
   })
 
+interface LinkConflict {
+  id: string
+  local: any
+  remote: any
+}
+
+interface ThreeWayResult {
+  hasConflicts: boolean
+  conflicts: LinkConflict[]
+  mergedLinks: any[]
+}
+
+function reconcileWithThreeWay(
+  localLinks: any[],
+  remoteLinks: any[],
+  baseLinks: any[]
+): ThreeWayResult {
+  const localMap = new Map<string, any>()
+  for (const l of localLinks) {
+    if (!l) continue
+    const key = (l.id || l.url || '').toLowerCase().trim()
+    if (key) localMap.set(key, l)
+  }
+
+  const remoteMap = new Map<string, any>()
+  for (const r of remoteLinks) {
+    if (!r) continue
+    const key = (r.id || r.url || '').toLowerCase().trim()
+    if (key) remoteMap.set(key, r)
+  }
+
+  const baseMap = new Map<string, any>()
+  for (const b of (baseLinks || [])) {
+    if (!b) continue
+    const key = (b.id || b.url || '').toLowerCase().trim()
+    if (key) baseMap.set(key, b)
+  }
+
+  const allKeys = Array.from(
+    new Set([...localMap.keys(), ...remoteMap.keys(), ...baseMap.keys()])
+  )
+
+  const conflicts: LinkConflict[] = []
+  const mergedLinks: any[] = []
+
+  const isSame = (x: any, y: any) => {
+    if (!x && !y) return true
+    if (!x || !y) return false
+    return (
+      (x.title || '').trim() === (y.title || '').trim() &&
+      (x.url || '').trim() === (y.url || '').trim() &&
+      (x.category || '').trim() === (y.category || '').trim()
+    )
+  }
+
+  for (const key of allKeys) {
+    const l = localMap.get(key)
+    const r = remoteMap.get(key)
+    const b = baseMap.get(key)
+
+    if (!b) {
+      if (l && !r) {
+        mergedLinks.push(l)
+      } else if (!l && r) {
+        mergedLinks.push(r)
+      } else if (l && r) {
+        if (isSame(l, r)) {
+          mergedLinks.push(r)
+        } else {
+          conflicts.push({ id: key, local: l, remote: r })
+        }
+      }
+    } else {
+      const localChanged = !l || !isSame(l, b)
+      const remoteChanged = !r || !isSame(r, b)
+
+      if (!localChanged && !remoteChanged) {
+        if (l) mergedLinks.push(l)
+      } else if (localChanged && !remoteChanged) {
+        if (l) mergedLinks.push(l)
+      } else if (!localChanged && remoteChanged) {
+        if (r) mergedLinks.push(r)
+      } else {
+        if (isSame(l, r)) {
+          if (l) mergedLinks.push(l)
+        } else {
+          conflicts.push({ id: key, local: l, remote: r })
+        }
+      }
+    }
+  }
+
+  return {
+    hasConflicts: conflicts.length > 0,
+    conflicts,
+    mergedLinks
+  }
+}
+
   ipcMain.handle('project:save-links', async (_, projectId: string, links: any[]) => {
     const config = await loadConfig()
     const project = findProject(config, projectId)
     if (!project) throw new Error('Project not found')
 
-    // 1. Save to local project .envsync.json
     const manifestPath = path.join(project.localPath, '.envsync.json')
     let manifest: any = {}
     try {
@@ -816,14 +914,61 @@ function reconcileProjectLinks(params: ReconcileLinksParams): any[] {
         exclude: ['**/.env.example', '**/.envsync.json', '**/node_modules/**', '**/.git/**']
       }
     }
+
+    // Save to local project .envsync.json first
     manifest.links = links
     await fsp.writeFile(manifestPath, JSON.stringify(manifest, null, 2), 'utf-8')
 
-    // 2. Save and sync to remote portal.json (O:\...\[ProjectFolder]\portal.json)
     const remoteFolder = manifest.remoteFolder || project.remoteFolder || project.id
     const remoteProjectRoot = getRemoteProjectRoot(config.globalNetworkRoot, remoteFolder)
     const remotePortalPath = path.join(remoteProjectRoot, 'portal.json')
-    let serverSynced = false
+
+    let remotePortalData: any = null
+    try {
+      const existingRaw = await fsp.readFile(remotePortalPath, 'utf-8')
+      remotePortalData = JSON.parse(existingRaw)
+    } catch {}
+
+    if (!remotePortalData) {
+      try {
+        await fsp.mkdir(remoteProjectRoot, { recursive: true })
+        const portalPayload = {
+          projectId: project.id,
+          name: project.name,
+          updatedAt: new Date().toISOString(),
+          updatedBy: process.env.USERNAME || process.env.USER || 'developer',
+          links
+        }
+        await fsp.writeFile(remotePortalPath, JSON.stringify(portalPayload, null, 2), 'utf-8')
+        manifest.syncedLinks = links
+        await fsp.writeFile(manifestPath, JSON.stringify(manifest, null, 2), 'utf-8')
+        return { success: true, serverSynced: true, links }
+      } catch {
+        return { success: true, serverSynced: false, links }
+      }
+    }
+
+    // Remote exists: perform 3-way conflict detection
+    const remoteLinks = Array.isArray(remotePortalData.links) ? remotePortalData.links : []
+    const baseLinks = Array.isArray(manifest.syncedLinks) ? manifest.syncedLinks : []
+
+    const { hasConflicts, conflicts, mergedLinks } = reconcileWithThreeWay(links, remoteLinks, baseLinks)
+
+    if (hasConflicts) {
+      // Return conflict to UI without corrupting server portal.json
+      return {
+        success: false,
+        conflict: true,
+        conflicts,
+        serverSynced: false,
+        links
+      }
+    }
+
+    manifest.links = mergedLinks
+    manifest.syncedLinks = mergedLinks
+    await fsp.writeFile(manifestPath, JSON.stringify(manifest, null, 2), 'utf-8')
+
     try {
       await fsp.mkdir(remoteProjectRoot, { recursive: true })
       const portalPayload = {
@@ -831,15 +976,13 @@ function reconcileProjectLinks(params: ReconcileLinksParams): any[] {
         name: project.name,
         updatedAt: new Date().toISOString(),
         updatedBy: process.env.USERNAME || process.env.USER || 'developer',
-        links
+        links: mergedLinks
       }
       await fsp.writeFile(remotePortalPath, JSON.stringify(portalPayload, null, 2), 'utf-8')
-      serverSynced = true
-    } catch (err) {
-      console.warn('Network share save portal.json failed:', err)
+      return { success: true, serverSynced: true, links: mergedLinks }
+    } catch {
+      return { success: true, serverSynced: false, links: mergedLinks }
     }
-
-    return { success: true, serverSynced }
   })
 
   ipcMain.handle('project:pull-portal', async (_, projectId: string) => {
@@ -868,6 +1011,7 @@ function reconcileProjectLinks(params: ReconcileLinksParams): any[] {
       const raw = await fsp.readFile(remotePortalPath, 'utf-8')
       const portalData = JSON.parse(raw)
       localManifest.links = portalData.links || []
+      localManifest.syncedLinks = portalData.links || []
       await fsp.writeFile(manifestPath, JSON.stringify(localManifest, null, 2), 'utf-8')
       return { success: true, portalData }
     } catch (err: any) {
@@ -894,36 +1038,29 @@ function reconcileProjectLinks(params: ReconcileLinksParams): any[] {
     }
 
     const localLinks: any[] = portalData?.links || localManifest.links || []
-
     const remoteFolder = localManifest.remoteFolder || project.remoteFolder || project.id
     const remoteProjectRoot = getRemoteProjectRoot(config.globalNetworkRoot, remoteFolder)
     const remotePortalPath = path.join(remoteProjectRoot, 'portal.json')
 
-    // 1. Read existing remote portal.json if present on share for smart merge
-    let remoteLinks: any[] = []
+    let remotePortalData: any = null
     try {
       const existingRaw = await fsp.readFile(remotePortalPath, 'utf-8')
-      const existingData = JSON.parse(existingRaw)
-      if (Array.isArray(existingData.links)) {
-        remoteLinks = existingData.links
-      }
+      remotePortalData = JSON.parse(existingRaw)
     } catch {}
 
-    const localStat = await fsp.stat(manifestPath).catch(() => null)
-    const remoteStat = await fsp.stat(remotePortalPath).catch(() => null)
+    const remoteLinks: any[] = Array.isArray(remotePortalData?.links) ? remotePortalData.links : []
+    const baseLinks: any[] = Array.isArray(localManifest.syncedLinks) ? localManifest.syncedLinks : []
 
-    const mergedLinks = reconcileProjectLinks({
-      localLinks,
-      remoteLinks,
-      localMtime: localStat?.mtimeMs || 0,
-      remoteMtime: remoteStat?.mtimeMs || 0
-    })
+    const { hasConflicts, conflicts, mergedLinks } = reconcileWithThreeWay(localLinks, remoteLinks, baseLinks)
 
-    // 3. Update local manifest with merged result
+    if (hasConflicts) {
+      return { success: false, conflict: true, conflicts }
+    }
+
     localManifest.links = mergedLinks
+    localManifest.syncedLinks = mergedLinks
     await fsp.writeFile(manifestPath, JSON.stringify(localManifest, null, 2), 'utf-8')
 
-    // 4. Write merged result to remote portal.json
     try {
       await fsp.mkdir(remoteProjectRoot, { recursive: true })
       const payload = {
@@ -970,18 +1107,20 @@ function reconcileProjectLinks(params: ReconcileLinksParams): any[] {
     } catch {}
 
     const remoteLinks: any[] = Array.isArray(remotePortalData?.links) ? remotePortalData.links : []
+    const baseLinks: any[] = Array.isArray(localManifest.syncedLinks) ? localManifest.syncedLinks : []
 
-    const localStat = await fsp.stat(manifestPath).catch(() => null)
-    const remoteStat = await fsp.stat(remotePortalPath).catch(() => null)
+    const { hasConflicts, conflicts, mergedLinks } = reconcileWithThreeWay(localLinks, remoteLinks, baseLinks)
 
-    const mergedLinks = reconcileProjectLinks({
-      localLinks,
-      remoteLinks,
-      localMtime: localStat?.mtimeMs || 0,
-      remoteMtime: remoteStat?.mtimeMs || 0
-    })
+    if (hasConflicts) {
+      return {
+        success: false,
+        conflict: true,
+        conflicts
+      }
+    }
 
     localManifest.links = mergedLinks
+    localManifest.syncedLinks = mergedLinks
     await fsp.writeFile(manifestPath, JSON.stringify(localManifest, null, 2), 'utf-8')
 
     try {
@@ -994,11 +1133,106 @@ function reconcileProjectLinks(params: ReconcileLinksParams): any[] {
         links: mergedLinks
       }
       await fsp.writeFile(remotePortalPath, JSON.stringify(payload, null, 2), 'utf-8')
-      return { success: true, portalData: payload }
+      return { success: true, portalData: payload, links: mergedLinks }
     } catch (err: any) {
       return { success: false, error: err?.message || 'Failed to sync portal.json' }
     }
   })
+
+  ipcMain.handle(
+    'project:resolve-portal-conflict',
+    async (_, projectId: string, resolutions: Record<string, 'local' | 'remote' | 'both'>) => {
+      const config = await loadConfig()
+      const project = findProject(config, projectId)
+      if (!project) throw new Error('Project not found')
+
+      const manifestPath = path.join(project.localPath, '.envsync.json')
+      let localManifest: any = {}
+      try {
+        localManifest = JSON.parse(await fsp.readFile(manifestPath, 'utf-8'))
+      } catch {
+        localManifest = {}
+      }
+
+      const localLinks: any[] = Array.isArray(localManifest.links) ? localManifest.links : []
+      const remoteFolder = localManifest.remoteFolder || project.remoteFolder || project.id
+      const remoteProjectRoot = getRemoteProjectRoot(config.globalNetworkRoot, remoteFolder)
+      const remotePortalPath = path.join(remoteProjectRoot, 'portal.json')
+
+      let remotePortalData: any = null
+      try {
+        const existingRaw = await fsp.readFile(remotePortalPath, 'utf-8')
+        remotePortalData = JSON.parse(existingRaw)
+      } catch {}
+
+      const remoteLinks: any[] = Array.isArray(remotePortalData?.links) ? remotePortalData.links : []
+      const baseLinks: any[] = Array.isArray(localManifest.syncedLinks) ? localManifest.syncedLinks : []
+
+      const localMap = new Map<string, any>()
+      for (const l of localLinks) {
+        if (!l) continue
+        const key = (l.id || l.url || '').toLowerCase().trim()
+        if (key) localMap.set(key, l)
+      }
+
+      const remoteMap = new Map<string, any>()
+      for (const r of remoteLinks) {
+        if (!r) continue
+        const key = (r.id || r.url || '').toLowerCase().trim()
+        if (key) remoteMap.set(key, r)
+      }
+
+      const { mergedLinks } = reconcileWithThreeWay(localLinks, remoteLinks, baseLinks)
+
+      const finalMap = new Map<string, any>()
+      for (const m of mergedLinks) {
+        const key = (m.id || m.url || '').toLowerCase().trim()
+        finalMap.set(key, m)
+      }
+
+      for (const [key, decision] of Object.entries(resolutions)) {
+        const l = localMap.get(key)
+        const r = remoteMap.get(key)
+
+        if (decision === 'local' && l) {
+          finalMap.set(key, { ...l, updatedAt: new Date().toISOString() })
+        } else if (decision === 'remote' && r) {
+          finalMap.set(key, { ...r, updatedAt: new Date().toISOString() })
+        } else if (decision === 'both' && l && r) {
+          finalMap.set(key, { ...l, updatedAt: new Date().toISOString() })
+          const bothId = `${r.id || 'link'}_remote_${Date.now()}`
+          finalMap.set(bothId.toLowerCase(), {
+            ...r,
+            id: bothId,
+            title: `${r.title} (Server)`,
+            updatedAt: new Date().toISOString()
+          })
+        }
+      }
+
+      const finalLinks = Array.from(finalMap.values())
+
+      localManifest.links = finalLinks
+      localManifest.syncedLinks = finalLinks
+      await fsp.writeFile(manifestPath, JSON.stringify(localManifest, null, 2), 'utf-8')
+
+      try {
+        await fsp.mkdir(remoteProjectRoot, { recursive: true })
+        const payload = {
+          projectId: project.id,
+          name: project.name,
+          updatedAt: new Date().toISOString(),
+          updatedBy: process.env.USERNAME || process.env.USER || 'developer',
+          links: finalLinks
+        }
+        await fsp.writeFile(remotePortalPath, JSON.stringify(payload, null, 2), 'utf-8')
+      } catch (err: any) {
+        console.warn('Failed to write resolved portal.json:', err)
+      }
+
+      return { success: true, links: finalLinks }
+    }
+  )
 
   ipcMain.handle('project:run-script', async (_, projectId: string, scriptName: string) => {
     const config = await loadConfig()
