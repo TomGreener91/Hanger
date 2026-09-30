@@ -113,6 +113,14 @@ app.whenReady().then(() => {
     return res.canceled ? null : res.filePaths[0]
   })
 
+  function getRemoteProjectRoot(globalNetworkRoot: string, remoteFolder: string): string {
+    return path.join(globalNetworkRoot, remoteFolder)
+  }
+
+  function getRemoteSecretsRoot(globalNetworkRoot: string, remoteFolder: string): string {
+    return path.join(globalNetworkRoot, remoteFolder, 'secrets')
+  }
+
   ipcMain.handle('project:detect-config', async (_, localPath: string) => {
     const manifestPath = path.join(localPath, '.envsync.json')
     try {
@@ -153,7 +161,8 @@ app.whenReady().then(() => {
       }
     }
 
-    const remoteRoot = path.join(config.globalNetworkRoot, manifest.remoteFolder)
+    const remoteFolder = manifest.remoteFolder || project.remoteFolder || project.id
+    const remoteSecretsRoot = getRemoteSecretsRoot(config.globalNetworkRoot, remoteFolder)
     const patterns = manifest.files.map((f) => f.pattern)
     const exclude = Array.from(
       new Set([
@@ -166,7 +175,7 @@ app.whenReady().then(() => {
     )
 
     const localCwd = fg.convertPathToPattern(project.localPath)
-    const remoteCwd = fg.convertPathToPattern(remoteRoot)
+    const remoteCwd = fg.convertPathToPattern(remoteSecretsRoot)
 
     const [localFiles, remoteFiles] = await Promise.all([
       fg(patterns, { cwd: localCwd, dot: true, ignore: exclude }).catch(() => []),
@@ -180,7 +189,7 @@ app.whenReady().then(() => {
     const fileStatuses = await Promise.all(
       allPaths.map(async (relPath) => {
         const localFile = path.join(project.localPath, relPath)
-        const remoteFile = path.join(remoteRoot, relPath)
+        const remoteFile = path.join(remoteSecretsRoot, relPath)
 
         const [localStat, remoteStat] = await Promise.all([
           fsp.stat(localFile).catch(() => null),
@@ -240,7 +249,7 @@ app.whenReady().then(() => {
     return {
       projectId: project.id,
       localRoot: project.localPath,
-      remoteRoot,
+      remoteRoot: remoteSecretsRoot,
       files: fileStatuses
     }
   })
@@ -266,8 +275,9 @@ function findProject(config: AppConfig, projectId: string) {
       remoteFolder = manifest.remoteFolder || remoteFolder
     } catch {}
 
+    const remoteSecretsRoot = getRemoteSecretsRoot(config.globalNetworkRoot, remoteFolder)
     const localFile = path.join(project.localPath, relativePath)
-    const remoteFile = path.join(config.globalNetworkRoot, remoteFolder, relativePath)
+    const remoteFile = path.join(remoteSecretsRoot, relativePath)
 
     const [localContent, remoteContent] = await Promise.all([
       fsp.readFile(localFile, 'utf-8').catch(() => ''),
@@ -279,12 +289,12 @@ function findProject(config: AppConfig, projectId: string) {
 
 async function syncSingleFile(
   localRoot: string,
-  remoteRoot: string,
+  remoteSecretsRoot: string,
   relativePath: string,
   direction: 'push' | 'pull'
 ): Promise<boolean> {
   const localFile = path.join(localRoot, relativePath)
-  const remoteFile = path.join(remoteRoot, relativePath)
+  const remoteFile = path.join(remoteSecretsRoot, relativePath)
   const author = process.env.USERNAME || process.env.USER || 'developer'
   const timestamp = new Date().toISOString().replace(/[:.]/g, '-')
 
@@ -294,7 +304,7 @@ async function syncSingleFile(
 
     await fsp.mkdir(path.dirname(remoteFile), { recursive: true })
     try {
-      const historyDir = path.join(remoteRoot, '.history', path.dirname(relativePath))
+      const historyDir = path.join(remoteSecretsRoot, '.history', path.dirname(relativePath))
       await fsp.mkdir(historyDir, { recursive: true })
       const backupName = `${path.basename(relativePath)}_${timestamp}_${author}`
       await fsp.copyFile(remoteFile, path.join(historyDir, backupName))
@@ -330,8 +340,8 @@ async function syncSingleFile(
       remoteFolder = manifest.remoteFolder || remoteFolder
     } catch {}
 
-    const remoteRoot = path.join(config.globalNetworkRoot, remoteFolder)
-    return await syncSingleFile(project.localPath, remoteRoot, relativePath, direction)
+    const remoteSecretsRoot = getRemoteSecretsRoot(config.globalNetworkRoot, remoteFolder)
+    return await syncSingleFile(project.localPath, remoteSecretsRoot, relativePath, direction)
   })
 
   ipcMain.handle('project:sync-all', async (_, projectId: string, direction: 'push' | 'pull') => {
@@ -353,7 +363,7 @@ async function syncSingleFile(
     }
 
     const remoteFolder = manifest.remoteFolder || project.remoteFolder || project.id
-    const remoteRoot = path.join(config.globalNetworkRoot, remoteFolder)
+    const remoteSecretsRoot = getRemoteSecretsRoot(config.globalNetworkRoot, remoteFolder)
     const patterns = manifest.files.map((f) => f.pattern)
     const exclude = Array.from(
       new Set([
@@ -366,7 +376,7 @@ async function syncSingleFile(
     )
 
     const localCwd = fg.convertPathToPattern(project.localPath)
-    const remoteCwd = fg.convertPathToPattern(remoteRoot)
+    const remoteCwd = fg.convertPathToPattern(remoteSecretsRoot)
 
     const [localFiles, remoteFiles] = await Promise.all([
       fg(patterns, { cwd: localCwd, dot: true, ignore: exclude }).catch(() => []),
@@ -378,7 +388,7 @@ async function syncSingleFile(
     )
 
     await Promise.all(
-      allPaths.map((relPath) => syncSingleFile(project.localPath, remoteRoot, relPath, direction))
+      allPaths.map((relPath) => syncSingleFile(project.localPath, remoteSecretsRoot, relPath, direction))
     )
 
     return true
@@ -534,53 +544,77 @@ async function syncSingleFile(
     const project = findProject(config, projectId)
     if (!project) return []
 
+    // 1. Read local manifest
     const manifestPath = path.join(project.localPath, '.envsync.json')
     let localManifest: any = null
     try {
       localManifest = JSON.parse(await fsp.readFile(manifestPath, 'utf-8'))
     } catch {}
 
+    // 2. Read remote portal.json (fallback to .envsync.json if not yet migrated)
     const remoteFolder = localManifest?.remoteFolder || project.remoteFolder || project.id
-    const remoteManifestPath = path.join(config.globalNetworkRoot, remoteFolder, '.envsync.json')
-    let remoteManifest: any = null
+    const remoteProjectRoot = getRemoteProjectRoot(config.globalNetworkRoot, remoteFolder)
+    const remotePortalPath = path.join(remoteProjectRoot, 'portal.json')
+    const legacyRemotePath = path.join(remoteProjectRoot, '.envsync.json')
+
+    let remotePortalData: any = null
     try {
-      remoteManifest = JSON.parse(await fsp.readFile(remoteManifestPath, 'utf-8'))
-    } catch {}
+      remotePortalData = JSON.parse(await fsp.readFile(remotePortalPath, 'utf-8'))
+    } catch {
+      try {
+        remotePortalData = JSON.parse(await fsp.readFile(legacyRemotePath, 'utf-8'))
+      } catch {}
+    }
 
     const localLinks: any[] = Array.isArray(localManifest?.links) ? localManifest.links : []
-    const remoteLinks: any[] = Array.isArray(remoteManifest?.links) ? remoteManifest.links : []
+    const remoteLinks: any[] = Array.isArray(remotePortalData?.links) ? remotePortalData.links : []
 
-    // Merge unique links by URL or ID (remote shared bookmarks + local bookmarks)
+    // 3. Merge unique links by ID or URL with updatedAt precedence
     const mergedMap = new Map<string, any>()
     for (const link of remoteLinks) {
-      if (link && link.url) mergedMap.set(link.url.toLowerCase().trim(), link)
+      if (!link) continue
+      const key = (link.id || link.url || '').toLowerCase().trim()
+      if (key) mergedMap.set(key, link)
     }
+
     for (const link of localLinks) {
-      if (link && link.url) mergedMap.set(link.url.toLowerCase().trim(), link)
+      if (!link) continue
+      const key = (link.id || link.url || '').toLowerCase().trim()
+      if (!key) continue
+      if (!mergedMap.has(key)) {
+        mergedMap.set(key, link)
+      } else {
+        const existing = mergedMap.get(key)
+        const localTime = link.updatedAt ? new Date(link.updatedAt).getTime() : 0
+        const remoteTime = existing.updatedAt ? new Date(existing.updatedAt).getTime() : 0
+        if (localTime >= remoteTime) {
+          mergedMap.set(key, link)
+        }
+      }
     }
 
     const mergedLinks = Array.from(mergedMap.values())
 
-    // If remote had links that local didn't have, sync into local .envsync.json
-    if (mergedLinks.length > localLinks.length && localManifest) {
+    // 4. Sync updates into local manifest if remote had new/updated links
+    if (localManifest && JSON.stringify(localLinks) !== JSON.stringify(mergedLinks)) {
       try {
         localManifest.links = mergedLinks
         await fsp.writeFile(manifestPath, JSON.stringify(localManifest, null, 2), 'utf-8')
       } catch {}
     }
 
-    // If local had links that remote didn't have and remote is reachable, sync to network share
-    if (mergedLinks.length > remoteLinks.length) {
+    // 5. Sync updates into remote portal.json if local had new/updated links
+    if (JSON.stringify(remoteLinks) !== JSON.stringify(mergedLinks)) {
       try {
-        await fsp.mkdir(path.dirname(remoteManifestPath), { recursive: true })
-        const targetRemoteManifest = remoteManifest || {
+        await fsp.mkdir(remoteProjectRoot, { recursive: true })
+        const portalPayload = {
           projectId: project.id,
-          remoteFolder,
-          files: [{ pattern: '**/.env*' }],
-          exclude: ['**/.env.example', '**/.envsync.json', '**/node_modules/**', '**/.git/**']
+          name: project.name,
+          updatedAt: new Date().toISOString(),
+          updatedBy: process.env.USERNAME || process.env.USER || 'developer',
+          links: mergedLinks
         }
-        targetRemoteManifest.links = mergedLinks
-        await fsp.writeFile(remoteManifestPath, JSON.stringify(targetRemoteManifest, null, 2), 'utf-8')
+        await fsp.writeFile(remotePortalPath, JSON.stringify(portalPayload, null, 2), 'utf-8')
       } catch {}
     }
 
@@ -608,22 +642,22 @@ async function syncSingleFile(
     manifest.links = links
     await fsp.writeFile(manifestPath, JSON.stringify(manifest, null, 2), 'utf-8')
 
-    // 2. Save and sync to remote network share .envsync.json (O:\...)
+    // 2. Save and sync to remote portal.json (O:\...\[ProjectFolder]\portal.json)
     const remoteFolder = manifest.remoteFolder || project.remoteFolder || project.id
-    const remoteRoot = path.join(config.globalNetworkRoot, remoteFolder)
-    const remoteManifestPath = path.join(remoteRoot, '.envsync.json')
+    const remoteProjectRoot = getRemoteProjectRoot(config.globalNetworkRoot, remoteFolder)
+    const remotePortalPath = path.join(remoteProjectRoot, 'portal.json')
     try {
-      await fsp.mkdir(remoteRoot, { recursive: true })
-      let remoteManifest: any = {}
-      try {
-        remoteManifest = JSON.parse(await fsp.readFile(remoteManifestPath, 'utf-8'))
-      } catch {
-        remoteManifest = { ...manifest }
+      await fsp.mkdir(remoteProjectRoot, { recursive: true })
+      const portalPayload = {
+        projectId: project.id,
+        name: project.name,
+        updatedAt: new Date().toISOString(),
+        updatedBy: process.env.USERNAME || process.env.USER || 'developer',
+        links
       }
-      remoteManifest.links = links
-      await fsp.writeFile(remoteManifestPath, JSON.stringify(remoteManifest, null, 2), 'utf-8')
+      await fsp.writeFile(remotePortalPath, JSON.stringify(portalPayload, null, 2), 'utf-8')
     } catch (err) {
-      console.warn('Network share save-links offline or failed:', err)
+      console.warn('Network share save portal.json failed:', err)
     }
 
     return true

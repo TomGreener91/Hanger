@@ -210,7 +210,7 @@ function getFileStatusBadge(status?: string) {
           <h2 class="text-lg font-bold text-white tracking-wide">Secrets Management</h2>
         </div>
         <p class="text-xs text-[#bedae5]/70 mt-1 font-mono">
-          {{ project.localPath }} &bull; \{{ project.remoteFolder || project.id }}
+          {{ project.localPath }} &bull; \{{ project.remoteFolder || project.id }}\secrets
         </p>
       </div>
 

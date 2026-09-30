@@ -24,6 +24,16 @@ export interface ProjectLink {
   title: string
   url: string
   category?: string
+  updatedAt?: string
+  updatedBy?: string
+}
+
+export interface ProjectPortalManifest {
+  projectId: string
+  name: string
+  updatedAt: string
+  updatedBy: string
+  links: ProjectLink[]
 }
 
 export interface GitStatus {

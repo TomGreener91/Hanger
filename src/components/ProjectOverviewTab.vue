@@ -160,7 +160,8 @@ async function handleSaveLink() {
         ...links.value[idx],
         title: newLinkTitle.value.trim(),
         url,
-        category
+        category,
+        updatedAt: new Date().toISOString()
       }
     }
   } else {
@@ -168,7 +169,8 @@ async function handleSaveLink() {
       id: `link_${Date.now()}`,
       title: newLinkTitle.value.trim(),
       url,
-      category
+      category,
+      updatedAt: new Date().toISOString()
     }
     links.value.push(newLink)
   }
