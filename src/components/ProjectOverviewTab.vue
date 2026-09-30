@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, computed } from 'vue'
 import {
   Code,
   Terminal,
@@ -8,13 +8,14 @@ import {
   GitBranch,
   CheckCircle2,
   AlertCircle,
-  ExternalLink,
   Plus,
   Trash2,
+  Pencil,
   RefreshCw,
   Globe,
   LayoutDashboard
 } from 'lucide-vue-next'
+import BookmarkIcon from './BookmarkIcon.vue'
 import { apiService } from '../services/api'
 import type { ProjectEntry, GitStatus, ProjectLink } from '../types'
 
@@ -31,10 +32,41 @@ const gitStatus = ref<GitStatus>({
 const isLoadingGit = ref(false)
 const links = ref<ProjectLink[]>([])
 const showAddLinkModal = ref(false)
+const editingLinkId = ref<string | null>(null)
 const newLinkTitle = ref('')
 const newLinkUrl = ref('')
 const newLinkCategory = ref('')
 const isLaunching = ref<string | null>(null)
+
+const suggestedCategories = [
+  'Design & Specs',
+  'DevOps & Boards',
+  'Documentation',
+  'Environments',
+  'Repositories'
+]
+
+const groupedLinks = computed(() => {
+  const groups: Record<string, ProjectLink[]> = {}
+  for (const link of links.value) {
+    const category = link.category && link.category.trim() ? link.category.trim() : 'General'
+    if (!groups[category]) {
+      groups[category] = []
+    }
+    groups[category].push(link)
+  }
+
+  return Object.entries(groups)
+    .sort(([a], [b]) => {
+      if (a === 'General') return 1
+      if (b === 'General') return -1
+      return a.localeCompare(b)
+    })
+    .map(([name, items]) => ({
+      name,
+      items
+    }))
+})
 
 async function loadGitStatus() {
   isLoadingGit.value = true
@@ -100,26 +132,57 @@ async function handleOpenUrl(url: string) {
   await apiService.openUrl(target)
 }
 
-async function handleAddLink() {
+function openAddLinkModal() {
+  editingLinkId.value = null
+  newLinkTitle.value = ''
+  newLinkUrl.value = ''
+  newLinkCategory.value = ''
+  showAddLinkModal.value = true
+}
+
+function openEditLinkModal(link: ProjectLink) {
+  editingLinkId.value = link.id
+  newLinkTitle.value = link.title
+  newLinkUrl.value = link.url
+  newLinkCategory.value = link.category || ''
+  showAddLinkModal.value = true
+}
+
+async function handleSaveLink() {
   if (!newLinkTitle.value || !newLinkUrl.value) return
   let url = newLinkUrl.value.trim()
   if (!/^https?:\/\//i.test(url)) {
     url = `https://${url}`
   }
 
-  const newLink: ProjectLink = {
-    id: `link_${Date.now()}`,
-    title: newLinkTitle.value.trim(),
-    url,
-    category: newLinkCategory.value.trim() || undefined
+  const category = newLinkCategory.value.trim() || undefined
+
+  if (editingLinkId.value) {
+    const idx = links.value.findIndex((l) => l.id === editingLinkId.value)
+    if (idx !== -1) {
+      links.value[idx] = {
+        ...links.value[idx],
+        title: newLinkTitle.value.trim(),
+        url,
+        category
+      }
+    }
+  } else {
+    const newLink: ProjectLink = {
+      id: `link_${Date.now()}`,
+      title: newLinkTitle.value.trim(),
+      url,
+      category
+    }
+    links.value.push(newLink)
   }
 
-  links.value.push(newLink)
   await apiService.saveLinks(props.project.id, links.value)
 
   newLinkTitle.value = ''
   newLinkUrl.value = ''
   newLinkCategory.value = ''
+  editingLinkId.value = null
   showAddLinkModal.value = false
 }
 
@@ -263,86 +326,135 @@ onMounted(() => {
     </div>
 
     <!-- Curated Links Hub -->
-    <div class="bg-[#182d38] border border-[#274758] rounded-xl p-4 space-y-4">
-      <div class="flex items-center justify-between">
+    <div class="bg-[#182d38] border border-[#274758] rounded-xl p-5 space-y-5">
+      <div class="flex items-center justify-between border-b border-[#274758]/60 pb-3">
         <div class="flex items-center gap-2">
           <Globe class="w-4 h-4 text-[#3F32F1]" />
           <span class="text-xs font-semibold uppercase tracking-wider text-white">Project Bookmarks & Resources</span>
+          <span v-if="links.length > 0" class="text-[11px] px-2 py-0.2 rounded-full bg-[#0e1b22] border border-[#274758] text-[#bedae5]/60 font-mono">
+            {{ links.length }}
+          </span>
         </div>
         <button
-          @click="showAddLinkModal = true"
-          class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium bg-[#3F32F1] hover:bg-[#3F32F1]/80 text-white transition cursor-pointer shadow-xs"
+          @click="openAddLinkModal"
+          class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#3F32F1] hover:bg-[#3F32F1]/80 text-white transition cursor-pointer shadow-xs"
         >
           <Plus class="w-3.5 h-3.5" />
-          <span>Add Link</span>
+          <span>Add Bookmark</span>
         </button>
       </div>
 
-      <!-- Links Grid -->
-      <div v-if="links.length > 0" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-        <div
-          v-for="link in links"
-          :key="link.id"
-          class="group flex items-center justify-between p-3 rounded-lg bg-[#0e1b22] border border-[#274758] hover:border-[#3F32F1] transition"
-        >
-          <button
-            @click="handleOpenUrl(link.url)"
-            class="flex items-center gap-2.5 text-left flex-1 min-w-0 cursor-pointer"
-          >
-            <div class="w-7 h-7 rounded bg-[#182d38] border border-[#274758] flex items-center justify-center shrink-0 text-[#3F32F1]">
-              <ExternalLink class="w-3.5 h-3.5" />
-            </div>
-            <div class="min-w-0">
-              <div class="text-xs font-medium text-white truncate group-hover:text-[#bedae5]">
-                {{ link.title }}
-              </div>
-              <div class="text-[10px] text-[#bedae5]/50 truncate font-mono">
-                {{ link.url }}
-              </div>
-            </div>
-          </button>
+      <!-- Grouped Links View -->
+      <div v-if="links.length > 0" class="space-y-5">
+        <div v-for="group in groupedLinks" :key="group.name" class="space-y-2.5">
+          <!-- Category Header -->
+          <div class="flex items-center gap-2">
+            <span class="text-[11px] font-bold uppercase tracking-wider text-[#bedae5]/70">{{ group.name }}</span>
+            <div class="h-px flex-1 bg-[#274758]/50"></div>
+            <span class="text-[10px] font-mono text-[#bedae5]/40">{{ group.items.length }} {{ group.items.length === 1 ? 'link' : 'links' }}</span>
+          </div>
 
-          <button
-            @click.stop="handleDeleteLink(link.id)"
-            class="p-1 rounded text-[#bedae5]/40 hover:text-red-400 hover:bg-red-500/10 transition cursor-pointer opacity-0 group-hover:opacity-100"
-            title="Remove link"
-          >
-            <Trash2 class="w-3.5 h-3.5" />
-          </button>
+          <!-- Cards Grid in Category -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <div
+              v-for="link in group.items"
+              :key="link.id"
+              class="group flex items-center justify-between p-3 rounded-lg bg-[#0e1b22] border border-[#274758] hover:border-[#3F32F1] transition shadow-xs"
+            >
+              <!-- Clickable Link Body -->
+              <button
+                @click="handleOpenUrl(link.url)"
+                class="flex items-center gap-2.5 text-left flex-1 min-w-0 cursor-pointer"
+                :title="'Open ' + link.url"
+              >
+                <!-- Smart Auto-Detected Service Icon -->
+                <div class="w-8 h-8 rounded-lg bg-[#182d38] border border-[#274758] flex items-center justify-center shrink-0 shadow-xs">
+                  <BookmarkIcon :url="link.url" :title="link.title" />
+                </div>
+                <div class="min-w-0 flex-1">
+                  <div class="text-xs font-medium text-white truncate group-hover:text-[#bedae5]">
+                    {{ link.title }}
+                  </div>
+                  <div class="text-[10px] text-[#bedae5]/50 truncate font-mono mt-0.5">
+                    {{ link.url }}
+                  </div>
+                </div>
+              </button>
+
+              <!-- Actions on hover: Edit and Delete -->
+              <div class="flex items-center gap-1 pl-2 shrink-0 opacity-0 group-hover:opacity-100 transition">
+                <button
+                  @click.stop="openEditLinkModal(link)"
+                  class="p-1.5 rounded text-[#bedae5]/60 hover:text-white hover:bg-[#182d38] transition cursor-pointer"
+                  title="Edit bookmark"
+                >
+                  <Pencil class="w-3.5 h-3.5" />
+                </button>
+                <button
+                  @click.stop="handleDeleteLink(link.id)"
+                  class="p-1.5 rounded text-[#bedae5]/60 hover:text-red-400 hover:bg-red-500/10 transition cursor-pointer"
+                  title="Remove bookmark"
+                >
+                  <Trash2 class="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
 
       <!-- Empty Links State -->
-      <div v-else class="text-center py-6 border border-dashed border-[#274758] rounded-lg">
-        <p class="text-xs text-[#bedae5]/60">No quick links saved for this project yet.</p>
-        <p class="text-[11px] text-[#bedae5]/40 mt-1">
-          Add team bookmarks such as Figma specs, Azure DevOps boards, Jira, or documentation URLs.
+      <div v-else class="text-center py-8 border border-dashed border-[#274758] rounded-lg space-y-2">
+        <p class="text-xs text-[#bedae5]/70 font-medium">No bookmarks saved for this project yet.</p>
+        <p class="text-[11px] text-[#bedae5]/40 max-w-md mx-auto">
+          Add team bookmarks such as Figma design files, Azure DevOps boards, Jira epics, or documentation URLs.
         </p>
+        <button
+          @click="openAddLinkModal"
+          class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#182d38] border border-[#274758] hover:border-[#3F32F1] text-white transition cursor-pointer mt-2"
+        >
+          <Plus class="w-3.5 h-3.5 text-[#3F32F1]" />
+          <span>Add First Bookmark</span>
+        </button>
       </div>
     </div>
     </div>
 
-    <!-- Add Link Modal -->
+    <!-- Add / Edit Link Modal -->
     <div
       v-if="showAddLinkModal"
       class="fixed inset-0 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4 z-50 select-none"
     >
       <div class="bg-[#182d38] border border-[#274758] rounded-xl w-full max-w-md p-5 space-y-4 shadow-xl">
-        <h3 class="text-sm font-bold text-white">Add Project Link</h3>
+        <div class="flex items-center justify-between border-b border-[#274758]/60 pb-3">
+          <div class="flex items-center gap-2">
+            <BookmarkIcon v-if="newLinkUrl" :url="newLinkUrl" :title="newLinkTitle" />
+            <Globe v-else class="w-4 h-4 text-[#3F32F1]" />
+            <h3 class="text-sm font-bold text-white">
+              {{ editingLinkId ? 'Edit Bookmark' : 'Add Project Bookmark' }}
+            </h3>
+          </div>
+          <button
+            @click="showAddLinkModal = false"
+            class="text-[#bedae5]/50 hover:text-white transition cursor-pointer text-xs"
+          >
+            ✕
+          </button>
+        </div>
 
-        <div class="space-y-3 text-xs">
+        <div class="space-y-3.5 text-xs">
           <div>
-            <label class="block text-[#bedae5]/70 mb-1">Title</label>
+            <label class="block text-[#bedae5]/70 mb-1 font-medium">Title</label>
             <input
               v-model="newLinkTitle"
               type="text"
-              placeholder="e.g. Figma Design Specs"
+              placeholder="e.g. Figma Design Specs or Sprint Boards"
               class="w-full px-3 py-2 rounded-lg bg-[#0e1b22] border border-[#274758] text-white focus:outline-none focus:border-[#3F32F1]"
             />
           </div>
 
           <div>
-            <label class="block text-[#bedae5]/70 mb-1">URL</label>
+            <label class="block text-[#bedae5]/70 mb-1 font-medium">URL</label>
             <input
               v-model="newLinkUrl"
               type="text"
@@ -352,29 +464,43 @@ onMounted(() => {
           </div>
 
           <div>
-            <label class="block text-[#bedae5]/70 mb-1">Category (Optional)</label>
+            <label class="block text-[#bedae5]/70 mb-1 font-medium">Category</label>
             <input
               v-model="newLinkCategory"
               type="text"
-              placeholder="e.g. Design, Boards, Wiki"
+              placeholder="e.g. Design & Specs, Boards & DevOps, Wiki"
               class="w-full px-3 py-2 rounded-lg bg-[#0e1b22] border border-[#274758] text-white focus:outline-none focus:border-[#3F32F1]"
             />
+
+            <!-- Quick category suggestions -->
+            <div class="flex flex-wrap items-center gap-1.5 mt-2">
+              <span class="text-[10px] text-[#bedae5]/40">Suggestions:</span>
+              <button
+                v-for="cat in suggestedCategories"
+                :key="cat"
+                type="button"
+                @click="newLinkCategory = cat"
+                class="text-[10px] px-2 py-0.5 rounded-md bg-[#0e1b22] border border-[#274758] hover:border-[#3F32F1] text-[#bedae5]/70 hover:text-white transition cursor-pointer"
+              >
+                {{ cat }}
+              </button>
+            </div>
           </div>
         </div>
 
-        <div class="flex items-center justify-end gap-2 pt-2 border-t border-[#274758]">
+        <div class="flex items-center justify-end gap-2 pt-3 border-t border-[#274758]">
           <button
             @click="showAddLinkModal = false"
-            class="px-3 py-1.5 rounded-lg border border-[#274758] text-xs text-[#bedae5] hover:text-white hover:bg-[#274758]/50 transition cursor-pointer"
+            class="px-3.5 py-1.5 rounded-lg border border-[#274758] text-xs text-[#bedae5] hover:text-white hover:bg-[#274758]/50 transition cursor-pointer"
           >
             Cancel
           </button>
           <button
-            @click="handleAddLink"
+            @click="handleSaveLink"
             :disabled="!newLinkTitle || !newLinkUrl"
             class="px-4 py-1.5 rounded-lg bg-[#3F32F1] hover:bg-[#3F32F1]/80 disabled:opacity-40 text-xs font-semibold text-white transition cursor-pointer shadow-xs"
           >
-            Save Link
+            {{ editingLinkId ? 'Update Bookmark' : 'Save Bookmark' }}
           </button>
         </div>
       </div>
