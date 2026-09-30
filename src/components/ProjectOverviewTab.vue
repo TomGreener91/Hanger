@@ -142,12 +142,9 @@ onMounted(() => {
         <div class="flex items-center gap-2">
           <LayoutDashboard class="w-5 h-5 text-[#3F32F1]" />
           <h2 class="text-lg font-bold text-white tracking-wide">Project Overview</h2>
-          <span class="px-2 py-0.5 rounded text-[11px] font-mono bg-[#182d38] border border-[#274758] text-[#bedae5]">
-            {{ project.id }}
-          </span>
         </div>
-        <p class="text-xs text-[#bedae5]/70 mt-1">
-          {{ project.name }} &bull; Local: {{ project.localPath }}
+        <p class="text-xs text-[#bedae5]/70 mt-1 font-mono">
+          Local: {{ project.localPath }}
         </p>
       </div>
 
