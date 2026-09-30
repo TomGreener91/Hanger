@@ -6,23 +6,37 @@ import {
   Terminal,
   Trash2,
   RefreshCw,
-  CheckCircle2,
-  AlertCircle,
-  FileCode2
+  FileCode2,
+  Copy,
+  Check,
+  ArrowDown
 } from 'lucide-vue-next'
 import { apiService } from '../services/api'
+import { ansiToHtml, isEffectivelyEmpty } from '../utils/ansi'
 import type { ProjectEntry, ProjectScript } from '../types'
 
 const props = defineProps<{
   project: ProjectEntry
 }>()
 
+interface TerminalLine {
+  id: number
+  html: string
+  raw: string
+  isError: boolean
+  isEmpty: boolean
+}
+
 const scripts = ref<ProjectScript[]>([])
 const isLoadingScripts = ref(false)
 const runningScript = ref<string | null>(null)
-const logs = ref<Array<{ text: string; isError: boolean; timestamp: string }>>([])
+const terminalLines = ref<TerminalLine[]>([])
 const logContainer = ref<HTMLDivElement | null>(null)
+const autoScroll = ref(true)
+const isCopied = ref(false)
 
+let nextLineId = 1
+let pendingBuffer = ''
 let unsubOutput: (() => void) | null = null
 let unsubExit: (() => void) | null = null
 
@@ -37,23 +51,58 @@ async function loadScripts() {
   }
 }
 
+function addLine(rawLine: string, isError: boolean) {
+  const empty = isEffectivelyEmpty(rawLine)
+  const prevLine = terminalLines.value[terminalLines.value.length - 1]
+
+  // Collapse consecutive empty lines so output remains compact
+  if (empty && (!prevLine || prevLine.isEmpty)) {
+    return
+  }
+
+  terminalLines.value.push({
+    id: nextLineId++,
+    html: empty ? '&nbsp;' : ansiToHtml(rawLine),
+    raw: rawLine,
+    isError,
+    isEmpty: empty
+  })
+
+  // Prevent unbounded memory growth in long dev sessions
+  if (terminalLines.value.length > 2500) {
+    terminalLines.value.splice(0, terminalLines.value.length - 2000)
+  }
+
+  if (autoScroll.value) {
+    scrollToBottom()
+  }
+}
+
+function appendOutput(chunk: string, isError: boolean) {
+  pendingBuffer += chunk
+  const lines = pendingBuffer.split(/\r?\n/)
+  pendingBuffer = lines.pop() ?? ''
+
+  for (const line of lines) {
+    addLine(line, isError)
+  }
+}
+
+function flushBuffer() {
+  if (pendingBuffer) {
+    addLine(pendingBuffer, false)
+    pendingBuffer = ''
+  }
+}
+
 async function handleRunScript(name: string) {
   runningScript.value = name
-  logs.value.push({
-    text: `[PORTAL] Injected local secrets and started "npm run ${name}"...`,
-    isError: false,
-    timestamp: new Date().toLocaleTimeString()
-  })
-  scrollToBottom()
+  addLine(`\x1b[35m[PORTAL]\x1b[39m Injected local secrets and started "npm run ${name}"...`, false)
 
   try {
     await apiService.runScript(props.project.id, name)
   } catch (err) {
-    logs.value.push({
-      text: `[ERROR] Failed to run script ${name}: ${err}`,
-      isError: true,
-      timestamp: new Date().toLocaleTimeString()
-    })
+    addLine(`\x1b[31m[ERROR]\x1b[39m Failed to run script ${name}: ${err}`, true)
     runningScript.value = null
   }
 }
@@ -63,18 +112,38 @@ async function handleStopScript() {
   const current = runningScript.value
   try {
     await apiService.stopScript(props.project.id)
-    logs.value.push({
-      text: `[PORTAL] Script "${current}" stopped by user.`,
-      isError: false,
-      timestamp: new Date().toLocaleTimeString()
-    })
+    flushBuffer()
+    addLine(`\x1b[35m[PORTAL]\x1b[39m Script "${current}" stopped by user.`, false)
   } finally {
     runningScript.value = null
   }
 }
 
 function clearLogs() {
-  logs.value = []
+  terminalLines.value = []
+  pendingBuffer = ''
+}
+
+async function copyAllLogs() {
+  const text = terminalLines.value.map((l) => l.raw).join('\n')
+  try {
+    await navigator.clipboard.writeText(text)
+    isCopied.value = true
+    setTimeout(() => {
+      isCopied.value = false
+    }, 1500)
+  } catch {}
+}
+
+function handleConsoleClick(e: MouseEvent) {
+  const target = (e.target as HTMLElement)?.closest('.console-url') as HTMLElement | null
+  if (target) {
+    e.preventDefault()
+    const url = target.getAttribute('data-url')
+    if (url) {
+      apiService.openUrl(url)
+    }
+  }
 }
 
 function scrollToBottom() {
@@ -90,24 +159,17 @@ onMounted(() => {
 
   unsubOutput = apiService.onScriptOutput((payload) => {
     if (payload.projectId === props.project.id) {
-      logs.value.push({
-        text: payload.data,
-        isError: payload.isError,
-        timestamp: new Date().toLocaleTimeString()
-      })
-      scrollToBottom()
+      appendOutput(payload.data, payload.isError)
     }
   })
 
   unsubExit = apiService.onScriptExit((payload) => {
     if (payload.projectId === props.project.id) {
+      flushBuffer()
       runningScript.value = null
-      logs.value.push({
-        text: `[PORTAL] Process "${payload.scriptName}" exited with code ${payload.code ?? 0}`,
-        isError: (payload.code ?? 0) !== 0,
-        timestamp: new Date().toLocaleTimeString()
-      })
-      scrollToBottom()
+      const isFailed = (payload.code ?? 0) !== 0
+      const tag = isFailed ? '\x1b[31m[PORTAL]\x1b[39m' : '\x1b[32m[PORTAL]\x1b[39m'
+      addLine(`${tag} Process "${payload.scriptName}" exited with code ${payload.code ?? 0}`, isFailed)
     }
   })
 })
@@ -205,10 +267,33 @@ onUnmounted(() => {
             </span>
           </div>
 
-          <div class="flex items-center gap-2">
+          <div class="flex items-center gap-3">
+            <button
+              @click="autoScroll = !autoScroll"
+              class="flex items-center gap-1 text-[11px] transition cursor-pointer"
+              :class="autoScroll ? 'text-[#05e560]' : 'text-[#bedae5]/40 hover:text-[#bedae5]'"
+              title="Toggle auto-scroll to bottom"
+            >
+              <ArrowDown class="w-3 h-3" />
+              <span>Auto-scroll</span>
+            </button>
+
+            <button
+              @click="copyAllLogs"
+              :disabled="terminalLines.length === 0"
+              class="flex items-center gap-1 text-[11px] text-[#bedae5]/60 hover:text-white transition cursor-pointer disabled:opacity-40"
+              title="Copy console output to clipboard"
+            >
+              <Check v-if="isCopied" class="w-3 h-3 text-[#05e560]" />
+              <Copy v-else class="w-3 h-3" />
+              <span>{{ isCopied ? 'Copied!' : 'Copy' }}</span>
+            </button>
+
             <button
               @click="clearLogs"
-              class="flex items-center gap-1 text-[11px] text-[#bedae5]/60 hover:text-white transition cursor-pointer"
+              :disabled="terminalLines.length === 0"
+              class="flex items-center gap-1 text-[11px] text-[#bedae5]/60 hover:text-white transition cursor-pointer disabled:opacity-40"
+              title="Clear console output"
             >
               <Trash2 class="w-3 h-3" />
               <span>Clear</span>
@@ -219,18 +304,20 @@ onUnmounted(() => {
         <!-- Terminal Log Viewer -->
         <div
           ref="logContainer"
-          class="flex-1 overflow-y-auto p-4 font-mono text-xs leading-relaxed space-y-1 select-text bg-[#081014]"
+          @click="handleConsoleClick"
+          class="flex-1 overflow-y-auto p-4 font-mono text-[12px] leading-5 select-text bg-[#081014]"
         >
-          <div v-if="logs.length === 0" class="text-[#bedae5]/40 italic py-8 text-center">
+          <div v-if="terminalLines.length === 0" class="text-[#bedae5]/40 italic py-8 text-center">
             Click "Run" on any script above to execute it with injected environment variables.
           </div>
 
           <div
-            v-for="(log, idx) in logs"
-            :key="idx"
-            class="break-all whitespace-pre-wrap"
-            :class="log.isError ? 'text-red-400' : 'text-[#bedae5]'"
-          >{{ log.text }}</div>
+            v-for="line in terminalLines"
+            :key="line.id"
+            class="whitespace-pre-wrap break-all min-h-[1.25rem]"
+            :class="line.isError ? 'text-red-400' : 'text-[#bedae5]'"
+            v-html="line.html"
+          ></div>
         </div>
       </div>
     </div>
