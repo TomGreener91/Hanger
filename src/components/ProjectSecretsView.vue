@@ -202,70 +202,57 @@ function getFileStatusBadge(status?: string) {
 
 <template>
   <main class="flex-1 flex flex-col overflow-hidden bg-[#0e1b22] text-[#bedae5] select-none">
-    <!-- Top Breadcrumb & Project Header -->
-    <div class="px-8 pt-6 pb-4 border-b border-[#274758] shrink-0 bg-[#0e1b22]">
-      <button
-        @click="emit('back-to-projects')"
-        class="flex items-center gap-1.5 text-xs text-[#bedae5]/70 hover:text-white transition mb-3 font-medium cursor-pointer"
-      >
-        <ChevronLeft class="w-3.5 h-3.5 text-[#3F32F1]" />
-        <span>All Projects</span>
-      </button>
-
-      <div class="flex items-center justify-between">
-        <div class="flex items-center gap-3">
-          <div class="w-8 h-8 rounded-lg flex items-center justify-center bg-gradient-to-br from-[#3F32F1] to-[#BE02F8] text-white shadow-md shadow-[#3F32F1]/30">
-            <Boxes class="w-5 h-5" />
-          </div>
-          <div>
-            <div class="flex items-center gap-2.5">
-              <h1 class="text-xl font-bold tracking-tight text-white">{{ project.name }}</h1>
-              <span class="text-[11px] px-2 py-0.5 rounded font-medium bg-[#3F32F1]/20 text-[#bedae5] border border-[#3F32F1]/40">
-                Project
-              </span>
-            </div>
-            <p class="text-xs text-[#bedae5]/60 font-mono mt-0.5">
-              {{ project.localPath }} &bull; \{{ project.remoteFolder || project.id }}
-            </p>
-          </div>
-        </div>
-
-        <!-- Global Project Sync Controls -->
+    <!-- Top Header -->
+    <div class="p-6 border-b border-[#274758] flex items-center justify-between shrink-0">
+      <div>
         <div class="flex items-center gap-2">
-          <button
-            @click="emit('refresh')"
-            :disabled="isLoading"
-            class="p-2 rounded-lg bg-[#182d38] border border-[#274758] text-[#bedae5]/70 hover:text-white hover:bg-[#1f3947] transition cursor-pointer disabled:opacity-50"
-            title="Refresh hash status"
-          >
-            <RefreshCw class="w-4 h-4" :class="{ 'animate-spin': isLoading }" />
-          </button>
-
-          <button
-            @click="emit('sync-all', 'pull')"
-            :disabled="isSyncing || files.length === 0"
-            class="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#182d38] hover:bg-[#1f3947] border border-[#274758] text-[#bedae5] text-xs font-medium transition cursor-pointer disabled:opacity-50"
-            title="Download all remote files to local workstation"
-          >
-            <ArrowDownToLine class="w-3.5 h-3.5 text-[#BEDAE5]" />
-            <span>Pull All</span>
-          </button>
-
-          <button
-            @click="emit('sync-all', 'push')"
-            :disabled="isSyncing || files.length === 0"
-            class="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-gradient-to-r from-[#3F32F1] to-[#BE02F8] hover:opacity-95 text-white text-xs font-semibold transition cursor-pointer disabled:opacity-50 shadow-md shadow-[#3F32F1]/30"
-            title="Upload local files to network share (with automatic snapshot)"
-          >
-            <ArrowUpToLine class="w-3.5 h-3.5" />
-            <span>Push All</span>
-          </button>
+          <Boxes class="w-5 h-5 text-[#3F32F1]" />
+          <h2 class="text-lg font-bold text-white tracking-wide">Secrets Management</h2>
+          <span class="px-2 py-0.5 rounded text-[11px] font-mono bg-[#182d38] border border-[#274758] text-[#bedae5]">
+            {{ project.id }}
+          </span>
         </div>
+        <p class="text-xs text-[#bedae5]/70 mt-1 font-mono">
+          {{ project.localPath }} &bull; \{{ project.remoteFolder || project.id }}
+        </p>
+      </div>
+
+      <!-- Global Project Sync Controls -->
+      <div class="flex items-center gap-2">
+        <button
+          @click="emit('refresh')"
+          :disabled="isLoading"
+          class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#274758] bg-[#182d38] hover:bg-[#274758]/50 text-xs text-[#bedae5] hover:text-white transition cursor-pointer disabled:opacity-50"
+          :title="'Refresh hash status'"
+        >
+          <RefreshCw class="w-3.5 h-3.5 text-[#3F32F1]" :class="{ 'animate-spin': isLoading }" />
+          <span>Refresh</span>
+        </button>
+
+        <button
+          @click="emit('sync-all', 'pull')"
+          :disabled="isSyncing || files.length === 0"
+          class="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#182d38] hover:bg-[#1f3947] border border-[#274758] text-[#bedae5] text-xs font-medium transition cursor-pointer disabled:opacity-50"
+          title="Download all remote files to local workstation"
+        >
+          <ArrowDownToLine class="w-3.5 h-3.5 text-[#BEDAE5]" />
+          <span>Pull All</span>
+        </button>
+
+        <button
+          @click="emit('sync-all', 'push')"
+          :disabled="isSyncing || files.length === 0"
+          class="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-gradient-to-r from-[#3F32F1] to-[#BE02F8] hover:opacity-95 text-white text-xs font-semibold transition cursor-pointer disabled:opacity-50 shadow-md shadow-[#3F32F1]/30"
+          title="Upload local files to network share (with automatic snapshot)"
+        >
+          <ArrowUpToLine class="w-3.5 h-3.5" />
+          <span>Push All</span>
+        </button>
       </div>
     </div>
 
     <!-- Global Search Across All Files -->
-    <div class="px-8 py-3.5 flex items-center justify-between gap-4 border-b border-[#274758] bg-[#12222b] shrink-0">
+    <div class="px-6 py-3.5 flex items-center justify-between gap-4 border-b border-[#274758] bg-[#12222b] shrink-0">
       <div class="relative flex-1 max-w-md">
         <Search class="w-3.5 h-3.5 absolute left-3 top-2.5 text-[#bedae5]/50" />
         <input
@@ -282,7 +269,7 @@ function getFileStatusBadge(status?: string) {
     </div>
 
     <!-- Accordions List of Documents -->
-    <div class="flex-1 overflow-y-auto px-8 py-6 space-y-4">
+    <div class="flex-1 overflow-y-auto px-6 py-6 space-y-4">
       <div v-if="files.length === 0" class="text-center py-20 text-[#bedae5]/60 text-xs border border-[#274758] rounded-xl bg-[#182d38]">
         No configuration files tracked yet.
       </div>

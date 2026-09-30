@@ -121,11 +121,14 @@ onUnmounted(() => {
 <template>
   <div class="flex-1 flex flex-col overflow-hidden bg-[#0e1b22] text-[#bedae5]">
     <!-- Header -->
-    <div class="p-6 border-b border-[#274758] flex items-center justify-between">
+    <div class="p-6 border-b border-[#274758] flex items-center justify-between shrink-0">
       <div>
         <div class="flex items-center gap-2">
           <Terminal class="w-5 h-5 text-[#3F32F1]" />
           <h2 class="text-lg font-bold text-white tracking-wide">Project Run Scripts</h2>
+          <span class="px-2 py-0.5 rounded text-[11px] font-mono bg-[#182d38] border border-[#274758] text-[#bedae5]">
+            {{ project.id }}
+          </span>
         </div>
         <p class="text-xs text-[#bedae5]/70 mt-1">
           Executes project npm scripts with all decrypted local secrets securely pre-injected into process memory.
@@ -138,7 +141,7 @@ onUnmounted(() => {
         :title="'Reload package.json scripts'"
       >
         <RefreshCw class="w-3.5 h-3.5 text-[#3F32F1]" :class="{ 'animate-spin': isLoadingScripts }" />
-        <span>Refresh Scripts</span>
+        <span>Refresh</span>
       </button>
     </div>
 

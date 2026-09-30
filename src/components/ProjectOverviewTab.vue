@@ -12,7 +12,8 @@ import {
   Plus,
   Trash2,
   RefreshCw,
-  Globe
+  Globe,
+  LayoutDashboard
 } from 'lucide-vue-next'
 import { apiService } from '../services/api'
 import type { ProjectEntry, GitStatus, ProjectLink } from '../types'
@@ -134,18 +135,19 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="flex-1 overflow-y-auto p-6 bg-[#0e1b22] text-[#bedae5] space-y-6">
-    <!-- Top Hub Header -->
-    <div class="flex items-center justify-between border-b border-[#274758] pb-4">
+  <div class="flex-1 flex flex-col overflow-hidden bg-[#0e1b22] text-[#bedae5]">
+    <!-- Top Header -->
+    <div class="p-6 border-b border-[#274758] flex items-center justify-between shrink-0">
       <div>
-        <div class="flex items-center gap-3">
-          <h1 class="text-xl font-bold text-white tracking-wide">{{ project.name }}</h1>
+        <div class="flex items-center gap-2">
+          <LayoutDashboard class="w-5 h-5 text-[#3F32F1]" />
+          <h2 class="text-lg font-bold text-white tracking-wide">Project Overview</h2>
           <span class="px-2 py-0.5 rounded text-[11px] font-mono bg-[#182d38] border border-[#274758] text-[#bedae5]">
             {{ project.id }}
           </span>
         </div>
-        <p class="text-xs text-[#bedae5]/70 mt-1 font-mono">
-          Local: {{ project.localPath }}
+        <p class="text-xs text-[#bedae5]/70 mt-1">
+          {{ project.name }} &bull; Local: {{ project.localPath }}
         </p>
       </div>
 
@@ -160,8 +162,10 @@ onMounted(() => {
       </button>
     </div>
 
-    <!-- Quick Launchpad Section -->
-    <div class="space-y-3">
+    <!-- Main Content Body -->
+    <div class="flex-1 overflow-y-auto p-6 space-y-6">
+      <!-- Quick Launchpad Section -->
+      <div class="space-y-3">
       <h2 class="text-xs font-semibold uppercase tracking-wider text-[#bedae5]/60">Launchpad</h2>
       <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
         <!-- Open in WebStorm -->
@@ -318,6 +322,7 @@ onMounted(() => {
           Add team bookmarks such as Figma specs, Azure DevOps boards, Jira, or documentation URLs.
         </p>
       </div>
+    </div>
     </div>
 
     <!-- Add Link Modal -->
