@@ -300,12 +300,60 @@ export const apiService = {
   },
 
   async getManifest(localPath: string): Promise<ProjectManifest | null> {
-    if (window.api) return window.api.getManifest(localPath)
+    if (window.api && typeof window.api.getManifest === 'function') {
+      try {
+        return await window.api.getManifest(localPath)
+      } catch (err) {
+        console.warn('IPC getManifest error:', err)
+      }
+    }
     return null
   },
 
+  async getProjectLinks(projectId: string, localPath: string): Promise<ProjectLink[]> {
+    // 1. Check in-repo manifest file via IPC
+    if (window.api && typeof window.api.getManifest === 'function') {
+      try {
+        const manifest = await window.api.getManifest(localPath)
+        if (manifest && Array.isArray(manifest.links) && manifest.links.length > 0) {
+          try {
+            localStorage.setItem(`envsync_links_${projectId}`, JSON.stringify(manifest.links))
+          } catch {}
+          return manifest.links
+        }
+      } catch (err) {
+        console.warn('IPC getProjectLinks error:', err)
+      }
+    }
+
+    // 2. Resilient fallback to local storage
+    try {
+      const cached = localStorage.getItem(`envsync_links_${projectId}`)
+      if (cached) {
+        const parsed = JSON.parse(cached)
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return parsed
+        }
+      }
+    } catch {}
+
+    return []
+  },
+
   async saveLinks(projectId: string, links: ProjectLink[]): Promise<boolean> {
-    if (window.api) return window.api.saveLinks(projectId, links)
+    // 1. Immediately cache in localStorage for instant persistence
+    try {
+      localStorage.setItem(`envsync_links_${projectId}`, JSON.stringify(links))
+    } catch {}
+
+    // 2. Persist to project manifest file .envsync.json
+    if (window.api && typeof window.api.saveLinks === 'function') {
+      try {
+        return await window.api.saveLinks(projectId, links)
+      } catch (err) {
+        console.warn('IPC saveLinks error:', err)
+      }
+    }
     return true
   },
 

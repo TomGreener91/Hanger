@@ -81,14 +81,10 @@ async function loadGitStatus() {
 
 async function loadProjectLinks() {
   try {
-    const manifest = await apiService.getManifest(props.project.localPath)
-    if (manifest && manifest.links) {
-      links.value = manifest.links
-    } else {
-      links.value = []
-    }
+    links.value = await apiService.getProjectLinks(props.project.id, props.project.localPath)
   } catch (err) {
-    console.error('Failed to load project manifest links:', err)
+    console.error('Failed to load project links:', err)
+    links.value = []
   }
 }
 
