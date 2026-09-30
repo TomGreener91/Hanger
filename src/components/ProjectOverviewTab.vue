@@ -94,6 +94,8 @@ async function loadProjectLinks() {
   } finally {
     isSyncingLinks.value = false
   }
+}
+
 async function handleRefreshAll() {
   await Promise.all([loadGitStatus(), loadProjectLinks()])
 }
