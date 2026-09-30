@@ -130,8 +130,11 @@ async function handlePushProject() {
   try {
     const res = await apiService.pushPortal(props.project.id, { links: links.value })
     if (res.success) {
+      if (res.portalData && Array.isArray(res.portalData.links)) {
+        links.value = res.portalData.links
+      }
       isServerSynced.value = true
-      setNotice(`Pushed ${links.value.length} bookmark${links.value.length === 1 ? '' : 's'} to server portal.json`)
+      setNotice(`Pushed & merged ${links.value.length} bookmark${links.value.length === 1 ? '' : 's'} with server portal.json`)
     } else {
       setNotice(res.error || 'Failed to push portal.json to server', 'error')
     }

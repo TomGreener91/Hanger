@@ -728,14 +728,54 @@ async function syncSingleFile(
       }
     }
 
-    const linksToPush = portalData?.links || localManifest.links || []
-    localManifest.links = linksToPush
-    await fsp.writeFile(manifestPath, JSON.stringify(localManifest, null, 2), 'utf-8')
+    const localLinks: any[] = portalData?.links || localManifest.links || []
 
     const remoteFolder = localManifest.remoteFolder || project.remoteFolder || project.id
     const remoteProjectRoot = getRemoteProjectRoot(config.globalNetworkRoot, remoteFolder)
     const remotePortalPath = path.join(remoteProjectRoot, 'portal.json')
 
+    // 1. Read existing remote portal.json if present on share for smart merge
+    let remoteLinks: any[] = []
+    try {
+      const existingRaw = await fsp.readFile(remotePortalPath, 'utf-8')
+      const existingData = JSON.parse(existingRaw)
+      if (Array.isArray(existingData.links)) {
+        remoteLinks = existingData.links
+      }
+    } catch {}
+
+    // 2. Smart union merge:
+    // Retain remote items and merge local changes; for matching items, compare ISO updatedAt (latest wins)
+    const mergedMap = new Map<string, any>()
+    for (const rLink of remoteLinks) {
+      if (!rLink) continue
+      const key = (rLink.id || rLink.url || '').toLowerCase().trim()
+      if (key) mergedMap.set(key, rLink)
+    }
+
+    for (const lLink of localLinks) {
+      if (!lLink) continue
+      const key = (lLink.id || lLink.url || '').toLowerCase().trim()
+      if (!key) continue
+      if (!mergedMap.has(key)) {
+        mergedMap.set(key, lLink)
+      } else {
+        const existing = mergedMap.get(key)
+        const localTime = lLink.updatedAt ? new Date(lLink.updatedAt).getTime() : 0
+        const remoteTime = existing.updatedAt ? new Date(existing.updatedAt).getTime() : 0
+        if (localTime >= remoteTime) {
+          mergedMap.set(key, lLink)
+        }
+      }
+    }
+
+    const mergedLinks = Array.from(mergedMap.values())
+
+    // 3. Update local manifest with merged result
+    localManifest.links = mergedLinks
+    await fsp.writeFile(manifestPath, JSON.stringify(localManifest, null, 2), 'utf-8')
+
+    // 4. Write merged result to remote portal.json
     try {
       await fsp.mkdir(remoteProjectRoot, { recursive: true })
       const payload = {
@@ -743,7 +783,7 @@ async function syncSingleFile(
         name: project.name,
         updatedAt: new Date().toISOString(),
         updatedBy: process.env.USERNAME || process.env.USER || 'developer',
-        links: linksToPush
+        links: mergedLinks
       }
       await fsp.writeFile(remotePortalPath, JSON.stringify(payload, null, 2), 'utf-8')
       return { success: true, portalData: payload }

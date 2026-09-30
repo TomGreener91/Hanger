@@ -361,15 +361,16 @@ export const apiService = {
   },
 
   async saveLinks(projectId: string, links: ProjectLink[]): Promise<{ success: boolean; serverSynced: boolean }> {
+    const plainLinks = JSON.parse(JSON.stringify(links))
     // 1. Immediately cache in localStorage for instant persistence
     try {
-      localStorage.setItem(`envsync_links_${projectId}`, JSON.stringify(links))
+      localStorage.setItem(`envsync_links_${projectId}`, JSON.stringify(plainLinks))
     } catch {}
 
     // 2. Persist to project manifest file and remote portal.json
     if (window.api && typeof window.api.saveLinks === 'function') {
       try {
-        const res = await window.api.saveLinks(projectId, links)
+        const res = await window.api.saveLinks(projectId, plainLinks)
         if (typeof res === 'object' && res !== null) {
           return { success: !!res.success, serverSynced: !!res.serverSynced }
         }
@@ -401,9 +402,10 @@ export const apiService = {
   },
 
   async pushPortal(projectId: string, portalData?: any): Promise<{ success: boolean; portalData?: any; error?: string }> {
+    const plainData = portalData ? JSON.parse(JSON.stringify(portalData)) : undefined
     if (window.api && typeof window.api.pushPortal === 'function') {
       try {
-        const res = await window.api.pushPortal(projectId, portalData)
+        const res = await window.api.pushPortal(projectId, plainData)
         if (res && res.success && res.portalData && Array.isArray(res.portalData.links)) {
           try {
             localStorage.setItem(`envsync_links_${projectId}`, JSON.stringify(res.portalData.links))
