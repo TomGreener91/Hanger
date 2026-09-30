@@ -10,8 +10,6 @@ import {
   ChevronDown,
   ChevronRight,
   Search,
-  ArrowDownToLine,
-  ArrowUpToLine,
   GitCompare,
   FileCode2,
   RefreshCw,
@@ -39,8 +37,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'back-to-projects'): void
   (e: 'refresh'): void
-  (e: 'sync-all', direction: 'push' | 'pull'): void
-  (e: 'sync-file', filePath: string, direction: 'push' | 'pull'): void
+  (e: 'sync-all', direction: 'push' | 'pull' | 'sync'): void
+  (e: 'sync-file', filePath: string, direction: 'push' | 'pull' | 'sync'): void
   (e: 'open-diff', filePath: string): void
 }>()
 
@@ -227,23 +225,13 @@ function getFileStatusBadge(status?: string) {
         </button>
 
         <button
-          @click="emit('sync-all', 'pull')"
-          :disabled="isSyncing || files.length === 0"
-          class="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#182d38] hover:bg-[#1f3947] border border-[#274758] text-[#bedae5] text-xs font-medium transition cursor-pointer disabled:opacity-50"
-          title="Download all remote files to local workstation"
-        >
-          <ArrowDownToLine class="w-3.5 h-3.5 text-[#BEDAE5]" />
-          <span>Pull All</span>
-        </button>
-
-        <button
-          @click="emit('sync-all', 'push')"
+          @click="emit('sync-all', 'sync')"
           :disabled="isSyncing || files.length === 0"
           class="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-gradient-to-r from-[#3F32F1] to-[#BE02F8] hover:opacity-95 text-white text-xs font-semibold transition cursor-pointer disabled:opacity-50 shadow-md shadow-[#3F32F1]/30"
-          title="Upload local files to network share (with automatic snapshot)"
+          title="Bi-directionally sync all secrets (auto-merges non-conflicting keys, diffs on conflict)"
         >
-          <ArrowUpToLine class="w-3.5 h-3.5" />
-          <span>Push All</span>
+          <RefreshCw class="w-3.5 h-3.5" :class="{ 'animate-spin': isSyncing }" />
+          <span>{{ isSyncing ? 'Syncing...' : 'Sync All' }}</span>
         </button>
       </div>
     </div>
@@ -306,35 +294,30 @@ function getFileStatusBadge(status?: string) {
             </span>
           </div>
 
-          <!-- Right: Direct File Action Controls (Diff, Pull, Push) -->
+          <!-- Right: Direct File Sync Control -->
           <div class="flex items-center gap-2" @click.stop>
             <button
+              v-if="file.status !== 'IN_SYNC'"
               @click="emit('open-diff', file.relativePath)"
-              class="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#0e1b22] border border-[#274758] hover:bg-[#182d38] text-[#bedae5] text-xs font-medium transition cursor-pointer"
-              title="Inspect raw side-by-side diff"
+              class="p-1.5 rounded-md hover:bg-[#0e1b22] text-[#bedae5]/50 hover:text-[#BE02F8] transition cursor-pointer"
+              title="Inspect raw diff"
             >
-              <GitCompare class="w-3 h-3 text-[#BE02F8]" />
-              <span>Diff</span>
+              <GitCompare class="w-3.5 h-3.5" />
             </button>
 
             <button
-              @click="emit('sync-file', file.relativePath, 'pull')"
-              :disabled="isSyncing || !file.remoteExists"
-              class="flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#0e1b22] border border-[#274758] hover:bg-[#182d38] text-[#BEDAE5] text-xs font-medium transition cursor-pointer disabled:opacity-30"
-              title="Pull remote version to local workstation"
+              @click="emit('sync-file', file.relativePath, 'sync')"
+              :disabled="isSyncing || (!file.localExists && !file.remoteExists)"
+              class="flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-semibold transition cursor-pointer disabled:opacity-40"
+              :class="[
+                file.status === 'IN_SYNC'
+                  ? 'bg-[#0e1b22] border border-[#274758] text-[#bedae5]/70 hover:text-white hover:bg-[#182d38]'
+                  : 'bg-gradient-to-r from-[#3F32F1] to-[#BE02F8] text-white hover:opacity-95 shadow-xs'
+              ]"
+              :title="file.status === 'IN_SYNC' ? 'Already in sync (click to re-sync)' : 'Sync changes bi-directionally'"
             >
-              <ArrowDownToLine class="w-3 h-3" />
-              <span>Pull</span>
-            </button>
-
-            <button
-              @click="emit('sync-file', file.relativePath, 'push')"
-              :disabled="isSyncing || !file.localExists"
-              class="flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#3F32F1]/20 border border-[#3F32F1]/50 hover:bg-[#3F32F1]/30 text-white text-xs font-medium transition cursor-pointer disabled:opacity-30"
-              title="Push local version to network share"
-            >
-              <ArrowUpToLine class="w-3 h-3 text-[#BE02F8]" />
-              <span>Push</span>
+              <RefreshCw class="w-3 h-3" :class="{ 'animate-spin': isSyncing }" />
+              <span>{{ file.status === 'IN_SYNC' ? 'Synced' : 'Sync' }}</span>
             </button>
           </div>
         </div>

@@ -15,8 +15,8 @@ declare global {
       saveAppConfig: (config: AppConfig) => Promise<boolean>
       scanProject: (projectId: string) => Promise<ProjectScanResult>
       getFileDiff: (projectId: string, relativePath: string) => Promise<DiffResult>
-      syncFile: (projectId: string, relativePath: string, direction: 'push' | 'pull') => Promise<boolean>
-      syncAll: (projectId: string, direction: 'push' | 'pull') => Promise<boolean>
+      syncFile: (projectId: string, relativePath: string, direction: 'push' | 'pull' | 'sync') => Promise<any>
+      syncAll: (projectId: string, direction: 'push' | 'pull' | 'sync') => Promise<any>
       selectDirectory: () => Promise<string | null>
       detectProjectConfig: (localPath: string) => Promise<ProjectManifest | null>
       saveProjectManifest: (localPath: string, manifest: ProjectManifest) => Promise<boolean>
@@ -205,7 +205,11 @@ export const apiService = {
     }
   },
 
-  async syncFile(projectId: string, relativePath: string, direction: 'push' | 'pull'): Promise<boolean> {
+  async syncFile(
+    projectId: string,
+    relativePath: string,
+    direction: 'push' | 'pull' | 'sync'
+  ): Promise<any> {
     if (window.api) return window.api.syncFile(projectId, relativePath, direction)
     const list = (mockState.files as any)[projectId] || []
     const item = list.find((f: any) => f.relativePath === relativePath)
@@ -217,10 +221,10 @@ export const apiService = {
       item.localMtime = now
       item.remoteMtime = now
     }
-    return true
+    return { success: true, action: 'merged' }
   },
 
-  async syncAll(projectId: string, direction: 'push' | 'pull'): Promise<boolean> {
+  async syncAll(projectId: string, direction: 'push' | 'pull' | 'sync'): Promise<any> {
     if (window.api) return window.api.syncAll(projectId, direction)
     const list = (mockState.files as any)[projectId] || []
     list.forEach((item: any) => {
@@ -231,7 +235,7 @@ export const apiService = {
       item.localMtime = now
       item.remoteMtime = now
     })
-    return true
+    return { success: true, conflicts: [] }
   },
 
   async selectDirectory(): Promise<string | null> {

@@ -5,9 +5,9 @@ export const api = {
   saveAppConfig: (config: any) => ipcRenderer.invoke('app:save-config', config),
   scanProject: (projectId: string) => ipcRenderer.invoke('project:scan', projectId),
   getFileDiff: (projectId: string, relativePath: string) => ipcRenderer.invoke('project:get-diff', projectId, relativePath),
-  syncFile: (projectId: string, relativePath: string, direction: 'push' | 'pull') =>
+  syncFile: (projectId: string, relativePath: string, direction: 'push' | 'pull' | 'sync') =>
     ipcRenderer.invoke('project:sync-file', projectId, relativePath, direction),
-  syncAll: (projectId: string, direction: 'push' | 'pull') =>
+  syncAll: (projectId: string, direction: 'push' | 'pull' | 'sync') =>
     ipcRenderer.invoke('project:sync-all', projectId, direction),
   selectDirectory: () => ipcRenderer.invoke('dialog:select-directory'),
   detectProjectConfig: (localPath: string) => ipcRenderer.invoke('project:detect-config', localPath),

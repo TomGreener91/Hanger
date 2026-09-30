@@ -287,12 +287,55 @@ function findProject(config: AppConfig, projectId: string) {
     return { localContent, remoteContent }
   })
 
+interface SyncResult {
+  success: boolean
+  conflict?: boolean
+  conflictingKeys?: string[]
+  action?: 'pushed' | 'pulled' | 'merged' | 'already-synced'
+  error?: string
+}
+
+function parseSecretVarsFromContent(content: string, isJson: boolean): Record<string, string> {
+  const result: Record<string, string> = {}
+  if (!content || !content.trim()) return result
+  if (isJson) {
+    try {
+      const data = JSON.parse(content)
+      const values = data?.Values && typeof data.Values === 'object' ? data.Values : data
+      if (values && typeof values === 'object') {
+        for (const [k, v] of Object.entries(values)) {
+          result[k] = typeof v === 'object' ? JSON.stringify(v) : String(v)
+        }
+      }
+      return result
+    } catch {
+      return result
+    }
+  }
+
+  const lines = content.split(/\r?\n/)
+  for (const line of lines) {
+    const trimmed = line.trim()
+    if (!trimmed || trimmed.startsWith('#')) continue
+    const eqIdx = trimmed.indexOf('=')
+    if (eqIdx > 0) {
+      const key = trimmed.slice(0, eqIdx).trim()
+      let val = trimmed.slice(eqIdx + 1).trim()
+      if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+        val = val.slice(1, -1)
+      }
+      result[key] = val
+    }
+  }
+  return result
+}
+
 async function syncSingleFile(
   localRoot: string,
   remoteSecretsRoot: string,
   relativePath: string,
-  direction: 'push' | 'pull'
-): Promise<boolean> {
+  direction: 'push' | 'pull' | 'sync'
+): Promise<SyncResult> {
   const localFile = path.join(localRoot, relativePath)
   const remoteFile = path.join(remoteSecretsRoot, relativePath)
   const author = process.env.USERNAME || process.env.USER || 'developer'
@@ -300,7 +343,7 @@ async function syncSingleFile(
 
   if (direction === 'push') {
     const localStat = await fsp.stat(localFile).catch(() => null)
-    if (!localStat) return false
+    if (!localStat) return { success: false, error: 'Local file not found' }
 
     await fsp.mkdir(path.dirname(remoteFile), { recursive: true })
     try {
@@ -314,21 +357,108 @@ async function syncSingleFile(
     const tmp = `${remoteFile}.tmp`
     await fsp.writeFile(tmp, content)
     await fsp.rename(tmp, remoteFile)
-    return true
-  } else {
+    return { success: true, action: 'pushed' }
+  } else if (direction === 'pull') {
     const remoteStat = await fsp.stat(remoteFile).catch(() => null)
-    if (!remoteStat) return false
+    if (!remoteStat) return { success: false, error: 'Remote file not found' }
 
     await fsp.mkdir(path.dirname(localFile), { recursive: true })
     const content = await fsp.readFile(remoteFile)
     const tmp = `${localFile}.tmp`
     await fsp.writeFile(tmp, content)
     await fsp.rename(tmp, localFile)
-    return true
+    return { success: true, action: 'pulled' }
+  } else {
+    // direction === 'sync' (smart bi-directional merge)
+    const localStat = await fsp.stat(localFile).catch(() => null)
+    const remoteStat = await fsp.stat(remoteFile).catch(() => null)
+
+    if (localStat && !remoteStat) {
+      await fsp.mkdir(path.dirname(remoteFile), { recursive: true })
+      await fsp.copyFile(localFile, remoteFile)
+      return { success: true, action: 'pushed' }
+    }
+
+    if (!localStat && remoteStat) {
+      await fsp.mkdir(path.dirname(localFile), { recursive: true })
+      await fsp.copyFile(remoteFile, localFile)
+      return { success: true, action: 'pulled' }
+    }
+
+    if (!localStat && !remoteStat) {
+      return { success: false, error: 'File does not exist on local or server' }
+    }
+
+    const localContent = await fsp.readFile(localFile, 'utf-8')
+    const remoteContent = await fsp.readFile(remoteFile, 'utf-8')
+
+    if (localContent === remoteContent) {
+      return { success: true, action: 'already-synced' }
+    }
+
+    const isJson = relativePath.endsWith('.json')
+    const localVars = parseSecretVarsFromContent(localContent, isJson)
+    const remoteVars = parseSecretVarsFromContent(remoteContent, isJson)
+
+    // Check for conflicting keys
+    const conflictingKeys: string[] = []
+    for (const [k, v] of Object.entries(localVars)) {
+      if (Object.prototype.hasOwnProperty.call(remoteVars, k) && remoteVars[k] !== v) {
+        conflictingKeys.push(k)
+      }
+    }
+
+    if (conflictingKeys.length > 0) {
+      return { success: false, conflict: true, conflictingKeys }
+    }
+
+    // Auto-merge non-conflicting keys
+    let mergedContent = localContent
+    if (isJson) {
+      try {
+        const localData = JSON.parse(localContent || '{}')
+        const remoteData = JSON.parse(remoteContent || '{}')
+        const target = localData.Values || localData
+        const source = remoteData.Values || remoteData
+        for (const [k, v] of Object.entries(source)) {
+          if (!Object.prototype.hasOwnProperty.call(target, k)) {
+            target[k] = v
+          }
+        }
+        mergedContent = JSON.stringify(localData, null, 2) + '\n'
+      } catch {
+        return { success: false, conflict: true }
+      }
+    } else {
+      const missingKeysFromRemote: string[] = []
+      for (const [k, v] of Object.entries(remoteVars)) {
+        if (!Object.prototype.hasOwnProperty.call(localVars, k)) {
+          const formatted = v.includes(' ') || v.includes('"') ? `"${v}"` : v
+          missingKeysFromRemote.push(`${k}=${formatted}`)
+        }
+      }
+      if (missingKeysFromRemote.length > 0) {
+        const trimmed = mergedContent.trimEnd()
+        mergedContent = `${trimmed}\n\n# Synced from server\n${missingKeysFromRemote.join('\n')}\n`
+      }
+    }
+
+    // Backup remote to .history before writing
+    try {
+      const historyDir = path.join(remoteSecretsRoot, '.history', path.dirname(relativePath))
+      await fsp.mkdir(historyDir, { recursive: true })
+      const backupName = `${path.basename(relativePath)}_${timestamp}_${author}`
+      await fsp.copyFile(remoteFile, path.join(historyDir, backupName))
+    } catch {}
+
+    await fsp.writeFile(localFile, mergedContent, 'utf-8')
+    await fsp.writeFile(remoteFile, mergedContent, 'utf-8')
+
+    return { success: true, action: 'merged' }
   }
 }
 
-  ipcMain.handle('project:sync-file', async (_, projectId: string, relativePath: string, direction: 'push' | 'pull') => {
+  ipcMain.handle('project:sync-file', async (_, projectId: string, relativePath: string, direction: 'push' | 'pull' | 'sync') => {
     const config = await loadConfig()
     const project = findProject(config, projectId)
     if (!project) throw new Error('Project not found')
@@ -344,7 +474,7 @@ async function syncSingleFile(
     return await syncSingleFile(project.localPath, remoteSecretsRoot, relativePath, direction)
   })
 
-  ipcMain.handle('project:sync-all', async (_, projectId: string, direction: 'push' | 'pull') => {
+  ipcMain.handle('project:sync-all', async (_, projectId: string, direction: 'push' | 'pull' | 'sync') => {
     const config = await loadConfig()
     const project = findProject(config, projectId)
     if (!project) throw new Error('Project not found')
@@ -387,11 +517,17 @@ async function syncSingleFile(
       new Set([...localFiles, ...remoteFiles].map((p) => p.replace(/\\/g, '/')))
     )
 
-    await Promise.all(
+    const results = await Promise.all(
       allPaths.map((relPath) => syncSingleFile(project.localPath, remoteSecretsRoot, relPath, direction))
     )
 
-    return true
+    const conflicts = allPaths.filter((_, idx) => results[idx]?.conflict)
+
+    return {
+      success: conflicts.length === 0,
+      conflicts,
+      results
+    }
   })
 
   ipcMain.handle('project:save-file-content', async (_, projectId: string, relativePath: string, content: string) => {

@@ -8,9 +8,7 @@ import {
   Terminal,
   BookOpen,
   Settings,
-  Share2,
-  RefreshCw,
-  CheckCircle2
+  RefreshCw
 } from 'lucide-vue-next'
 import { apiService } from '../services/api'
 import type { ProjectEntry } from '../types'
@@ -34,7 +32,6 @@ const emit = defineEmits<{
 }>()
 
 const isSyncingHub = ref(false)
-const syncStatus = ref<'synced' | 'error' | null>(null)
 
 async function handleSyncHub() {
   if (!props.selectedProject) return
@@ -42,13 +39,10 @@ async function handleSyncHub() {
   try {
     const res = await apiService.syncPortal(props.selectedProject.id)
     if (res.success) {
-      syncStatus.value = 'synced'
       emit('sync-hub')
-    } else {
-      syncStatus.value = 'error'
     }
-  } catch {
-    syncStatus.value = 'error'
+  } catch (err) {
+    console.error('Failed to sync portal:', err)
   } finally {
     isSyncingHub.value = false
   }
@@ -72,49 +66,6 @@ const tabs = [
       >
         <ChevronLeft class="w-3.5 h-3.5 text-[#3F32F1]" />
         <span>All Projects</span>
-      </button>
-    </div>
-
-    <!-- Project Hub / portal.json Sync Card in Sidebar -->
-    <div v-if="selectedProject" class="p-3 border-b border-[#274758] bg-[#12222b]/60">
-      <div class="flex items-center justify-between mb-1.5">
-        <div class="flex items-center gap-1.5 text-white font-semibold text-[11px]">
-          <Share2 class="w-3.5 h-3.5 text-[#3F32F1]" />
-          <span>Project Hub</span>
-        </div>
-        <span
-          v-if="isSyncingHub"
-          class="text-[9px] px-1.5 py-0.2 rounded-full bg-[#3F32F1]/10 text-[#3F32F1] border border-[#3F32F1]/30 font-medium"
-        >
-          Syncing...
-        </span>
-        <span
-          v-else-if="syncStatus === 'synced'"
-          class="text-[9px] px-1.5 py-0.2 rounded-full bg-[#05e560]/10 text-[#05e560] border border-[#05e560]/30 font-medium flex items-center gap-1"
-        >
-          <CheckCircle2 class="w-2.5 h-2.5" />
-          <span>Synced</span>
-        </span>
-        <span
-          v-else
-          class="text-[9px] px-1.5 py-0.2 rounded-full bg-[#bedae5]/10 text-[#bedae5]/70 border border-[#274758] font-medium"
-        >
-          portal.json
-        </span>
-      </div>
-
-      <p class="text-[10px] text-[#bedae5]/60 mb-2.5 truncate font-mono" :title="`\\${selectedProject.remoteFolder || selectedProject.id}\\portal.json`">
-        \{{ selectedProject.remoteFolder || selectedProject.id }}\portal.json
-      </p>
-
-      <button
-        @click="handleSyncHub"
-        :disabled="isSyncingHub"
-        class="w-full flex items-center justify-center gap-1.5 py-1.5 rounded-lg bg-gradient-to-r from-[#3F32F1] to-[#BE02F8] hover:opacity-95 text-white font-semibold text-[11px] transition shadow-md shadow-[#3F32F1]/20 cursor-pointer disabled:opacity-50"
-        title="Bi-directionally merge local and server project hub data (portal.json)"
-      >
-        <RefreshCw class="w-3 h-3" :class="{ 'animate-spin': isSyncingHub }" />
-        <span>{{ isSyncingHub ? 'Syncing Hub...' : 'Sync Hub' }}</span>
       </button>
     </div>
 
@@ -143,8 +94,18 @@ const tabs = [
           </button>
         </div>
 
-        <!-- Bottom Section with Separator -->
-        <div class="pt-2 border-t border-[#274758]/80 mt-4 space-y-1">
+        <!-- Bottom Section with Sync Hub & Settings -->
+        <div class="pt-2 border-t border-[#274758]/80 mt-4 space-y-1.5">
+          <button
+            @click="handleSyncHub"
+            :disabled="isSyncingHub"
+            class="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-lg bg-gradient-to-r from-[#3F32F1] to-[#BE02F8] hover:opacity-95 text-white font-semibold text-xs transition shadow-md shadow-[#3F32F1]/20 cursor-pointer disabled:opacity-50"
+            title="Bi-directionally sync project hub data (portal.json)"
+          >
+            <RefreshCw class="w-3.5 h-3.5" :class="{ 'animate-spin': isSyncingHub }" />
+            <span>{{ isSyncingHub ? 'Syncing...' : 'Sync Hub' }}</span>
+          </button>
+
           <button
             @click="emit('open-settings')"
             class="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg font-medium text-[#bedae5]/80 hover:text-white hover:bg-[#182d38]/60 transition cursor-pointer"

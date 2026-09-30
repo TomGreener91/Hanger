@@ -79,25 +79,32 @@ async function selectProject(id: string | null) {
   }
 }
 
-async function handleSyncFile(filePath: string, direction: 'push' | 'pull') {
+async function handleSyncFile(filePath: string, direction: 'push' | 'pull' | 'sync') {
   if (!selectedProjectId.value) return
   isSyncing.value = true
   try {
-    await apiService.syncFile(selectedProjectId.value, filePath, direction)
-    await refreshProject()
-    if (showDiffModal.value) {
-      showDiffModal.value = false
+    const res = await apiService.syncFile(selectedProjectId.value, filePath, direction)
+    if (res && typeof res === 'object' && res.conflict) {
+      await handleOpenDiff(filePath)
+    } else {
+      await refreshProject()
+      if (showDiffModal.value) {
+        showDiffModal.value = false
+      }
     }
   } finally {
     isSyncing.value = false
   }
 }
 
-async function handleSyncAll(direction: 'push' | 'pull') {
+async function handleSyncAll(direction: 'push' | 'pull' | 'sync') {
   if (!selectedProjectId.value) return
   isSyncing.value = true
   try {
-    await apiService.syncAll(selectedProjectId.value, direction)
+    const res = await apiService.syncAll(selectedProjectId.value, direction)
+    if (res && typeof res === 'object' && res.conflicts && res.conflicts.length > 0) {
+      await handleOpenDiff(res.conflicts[0])
+    }
     await refreshProject()
   } finally {
     isSyncing.value = false
