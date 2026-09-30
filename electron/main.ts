@@ -675,7 +675,73 @@ async function syncSingleFile(
     }
   })
 
-  ipcMain.handle('project:get-links', async (_, projectId: string, cachedLinks: any[] = []) => {
+interface ReconcileLinksParams {
+  localLinks: any[]
+  remoteLinks: any[]
+  localMtime: number
+  remoteMtime: number
+}
+
+function reconcileProjectLinks(params: ReconcileLinksParams): any[] {
+  const { localLinks, remoteLinks, localMtime, remoteMtime } = params
+
+  const remoteMap = new Map<string, any>()
+  for (const r of remoteLinks) {
+    if (!r) continue
+    const key = (r.id || r.url || '').toLowerCase().trim()
+    if (key) remoteMap.set(key, r)
+  }
+
+  const localMap = new Map<string, any>()
+  for (const l of localLinks) {
+    if (!l) continue
+    const key = (l.id || l.url || '').toLowerCase().trim()
+    if (key) localMap.set(key, l)
+  }
+
+  const allKeys = Array.from(new Set([...remoteMap.keys(), ...localMap.keys()]))
+  const result: any[] = []
+
+  for (const key of allKeys) {
+    const rLink = remoteMap.get(key)
+    const lLink = localMap.get(key)
+
+    if (rLink && !lLink) {
+      result.push(rLink)
+    } else if (lLink && !rLink) {
+      result.push(lLink)
+    } else if (rLink && lLink) {
+      const rTime = rLink.updatedAt ? new Date(rLink.updatedAt).getTime() : 0
+      const lTime = lLink.updatedAt ? new Date(lLink.updatedAt).getTime() : 0
+
+      if (rTime > lTime) {
+        result.push(rLink)
+      } else if (lTime > rTime) {
+        result.push(lLink)
+      } else {
+        // Equal updatedAt (e.g. manual edit in text editor outside the app)
+        const rSig = `${rLink.title || ''}|${rLink.url || ''}|${rLink.category || ''}`
+        const lSig = `${lLink.title || ''}|${lLink.url || ''}|${lLink.category || ''}`
+        if (rSig === lSig) {
+          result.push(rLink)
+        } else {
+          // Fields differ: check which file was modified on disk more recently
+          if (remoteMtime > localMtime) {
+            result.push(rLink)
+          } else if (localMtime > remoteMtime) {
+            result.push(lLink)
+          } else {
+            result.push(rLink)
+          }
+        }
+      }
+    }
+  }
+
+  return result
+}
+
+  ipcMain.handle('project:get-links', async (_, projectId: string) => {
     const config = await loadConfig()
     const project = findProject(config, projectId)
     if (!project) return { links: [], serverSynced: false }
@@ -683,7 +749,9 @@ async function syncSingleFile(
     // 1. Read local manifest
     const manifestPath = path.join(project.localPath, '.envsync.json')
     let localManifest: any = null
+    let localStat: any = null
     try {
+      localStat = await fsp.stat(manifestPath).catch(() => null)
       localManifest = JSON.parse(await fsp.readFile(manifestPath, 'utf-8'))
     } catch {}
 
@@ -694,44 +762,27 @@ async function syncSingleFile(
     const legacyRemotePath = path.join(remoteProjectRoot, '.envsync.json')
 
     let remotePortalData: any = null
+    let remoteStat: any = null
     try {
+      remoteStat = await fsp.stat(remotePortalPath).catch(() => null)
       remotePortalData = JSON.parse(await fsp.readFile(remotePortalPath, 'utf-8'))
     } catch {
       try {
+        remoteStat = await fsp.stat(legacyRemotePath).catch(() => null)
         remotePortalData = JSON.parse(await fsp.readFile(legacyRemotePath, 'utf-8'))
       } catch {}
     }
 
     const localLinks: any[] = Array.isArray(localManifest?.links) ? localManifest.links : []
     const remoteLinks: any[] = Array.isArray(remotePortalData?.links) ? remotePortalData.links : []
-    const clientCachedLinks: any[] = Array.isArray(cachedLinks) ? cachedLinks : []
 
-    // 3. Merge unique links by ID or URL with updatedAt precedence across remote, local manifest, and client cache
-    const mergedMap = new Map<string, any>()
-    for (const link of remoteLinks) {
-      if (!link) continue
-      const key = (link.id || link.url || '').toLowerCase().trim()
-      if (key) mergedMap.set(key, link)
-    }
-
-    const candidateLocalLinks = [...localLinks, ...clientCachedLinks]
-    for (const link of candidateLocalLinks) {
-      if (!link) continue
-      const key = (link.id || link.url || '').toLowerCase().trim()
-      if (!key) continue
-      if (!mergedMap.has(key)) {
-        mergedMap.set(key, link)
-      } else {
-        const existing = mergedMap.get(key)
-        const localTime = link.updatedAt ? new Date(link.updatedAt).getTime() : 0
-        const remoteTime = existing.updatedAt ? new Date(existing.updatedAt).getTime() : 0
-        if (localTime >= remoteTime) {
-          mergedMap.set(key, link)
-        }
-      }
-    }
-
-    const mergedLinks = Array.from(mergedMap.values())
+    // 3. Reconcile links intelligently (mtime tie-breaking on equal timestamps)
+    const mergedLinks = reconcileProjectLinks({
+      localLinks,
+      remoteLinks,
+      localMtime: localStat?.mtimeMs || 0,
+      remoteMtime: remoteStat?.mtimeMs || 0
+    })
 
     // 4. Sync updates into local manifest if changed
     if (localManifest && JSON.stringify(localLinks) !== JSON.stringify(mergedLinks)) {
@@ -741,31 +792,9 @@ async function syncSingleFile(
       } catch {}
     }
 
-    // 5. Sync updates into remote portal.json if remote was missing or had fewer links
-    let serverSynced = remotePortalData !== null
-    if (JSON.stringify(remoteLinks) !== JSON.stringify(mergedLinks) || !remotePortalData) {
-      if (mergedLinks.length > 0) {
-        try {
-          await fsp.mkdir(remoteProjectRoot, { recursive: true })
-          const portalPayload = {
-            projectId: project.id,
-            name: project.name,
-            updatedAt: new Date().toISOString(),
-            updatedBy: process.env.USERNAME || process.env.USER || 'developer',
-            links: mergedLinks
-          }
-          await fsp.writeFile(remotePortalPath, JSON.stringify(portalPayload, null, 2), 'utf-8')
-          serverSynced = true
-        } catch (err) {
-          console.warn('Auto-sync to remote portal.json failed:', err)
-          serverSynced = false
-        }
-      }
-    }
-
     return {
       links: mergedLinks,
-      serverSynced
+      serverSynced: remotePortalData !== null
     }
   })
 
@@ -880,32 +909,15 @@ async function syncSingleFile(
       }
     } catch {}
 
-    // 2. Smart union merge:
-    // Retain remote items and merge local changes; for matching items, compare ISO updatedAt (latest wins)
-    const mergedMap = new Map<string, any>()
-    for (const rLink of remoteLinks) {
-      if (!rLink) continue
-      const key = (rLink.id || rLink.url || '').toLowerCase().trim()
-      if (key) mergedMap.set(key, rLink)
-    }
+    const localStat = await fsp.stat(manifestPath).catch(() => null)
+    const remoteStat = await fsp.stat(remotePortalPath).catch(() => null)
 
-    for (const lLink of localLinks) {
-      if (!lLink) continue
-      const key = (lLink.id || lLink.url || '').toLowerCase().trim()
-      if (!key) continue
-      if (!mergedMap.has(key)) {
-        mergedMap.set(key, lLink)
-      } else {
-        const existing = mergedMap.get(key)
-        const localTime = lLink.updatedAt ? new Date(lLink.updatedAt).getTime() : 0
-        const remoteTime = existing.updatedAt ? new Date(existing.updatedAt).getTime() : 0
-        if (localTime >= remoteTime) {
-          mergedMap.set(key, lLink)
-        }
-      }
-    }
-
-    const mergedLinks = Array.from(mergedMap.values())
+    const mergedLinks = reconcileProjectLinks({
+      localLinks,
+      remoteLinks,
+      localMtime: localStat?.mtimeMs || 0,
+      remoteMtime: remoteStat?.mtimeMs || 0
+    })
 
     // 3. Update local manifest with merged result
     localManifest.links = mergedLinks
@@ -959,30 +971,15 @@ async function syncSingleFile(
 
     const remoteLinks: any[] = Array.isArray(remotePortalData?.links) ? remotePortalData.links : []
 
-    const mergedMap = new Map<string, any>()
-    for (const rLink of remoteLinks) {
-      if (!rLink) continue
-      const key = (rLink.id || rLink.url || '').toLowerCase().trim()
-      if (key) mergedMap.set(key, rLink)
-    }
+    const localStat = await fsp.stat(manifestPath).catch(() => null)
+    const remoteStat = await fsp.stat(remotePortalPath).catch(() => null)
 
-    for (const lLink of localLinks) {
-      if (!lLink) continue
-      const key = (lLink.id || lLink.url || '').toLowerCase().trim()
-      if (!key) continue
-      if (!mergedMap.has(key)) {
-        mergedMap.set(key, lLink)
-      } else {
-        const existing = mergedMap.get(key)
-        const localTime = lLink.updatedAt ? new Date(lLink.updatedAt).getTime() : 0
-        const remoteTime = existing.updatedAt ? new Date(existing.updatedAt).getTime() : 0
-        if (localTime >= remoteTime) {
-          mergedMap.set(key, lLink)
-        }
-      }
-    }
-
-    const mergedLinks = Array.from(mergedMap.values())
+    const mergedLinks = reconcileProjectLinks({
+      localLinks,
+      remoteLinks,
+      localMtime: localStat?.mtimeMs || 0,
+      remoteMtime: remoteStat?.mtimeMs || 0
+    })
 
     localManifest.links = mergedLinks
     await fsp.writeFile(manifestPath, JSON.stringify(localManifest, null, 2), 'utf-8')
