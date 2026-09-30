@@ -382,6 +382,42 @@ export const apiService = {
     return { success: true, serverSynced: false }
   },
 
+  async pullPortal(projectId: string): Promise<{ success: boolean; portalData?: any; error?: string }> {
+    if (window.api && typeof window.api.pullPortal === 'function') {
+      try {
+        const res = await window.api.pullPortal(projectId)
+        if (res && res.success && res.portalData && Array.isArray(res.portalData.links)) {
+          try {
+            localStorage.setItem(`envsync_links_${projectId}`, JSON.stringify(res.portalData.links))
+          } catch {}
+        }
+        return res
+      } catch (err: any) {
+        console.warn('IPC pullPortal error:', err)
+        return { success: false, error: err?.message || 'Failed to pull portal metadata' }
+      }
+    }
+    return { success: false, error: 'IPC not available' }
+  },
+
+  async pushPortal(projectId: string, portalData?: any): Promise<{ success: boolean; portalData?: any; error?: string }> {
+    if (window.api && typeof window.api.pushPortal === 'function') {
+      try {
+        const res = await window.api.pushPortal(projectId, portalData)
+        if (res && res.success && res.portalData && Array.isArray(res.portalData.links)) {
+          try {
+            localStorage.setItem(`envsync_links_${projectId}`, JSON.stringify(res.portalData.links))
+          } catch {}
+        }
+        return res
+      } catch (err: any) {
+        console.warn('IPC pushPortal error:', err)
+        return { success: false, error: err?.message || 'Failed to push portal metadata' }
+      }
+    }
+    return { success: false, error: 'IPC not available' }
+  },
+
   async runScript(projectId: string, scriptName: string): Promise<boolean> {
     if (window.api) return window.api.runScript(projectId, scriptName)
     console.log('[Mock] Run script:', scriptName)

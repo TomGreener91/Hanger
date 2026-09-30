@@ -677,6 +677,81 @@ async function syncSingleFile(
     return { success: true, serverSynced }
   })
 
+  ipcMain.handle('project:pull-portal', async (_, projectId: string) => {
+    const config = await loadConfig()
+    const project = findProject(config, projectId)
+    if (!project) throw new Error('Project not found')
+
+    const manifestPath = path.join(project.localPath, '.envsync.json')
+    let localManifest: any = {}
+    try {
+      localManifest = JSON.parse(await fsp.readFile(manifestPath, 'utf-8'))
+    } catch {
+      localManifest = {
+        projectId: project.id,
+        remoteFolder: project.remoteFolder || project.id,
+        files: [{ pattern: '**/.env*' }],
+        exclude: ['**/.env.example', '**/.envsync.json', '**/node_modules/**', '**/.git/**']
+      }
+    }
+
+    const remoteFolder = localManifest.remoteFolder || project.remoteFolder || project.id
+    const remoteProjectRoot = getRemoteProjectRoot(config.globalNetworkRoot, remoteFolder)
+    const remotePortalPath = path.join(remoteProjectRoot, 'portal.json')
+
+    try {
+      const raw = await fsp.readFile(remotePortalPath, 'utf-8')
+      const portalData = JSON.parse(raw)
+      localManifest.links = portalData.links || []
+      await fsp.writeFile(manifestPath, JSON.stringify(localManifest, null, 2), 'utf-8')
+      return { success: true, portalData }
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Remote portal.json not found' }
+    }
+  })
+
+  ipcMain.handle('project:push-portal', async (_, projectId: string, portalData?: any) => {
+    const config = await loadConfig()
+    const project = findProject(config, projectId)
+    if (!project) throw new Error('Project not found')
+
+    const manifestPath = path.join(project.localPath, '.envsync.json')
+    let localManifest: any = {}
+    try {
+      localManifest = JSON.parse(await fsp.readFile(manifestPath, 'utf-8'))
+    } catch {
+      localManifest = {
+        projectId: project.id,
+        remoteFolder: project.remoteFolder || project.id,
+        files: [{ pattern: '**/.env*' }],
+        exclude: ['**/.env.example', '**/.envsync.json', '**/node_modules/**', '**/.git/**']
+      }
+    }
+
+    const linksToPush = portalData?.links || localManifest.links || []
+    localManifest.links = linksToPush
+    await fsp.writeFile(manifestPath, JSON.stringify(localManifest, null, 2), 'utf-8')
+
+    const remoteFolder = localManifest.remoteFolder || project.remoteFolder || project.id
+    const remoteProjectRoot = getRemoteProjectRoot(config.globalNetworkRoot, remoteFolder)
+    const remotePortalPath = path.join(remoteProjectRoot, 'portal.json')
+
+    try {
+      await fsp.mkdir(remoteProjectRoot, { recursive: true })
+      const payload = {
+        projectId: project.id,
+        name: project.name,
+        updatedAt: new Date().toISOString(),
+        updatedBy: process.env.USERNAME || process.env.USER || 'developer',
+        links: linksToPush
+      }
+      await fsp.writeFile(remotePortalPath, JSON.stringify(payload, null, 2), 'utf-8')
+      return { success: true, portalData: payload }
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Failed to write remote portal.json' }
+    }
+  })
+
   ipcMain.handle('project:run-script', async (_, projectId: string, scriptName: string) => {
     const config = await loadConfig()
     const project = findProject(config, projectId)

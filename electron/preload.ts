@@ -24,6 +24,8 @@ export const api = {
   getManifest: (localPath: string) => ipcRenderer.invoke('project:get-manifest', localPath),
   getLinks: (projectId: string, cachedLinks?: any[]) => ipcRenderer.invoke('project:get-links', projectId, cachedLinks),
   saveLinks: (projectId: string, links: any[]) => ipcRenderer.invoke('project:save-links', projectId, links),
+  pullPortal: (projectId: string) => ipcRenderer.invoke('project:pull-portal', projectId),
+  pushPortal: (projectId: string, portalData?: any) => ipcRenderer.invoke('project:push-portal', projectId, portalData),
   runScript: (projectId: string, scriptName: string) => ipcRenderer.invoke('project:run-script', projectId, scriptName),
   stopScript: (projectId: string) => ipcRenderer.invoke('project:stop-script', projectId),
   onScriptOutput: (callback: (data: { projectId: string; scriptName: string; data: string; isError: boolean }) => void) => {
