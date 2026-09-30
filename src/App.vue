@@ -3,7 +3,10 @@ import { ref, onMounted, computed } from 'vue'
 import Navbar from './components/Navbar.vue'
 import ProjectSidebar from './components/ProjectSidebar.vue'
 import ProjectsOverview from './components/ProjectsOverview.vue'
+import ProjectOverviewTab from './components/ProjectOverviewTab.vue'
 import ProjectSecretsView from './components/ProjectSecretsView.vue'
+import ProjectScriptsTab from './components/ProjectScriptsTab.vue'
+import ProjectDocsTab from './components/ProjectDocsTab.vue'
 import DiffModal from './components/DiffModal.vue'
 import AddProjectModal from './components/AddProjectModal.vue'
 import SettingsModal from './components/SettingsModal.vue'
@@ -16,6 +19,7 @@ const appConfig = ref<AppConfig>({
 })
 
 const selectedProjectId = ref<string | null>(null)
+const activeTab = ref<'overview' | 'secrets' | 'scripts' | 'docs'>('overview')
 const files = ref<FileSyncItem[]>([])
 const isLoading = ref(false)
 const isSyncing = ref(false)
@@ -66,6 +70,7 @@ async function refreshProject() {
 
 async function selectProject(id: string | null) {
   selectedProjectId.value = id
+  activeTab.value = 'overview'
   if (id) {
     await refreshProject()
   } else {
@@ -116,6 +121,7 @@ async function handleProjectAdded(newProject: ProjectEntry) {
   appConfig.value.projects.push(newProject)
   await apiService.saveAppConfig(appConfig.value)
   selectedProjectId.value = newProject.id
+  activeTab.value = 'overview'
   await refreshProject()
 }
 
@@ -145,29 +151,49 @@ onMounted(() => {
 
     <!-- Main Workspace -->
     <div class="flex-1 flex overflow-hidden">
-      <!-- Infisical Left Sidebar -->
+      <!-- Left Navigation Sidebar -->
       <ProjectSidebar
         :projects="appConfig.projects"
         :selected-project="selectedProject"
+        :active-tab="activeTab"
         @select="selectProject"
+        @change-tab="(tab) => activeTab = tab"
         @open-settings="showSettingsModal = true"
       />
 
-      <!-- Inside Project View (Screenshot 2) -->
-      <ProjectSecretsView
-        v-if="selectedProject"
-        :project="selectedProject"
-        :files="files"
-        :is-loading="isLoading"
-        :is-syncing="isSyncing"
-        @back-to-projects="selectProject(null)"
-        @refresh="refreshProject"
-        @sync-all="handleSyncAll"
-        @sync-file="handleSyncFile"
-        @open-diff="handleOpenDiff"
-      />
+      <!-- Inside Project Views -->
+      <template v-if="selectedProject">
+        <ProjectOverviewTab
+          v-if="activeTab === 'overview'"
+          :project="selectedProject"
+          :global-network-root="appConfig.globalNetworkRoot"
+        />
 
-      <!-- All Projects Overview (Screenshot 1) -->
+        <ProjectSecretsView
+          v-else-if="activeTab === 'secrets'"
+          :project="selectedProject"
+          :files="files"
+          :is-loading="isLoading"
+          :is-syncing="isSyncing"
+          @back-to-projects="selectProject(null)"
+          @refresh="refreshProject"
+          @sync-all="handleSyncAll"
+          @sync-file="handleSyncFile"
+          @open-diff="handleOpenDiff"
+        />
+
+        <ProjectScriptsTab
+          v-else-if="activeTab === 'scripts'"
+          :project="selectedProject"
+        />
+
+        <ProjectDocsTab
+          v-else-if="activeTab === 'docs'"
+          :project="selectedProject"
+        />
+      </template>
+
+      <!-- All Projects Overview -->
       <ProjectsOverview
         v-else
         :projects="appConfig.projects"

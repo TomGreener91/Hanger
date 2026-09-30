@@ -1,9 +1,10 @@
-import { app, BrowserWindow, ipcMain, dialog } from 'electron'
+import { app, BrowserWindow, ipcMain, dialog, shell } from 'electron'
 import path from 'path'
 import fs from 'fs'
 const fsp = fs.promises
 import crypto from 'crypto'
 import fg from 'fast-glob'
+import { exec, spawn, ChildProcess } from 'child_process'
 
 process.env.DIST = path.join(__dirname, '../dist')
 process.env.VITE_PUBLIC = app.isPackaged ? process.env.DIST : path.join(process.env.DIST, '../public')
@@ -394,6 +395,229 @@ async function syncSingleFile(
     await fsp.writeFile(tmp, content, 'utf-8')
     await fsp.rename(tmp, localFile)
     return true
+  })
+
+  // --- Portal & Developer Hub Handlers ---
+  const runningScripts = new Map<string, ChildProcess>()
+
+  async function loadLocalEnvVariables(localPath: string): Promise<Record<string, string>> {
+    const envVars: Record<string, string> = {}
+    try {
+      const envFiles = await fg(['**/.env*', '!**/.env.example', '!**/node_modules/**'], {
+        cwd: fg.convertPathToPattern(localPath),
+        dot: true,
+        absolute: true
+      })
+      for (const filePath of envFiles) {
+        try {
+          const content = await fsp.readFile(filePath, 'utf-8')
+          const lines = content.split(/\r?\n/)
+          for (const line of lines) {
+            const trimmed = line.trim()
+            if (!trimmed || trimmed.startsWith('#')) continue
+            const eqIdx = trimmed.indexOf('=')
+            if (eqIdx > 0) {
+              const key = trimmed.slice(0, eqIdx).trim()
+              let val = trimmed.slice(eqIdx + 1).trim()
+              if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+                val = val.slice(1, -1)
+              }
+              envVars[key] = val
+            }
+          }
+        } catch {}
+      }
+    } catch {}
+    return envVars
+  }
+
+  ipcMain.handle('project:open-webstorm', async (_, localPath: string) => {
+    return new Promise<boolean>((resolve) => {
+      exec(`webstorm.cmd "${localPath}"`, (err) => {
+        if (!err) return resolve(true)
+        const toolboxCmd = path.join(process.env.LOCALAPPDATA || '', 'JetBrains', 'Toolbox', 'scripts', 'webstorm.cmd')
+        if (fs.existsSync(toolboxCmd)) {
+          exec(`"${toolboxCmd}" "${localPath}"`, (err2) => {
+            if (!err2) return resolve(true)
+            shell.openPath(localPath)
+            resolve(false)
+          })
+        } else {
+          shell.openPath(localPath)
+          resolve(false)
+        }
+      })
+    })
+  })
+
+  ipcMain.handle('project:open-terminal', async (_, localPath: string) => {
+    exec(`wt.exe -d "${localPath}"`, (err) => {
+      if (err) {
+        spawn('powershell.exe', ['-NoExit', '-Command', `Set-Location "${localPath}"`], {
+          detached: true,
+          stdio: 'ignore'
+        }).unref()
+      }
+    })
+    return true
+  })
+
+  ipcMain.handle('project:open-path', async (_, targetPath: string) => {
+    return await shell.openPath(targetPath)
+  })
+
+  ipcMain.handle('project:open-url', async (_, url: string) => {
+    await shell.openExternal(url)
+    return true
+  })
+
+  ipcMain.handle('project:get-git-status', async (_, localPath: string) => {
+    return new Promise((resolve) => {
+      exec('git rev-parse --abbrev-ref HEAD', { cwd: localPath }, (err, stdout) => {
+        if (err) {
+          return resolve({ branch: 'Not a Git Repo', isClean: true, modifiedCount: 0 })
+        }
+        const branch = stdout.trim()
+        exec('git status --porcelain', { cwd: localPath }, (statusErr, statusOut) => {
+          if (statusErr) {
+            return resolve({ branch, isClean: true, modifiedCount: 0 })
+          }
+          const lines = statusOut.split('\n').filter((l) => l.trim().length > 0)
+          resolve({
+            branch,
+            isClean: lines.length === 0,
+            modifiedCount: lines.length
+          })
+        })
+      })
+    })
+  })
+
+  ipcMain.handle('project:get-scripts', async (_, localPath: string) => {
+    const pkgPath = path.join(localPath, 'package.json')
+    try {
+      const raw = await fsp.readFile(pkgPath, 'utf-8')
+      const pkg = JSON.parse(raw)
+      if (pkg.scripts && typeof pkg.scripts === 'object') {
+        return Object.entries(pkg.scripts).map(([name, command]) => ({
+          name,
+          command: String(command)
+        }))
+      }
+    } catch {}
+    return []
+  })
+
+  ipcMain.handle('project:get-readme', async (_, localPath: string) => {
+    const candidates = ['README.md', 'readme.md', 'Readme.md', 'README.MD']
+    for (const name of candidates) {
+      const p = path.join(localPath, name)
+      try {
+        return await fsp.readFile(p, 'utf-8')
+      } catch {}
+    }
+    return ''
+  })
+
+  ipcMain.handle('project:get-manifest', async (_, localPath: string) => {
+    const manifestPath = path.join(localPath, '.envsync.json')
+    try {
+      const raw = await fsp.readFile(manifestPath, 'utf-8')
+      return JSON.parse(raw)
+    } catch {
+      return null
+    }
+  })
+
+  ipcMain.handle('project:save-links', async (_, projectId: string, links: any[]) => {
+    const config = await loadConfig()
+    const project = findProject(config, projectId)
+    if (!project) throw new Error('Project not found')
+    const manifestPath = path.join(project.localPath, '.envsync.json')
+    let manifest: any = {}
+    try {
+      manifest = JSON.parse(await fsp.readFile(manifestPath, 'utf-8'))
+    } catch {
+      manifest = {
+        projectId: project.id,
+        remoteFolder: project.remoteFolder || project.id,
+        files: [{ pattern: '**/.env*' }],
+        exclude: ['**/.env.example', '**/.envsync.json', '**/node_modules/**', '**/.git/**']
+      }
+    }
+    manifest.links = links
+    await fsp.writeFile(manifestPath, JSON.stringify(manifest, null, 2), 'utf-8')
+    return true
+  })
+
+  ipcMain.handle('project:run-script', async (_, projectId: string, scriptName: string) => {
+    const config = await loadConfig()
+    const project = findProject(config, projectId)
+    if (!project) throw new Error('Project not found')
+
+    const existingChild = runningScripts.get(projectId)
+    if (existingChild && existingChild.pid) {
+      try {
+        exec(`taskkill /pid ${existingChild.pid} /f /t`)
+      } catch {}
+      runningScripts.delete(projectId)
+    }
+
+    const localEnvs = await loadLocalEnvVariables(project.localPath)
+    const child = spawn(`npm run ${scriptName}`, {
+      cwd: project.localPath,
+      shell: true,
+      env: {
+        ...process.env,
+        ...localEnvs,
+        FORCE_COLOR: '1'
+      }
+    })
+
+    runningScripts.set(projectId, child)
+
+    child.stdout?.on('data', (chunk) => {
+      const text = chunk.toString()
+      win?.webContents.send('project:script-output', {
+        projectId,
+        scriptName,
+        data: text,
+        isError: false
+      })
+    })
+
+    child.stderr?.on('data', (chunk) => {
+      const text = chunk.toString()
+      win?.webContents.send('project:script-output', {
+        projectId,
+        scriptName,
+        data: text,
+        isError: true
+      })
+    })
+
+    child.on('close', (code) => {
+      runningScripts.delete(projectId)
+      win?.webContents.send('project:script-exit', {
+        projectId,
+        scriptName,
+        code
+      })
+    })
+
+    return true
+  })
+
+  ipcMain.handle('project:stop-script', async (_, projectId: string) => {
+    const child = runningScripts.get(projectId)
+    if (child && child.pid) {
+      try {
+        exec(`taskkill /pid ${child.pid} /f /t`)
+      } catch {}
+      runningScripts.delete(projectId)
+      return true
+    }
+    return false
   })
 })
 

@@ -1,4 +1,12 @@
-import type { AppConfig, ProjectScanResult, DiffResult, ProjectManifest } from '../types'
+import type {
+  AppConfig,
+  ProjectScanResult,
+  DiffResult,
+  ProjectManifest,
+  GitStatus,
+  ProjectScript,
+  ProjectLink
+} from '../types'
 
 declare global {
   interface Window {
@@ -13,6 +21,23 @@ declare global {
       detectProjectConfig: (localPath: string) => Promise<ProjectManifest | null>
       saveProjectManifest: (localPath: string, manifest: ProjectManifest) => Promise<boolean>
       saveFileContent: (projectId: string, relativePath: string, content: string) => Promise<boolean>
+      openWebStorm: (localPath: string) => Promise<boolean>
+      openTerminal: (localPath: string) => Promise<boolean>
+      openPath: (targetPath: string) => Promise<string>
+      openUrl: (url: string) => Promise<boolean>
+      getGitStatus: (localPath: string) => Promise<GitStatus>
+      getScripts: (localPath: string) => Promise<ProjectScript[]>
+      getReadme: (localPath: string) => Promise<string>
+      getManifest: (localPath: string) => Promise<ProjectManifest | null>
+      saveLinks: (projectId: string, links: ProjectLink[]) => Promise<boolean>
+      runScript: (projectId: string, scriptName: string) => Promise<boolean>
+      stopScript: (projectId: string) => Promise<boolean>
+      onScriptOutput: (
+        callback: (data: { projectId: string; scriptName: string; data: string; isError: boolean }) => void
+      ) => () => void
+      onScriptExit: (
+        callback: (data: { projectId: string; scriptName: string; code: number | null }) => void
+      ) => () => void
     }
   }
 }
@@ -229,5 +254,81 @@ export const apiService = {
       ;(mockState.fileContents as any)[relativePath].local = content
     }
     return true
+  },
+
+  async openWebStorm(localPath: string): Promise<boolean> {
+    if (window.api) return window.api.openWebStorm(localPath)
+    console.log('[Mock] Open WebStorm at:', localPath)
+    return true
+  },
+
+  async openTerminal(localPath: string): Promise<boolean> {
+    if (window.api) return window.api.openTerminal(localPath)
+    console.log('[Mock] Open Terminal at:', localPath)
+    return true
+  },
+
+  async openPath(targetPath: string): Promise<string> {
+    if (window.api) return window.api.openPath(targetPath)
+    console.log('[Mock] Open Explorer path:', targetPath)
+    return ''
+  },
+
+  async openUrl(url: string): Promise<boolean> {
+    if (window.api) return window.api.openUrl(url)
+    window.open(url, '_blank')
+    return true
+  },
+
+  async getGitStatus(localPath: string): Promise<GitStatus> {
+    if (window.api) return window.api.getGitStatus(localPath)
+    return { branch: 'main', isClean: true, modifiedCount: 0 }
+  },
+
+  async getScripts(localPath: string): Promise<ProjectScript[]> {
+    if (window.api) return window.api.getScripts(localPath)
+    return [
+      { name: 'dev', command: 'vite' },
+      { name: 'build', command: 'vue-tsc && vite build' },
+      { name: 'test', command: 'vitest run' }
+    ]
+  },
+
+  async getReadme(localPath: string): Promise<string> {
+    if (window.api) return window.api.getReadme(localPath)
+    return `# Project Portal\n\nWelcome to the internal developer workspace.\n\n- Secrets are synced automatically\n- Scripts run with loaded environment variables\n`
+  },
+
+  async getManifest(localPath: string): Promise<ProjectManifest | null> {
+    if (window.api) return window.api.getManifest(localPath)
+    return null
+  },
+
+  async saveLinks(projectId: string, links: ProjectLink[]): Promise<boolean> {
+    if (window.api) return window.api.saveLinks(projectId, links)
+    return true
+  },
+
+  async runScript(projectId: string, scriptName: string): Promise<boolean> {
+    if (window.api) return window.api.runScript(projectId, scriptName)
+    console.log('[Mock] Run script:', scriptName)
+    return true
+  },
+
+  async stopScript(projectId: string): Promise<boolean> {
+    if (window.api) return window.api.stopScript(projectId)
+    console.log('[Mock] Stop script for project:', projectId)
+    return true
+  },
+
+  onScriptOutput(callback: (data: { projectId: string; scriptName: string; data: string; isError: boolean }) => void): () => void {
+    if (window.api) return window.api.onScriptOutput(callback)
+    return () => {}
+  },
+
+  onScriptExit(callback: (data: { projectId: string; scriptName: string; code: number | null }) => void): () => void {
+    if (window.api) return window.api.onScriptExit(callback)
+    return () => {}
   }
 }
+

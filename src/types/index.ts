@@ -19,11 +19,30 @@ export interface FileSyncItem {
   status: SyncStatus
 }
 
+export interface ProjectLink {
+  id: string
+  title: string
+  url: string
+  category?: string
+}
+
+export interface GitStatus {
+  branch: string
+  isClean: boolean
+  modifiedCount: number
+}
+
+export interface ProjectScript {
+  name: string
+  command: string
+}
+
 export interface ProjectManifest {
   projectId: string
   remoteFolder: string
   files: Array<{ pattern: string; description?: string }>
   exclude?: string[]
+  links?: ProjectLink[]
 }
 
 export interface ProjectEntry {
@@ -50,3 +69,4 @@ export interface DiffResult {
   localContent: string
   remoteContent: string
 }
+

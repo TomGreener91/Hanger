@@ -14,6 +14,27 @@ export const api = {
   saveProjectManifest: (localPath: string, manifest: any) => ipcRenderer.invoke('project:save-manifest', localPath, manifest),
   saveFileContent: (projectId: string, relativePath: string, content: string) =>
     ipcRenderer.invoke('project:save-file-content', projectId, relativePath, content),
+  openWebStorm: (localPath: string) => ipcRenderer.invoke('project:open-webstorm', localPath),
+  openTerminal: (localPath: string) => ipcRenderer.invoke('project:open-terminal', localPath),
+  openPath: (targetPath: string) => ipcRenderer.invoke('project:open-path', targetPath),
+  openUrl: (url: string) => ipcRenderer.invoke('project:open-url', url),
+  getGitStatus: (localPath: string) => ipcRenderer.invoke('project:get-git-status', localPath),
+  getScripts: (localPath: string) => ipcRenderer.invoke('project:get-scripts', localPath),
+  getReadme: (localPath: string) => ipcRenderer.invoke('project:get-readme', localPath),
+  getManifest: (localPath: string) => ipcRenderer.invoke('project:get-manifest', localPath),
+  saveLinks: (projectId: string, links: any[]) => ipcRenderer.invoke('project:save-links', projectId, links),
+  runScript: (projectId: string, scriptName: string) => ipcRenderer.invoke('project:run-script', projectId, scriptName),
+  stopScript: (projectId: string) => ipcRenderer.invoke('project:stop-script', projectId),
+  onScriptOutput: (callback: (data: { projectId: string; scriptName: string; data: string; isError: boolean }) => void) => {
+    const listener = (_: any, payload: any) => callback(payload)
+    ipcRenderer.on('project:script-output', listener)
+    return () => ipcRenderer.removeListener('project:script-output', listener)
+  },
+  onScriptExit: (callback: (data: { projectId: string; scriptName: string; code: number | null }) => void) => {
+    const listener = (_: any, payload: any) => callback(payload)
+    ipcRenderer.on('project:script-exit', listener)
+    return () => ipcRenderer.removeListener('project:script-exit', listener)
+  }
 }
 
 contextBridge.exposeInMainWorld('api', api)

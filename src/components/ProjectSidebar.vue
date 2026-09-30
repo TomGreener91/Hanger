@@ -3,19 +3,36 @@ import {
   ChevronLeft,
   KeyRound,
   Boxes,
+  LayoutDashboard,
+  Terminal,
+  BookOpen,
   Settings
 } from 'lucide-vue-next'
 import type { ProjectEntry } from '../types'
 
-const props = defineProps<{
-  projects: ProjectEntry[]
-  selectedProject: ProjectEntry | null
-}>()
+const props = withDefaults(
+  defineProps<{
+    projects: ProjectEntry[]
+    selectedProject: ProjectEntry | null
+    activeTab?: 'overview' | 'secrets' | 'scripts' | 'docs'
+  }>(),
+  {
+    activeTab: 'overview'
+  }
+)
 
 const emit = defineEmits<{
   (e: 'select', projectId: string | null): void
+  (e: 'change-tab', tab: 'overview' | 'secrets' | 'scripts' | 'docs'): void
   (e: 'open-settings'): void
 }>()
+
+const tabs = [
+  { id: 'overview' as const, label: 'Overview', icon: LayoutDashboard },
+  { id: 'secrets' as const, label: 'Secrets', icon: Boxes },
+  { id: 'scripts' as const, label: 'Scripts', icon: Terminal },
+  { id: 'docs' as const, label: 'Docs', icon: BookOpen }
+]
 </script>
 
 <template>
@@ -34,15 +51,26 @@ const emit = defineEmits<{
     <!-- Navigation Menu: Inside Project Mode -->
     <template v-if="selectedProject">
       <div class="flex-1 overflow-y-auto p-2 flex flex-col justify-between">
-        <!-- Top Section: Project Pages -->
+        <!-- Top Section: Project Tabs -->
         <div class="space-y-1">
           <button
-            class="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg font-medium transition cursor-pointer bg-[#182d38] text-white border-l-3 border-[#BE02F8] shadow-xs"
+            v-for="tab in tabs"
+            :key="tab.id"
+            @click="emit('change-tab', tab.id)"
+            class="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg font-medium transition cursor-pointer"
+            :class="[
+              activeTab === tab.id
+                ? 'bg-[#182d38] text-white border-l-3 border-[#BE02F8] shadow-xs'
+                : 'text-[#bedae5]/80 hover:text-white hover:bg-[#182d38]/50 border-l-3 border-transparent'
+            ]"
           >
-            <Boxes class="w-4 h-4 text-[#3F32F1]" />
-            <span>Secrets</span>
+            <component
+              :is="tab.icon"
+              class="w-4 h-4"
+              :class="activeTab === tab.id ? 'text-[#3F32F1]' : 'text-[#bedae5]/60'"
+            />
+            <span>{{ tab.label }}</span>
           </button>
-          <!-- Future project sub-pages can be added here -->
         </div>
 
         <!-- Bottom Section with Separator -->
