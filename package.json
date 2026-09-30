@@ -1,0 +1,30 @@
+{
+  "name": "cd-dev-project-management",
+  "productName": "CD Dev Project Management",
+  "version": "1.0.0",
+  "description": "CD Dev Project Management utility to sync and manage environment files across local projects and network shares",
+  "main": "dist-electron/main.js",
+  "scripts": {
+    "dev": "vite",
+    "electron:dev": "vite --mode electron"
+  },
+  "dependencies": {
+    "vue": "^3.5.13",
+    "lucide-vue-next": "^0.475.0",
+    "diff": "^7.0.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.0.9",
+    "@types/diff": "^7.0.0",
+    "@types/node": "^22.13.5",
+    "@vitejs/plugin-vue": "^5.2.1",
+    "electron": "^34.2.0",
+    "fast-glob": "^3.3.3",
+    "tailwindcss": "^4.0.9",
+    "typescript": "^5.7.3",
+    "vite": "^6.2.0",
+    "vite-plugin-electron": "^0.29.0",
+    "vite-plugin-electron-renderer": "^0.14.6",
+    "vue-tsc": "^2.2.4"
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "projectId": "env-sync-desktop",
+  "remoteFolder": "env-sync-desktop",
+  "files": [
+    {
+      "pattern": ".env*",
+      "description": "Root environment configs"
+    },
+    {
+      "pattern": "apps/*/.env*",
+      "description": "Subservice environment configs"
+    },
+    {
+      "pattern": "config/serversettings*.json",
+      "description": "Server setting overrides"
+    }
+  ],
+  "exclude": [
+    "**/.env.example",
+    "**/node_modules/**"
+  ]
+}

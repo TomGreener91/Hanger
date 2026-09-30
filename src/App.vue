@@ -1,0 +1,204 @@
+<script setup lang="ts">
+import { ref, onMounted, computed } from 'vue'
+import Navbar from './components/Navbar.vue'
+import ProjectSidebar from './components/ProjectSidebar.vue'
+import ProjectsOverview from './components/ProjectsOverview.vue'
+import ProjectSecretsView from './components/ProjectSecretsView.vue'
+import DiffModal from './components/DiffModal.vue'
+import AddProjectModal from './components/AddProjectModal.vue'
+import SettingsModal from './components/SettingsModal.vue'
+import { apiService } from './services/api'
+import type { AppConfig, ProjectEntry, FileSyncItem } from './types'
+
+const appConfig = ref<AppConfig>({
+  globalNetworkRoot: 'O:\\Environment\\GBEMB\\EP\\Creative Design\\03_Useful Bits\\09_Resources\\Development_Envs',
+  projects: []
+})
+
+const selectedProjectId = ref<string | null>(null)
+const files = ref<FileSyncItem[]>([])
+const isLoading = ref(false)
+const isSyncing = ref(false)
+
+// Modals
+const showAddModal = ref(false)
+const showSettingsModal = ref(false)
+const showDiffModal = ref(false)
+
+// Active Diff Data
+const diffFilePath = ref('')
+const diffLocalContent = ref('')
+const diffRemoteContent = ref('')
+
+const selectedProject = computed(() => {
+  if (!selectedProjectId.value) return null
+  return (
+    appConfig.value.projects.find(
+      (p) =>
+        p.id === selectedProjectId.value ||
+        p.id.toLowerCase() === selectedProjectId.value!.toLowerCase() ||
+        p.name === selectedProjectId.value
+    ) || null
+  )
+})
+
+async function loadConfig() {
+  appConfig.value = await apiService.getAppConfig()
+  // If there is only one project, or previous active project, select it
+  if (appConfig.value.projects.length === 1 && !selectedProjectId.value) {
+    selectedProjectId.value = appConfig.value.projects[0].id
+    await refreshProject()
+  }
+}
+
+async function refreshProject() {
+  if (!selectedProjectId.value) return
+  isLoading.value = true
+  try {
+    const res = await apiService.scanProject(selectedProjectId.value)
+    files.value = res.files
+  } catch (err) {
+    console.error('Failed to scan project files:', err)
+  } finally {
+    isLoading.value = false
+  }
+}
+
+async function selectProject(id: string | null) {
+  selectedProjectId.value = id
+  if (id) {
+    await refreshProject()
+  } else {
+    files.value = []
+  }
+}
+
+async function handleSyncFile(filePath: string, direction: 'push' | 'pull') {
+  if (!selectedProjectId.value) return
+  isSyncing.value = true
+  try {
+    await apiService.syncFile(selectedProjectId.value, filePath, direction)
+    await refreshProject()
+    if (showDiffModal.value) {
+      showDiffModal.value = false
+    }
+  } finally {
+    isSyncing.value = false
+  }
+}
+
+async function handleSyncAll(direction: 'push' | 'pull') {
+  if (!selectedProjectId.value) return
+  isSyncing.value = true
+  try {
+    await apiService.syncAll(selectedProjectId.value, direction)
+    await refreshProject()
+  } finally {
+    isSyncing.value = false
+  }
+}
+
+async function handleOpenDiff(filePath: string) {
+  if (!selectedProjectId.value) return
+  diffFilePath.value = filePath
+  isLoading.value = true
+  try {
+    const diff = await apiService.getFileDiff(selectedProjectId.value, filePath)
+    diffLocalContent.value = diff.localContent
+    diffRemoteContent.value = diff.remoteContent
+    showDiffModal.value = true
+  } finally {
+    isLoading.value = false
+  }
+}
+
+async function handleProjectAdded(newProject: ProjectEntry) {
+  appConfig.value.projects.push(newProject)
+  await apiService.saveAppConfig(appConfig.value)
+  selectedProjectId.value = newProject.id
+  await refreshProject()
+}
+
+async function handleSaveSettings(newRoot: string) {
+  appConfig.value.globalNetworkRoot = newRoot
+  await apiService.saveAppConfig(appConfig.value)
+  if (selectedProjectId.value) {
+    await refreshProject()
+  }
+}
+
+onMounted(() => {
+  loadConfig()
+})
+</script>
+
+<template>
+  <div class="h-screen w-screen flex flex-col bg-[#0e1b22] text-[#bedae5] overflow-hidden font-sans">
+    <!-- Top Infisical Navigation Bar -->
+    <Navbar
+      :network-root="appConfig.globalNetworkRoot"
+      :selected-project="selectedProject"
+      @open-settings="showSettingsModal = true"
+      @open-add-project="showAddModal = true"
+      @go-home="selectProject(null)"
+    />
+
+    <!-- Main Workspace -->
+    <div class="flex-1 flex overflow-hidden">
+      <!-- Infisical Left Sidebar -->
+      <ProjectSidebar
+        :projects="appConfig.projects"
+        :selected-project="selectedProject"
+        @select="selectProject"
+        @open-settings="showSettingsModal = true"
+      />
+
+      <!-- Inside Project View (Screenshot 2) -->
+      <ProjectSecretsView
+        v-if="selectedProject"
+        :project="selectedProject"
+        :files="files"
+        :is-loading="isLoading"
+        :is-syncing="isSyncing"
+        @back-to-projects="selectProject(null)"
+        @refresh="refreshProject"
+        @sync-all="handleSyncAll"
+        @sync-file="handleSyncFile"
+        @open-diff="handleOpenDiff"
+      />
+
+      <!-- All Projects Overview (Screenshot 1) -->
+      <ProjectsOverview
+        v-else
+        :projects="appConfig.projects"
+        @select-project="selectProject"
+        @open-add-project="showAddModal = true"
+      />
+    </div>
+
+    <!-- Modals -->
+    <DiffModal
+      :show="showDiffModal"
+      :file-path="diffFilePath"
+      :local-content="diffLocalContent"
+      :remote-content="diffRemoteContent"
+      :is-syncing="isSyncing"
+      @close="showDiffModal = false"
+      @sync="(dir) => handleSyncFile(diffFilePath, dir)"
+    />
+
+    <AddProjectModal
+      :show="showAddModal"
+      :network-root="appConfig.globalNetworkRoot"
+      @close="showAddModal = false"
+      @project-added="handleProjectAdded"
+    />
+
+    <SettingsModal
+      :show="showSettingsModal"
+      :network-root="appConfig.globalNetworkRoot"
+      @close="showSettingsModal = false"
+      @save-settings="handleSaveSettings"
+    />
+  </div>
+</template>

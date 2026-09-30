@@ -1,0 +1,233 @@
+import type { AppConfig, ProjectScanResult, DiffResult, ProjectManifest } from '../types'
+
+declare global {
+  interface Window {
+    api?: {
+      getAppConfig: () => Promise<AppConfig>
+      saveAppConfig: (config: AppConfig) => Promise<boolean>
+      scanProject: (projectId: string) => Promise<ProjectScanResult>
+      getFileDiff: (projectId: string, relativePath: string) => Promise<DiffResult>
+      syncFile: (projectId: string, relativePath: string, direction: 'push' | 'pull') => Promise<boolean>
+      syncAll: (projectId: string, direction: 'push' | 'pull') => Promise<boolean>
+      selectDirectory: () => Promise<string | null>
+      detectProjectConfig: (localPath: string) => Promise<ProjectManifest | null>
+      saveProjectManifest: (localPath: string, manifest: ProjectManifest) => Promise<boolean>
+      saveFileContent: (projectId: string, relativePath: string, content: string) => Promise<boolean>
+    }
+  }
+}
+
+// In-browser mock data for preview/development when not running inside Electron
+const mockState = {
+  config: {
+    globalNetworkRoot: 'O:\\Environment\\GBEMB\\EP\\Creative Design\\03_Useful Bits\\09_Resources\\Development_Envs',
+    projects: [
+      {
+        id: 'billing-platform',
+        name: 'Billing Platform',
+        localPath: 'C:\\projects\\billing-platform',
+        remoteFolder: 'billing-platform',
+        lastSynced: new Date(Date.now() - 1000 * 60 * 25).toISOString()
+      },
+      {
+        id: 'auth-service',
+        name: 'Auth Service',
+        localPath: 'C:\\projects\\auth-service',
+        remoteFolder: 'auth-service',
+        lastSynced: new Date(Date.now() - 1000 * 60 * 60 * 4).toISOString()
+      }
+    ]
+  },
+  files: {
+    'billing-platform': [
+      {
+        relativePath: '.env',
+        localExists: true,
+        remoteExists: true,
+        status: 'IN_SYNC' as const,
+        localHash: 'hash1',
+        remoteHash: 'hash1',
+        localMtime: new Date(Date.now() - 1000 * 60 * 60 * 24).toISOString(),
+        remoteMtime: new Date(Date.now() - 1000 * 60 * 60 * 24).toISOString(),
+        localSize: 512,
+        remoteSize: 512
+      },
+      {
+        relativePath: 'apps/backend/.env.development',
+        localExists: true,
+        remoteExists: true,
+        status: 'REMOTE_AHEAD' as const,
+        localHash: 'local_hash_2',
+        remoteHash: 'remote_hash_2',
+        localMtime: new Date(Date.now() - 1000 * 60 * 60 * 5).toISOString(),
+        remoteMtime: new Date(Date.now() - 1000 * 60 * 30).toISOString(),
+        localSize: 1024,
+        remoteSize: 1120
+      },
+      {
+        relativePath: 'apps/frontend/.env.local',
+        localExists: true,
+        remoteExists: true,
+        status: 'LOCAL_AHEAD' as const,
+        localHash: 'local_hash_3',
+        remoteHash: 'remote_hash_3',
+        localMtime: new Date(Date.now() - 1000 * 60 * 10).toISOString(),
+        remoteMtime: new Date(Date.now() - 1000 * 60 * 60 * 48).toISOString(),
+        localSize: 420,
+        remoteSize: 390
+      },
+      {
+        relativePath: 'config/serversettings.json',
+        localExists: false,
+        remoteExists: true,
+        status: 'REMOTE_ONLY' as const,
+        remoteMtime: new Date(Date.now() - 1000 * 60 * 15).toISOString(),
+        remoteSize: 850
+      },
+      {
+        relativePath: 'scripts/temp.env',
+        localExists: true,
+        remoteExists: false,
+        status: 'LOCAL_ONLY' as const,
+        localMtime: new Date().toISOString(),
+        localSize: 120
+      }
+    ],
+    'auth-service': [
+      {
+        relativePath: '.env',
+        localExists: true,
+        remoteExists: true,
+        status: 'IN_SYNC' as const,
+        localHash: 'h_auth',
+        remoteHash: 'h_auth',
+        localMtime: new Date().toISOString(),
+        remoteMtime: new Date().toISOString(),
+        localSize: 320,
+        remoteSize: 320
+      }
+    ]
+  },
+  fileContents: {
+    'apps/backend/.env.development': {
+      local: `# Billing Backend Environment
+PORT=8080
+DATABASE_URL=postgresql://postgres:secret@localhost:5432/billing_dev
+STRIPE_API_KEY=sk_test_51MockOldLocalKey
+JWT_SECRET=supersecret123
+ENABLE_DEBUG_LOGS=true
+`,
+      remote: `# Billing Backend Environment
+PORT=8080
+DATABASE_URL=postgresql://postgres:secret@localhost:5432/billing_dev
+STRIPE_API_KEY=sk_test_51MockUpdatedRemoteKeyByAlice
+JWT_SECRET=supersecret123
+ENABLE_DEBUG_LOGS=true
+NEW_FEATURE_FLAG_MIGRATION=true
+RATE_LIMIT_RPM=600
+`
+    },
+    'apps/frontend/.env.local': {
+      local: `VITE_API_URL=http://localhost:8080
+VITE_ENABLE_MOCK=false
+VITE_THEME=dark
+VITE_NEW_LOCAL_SETTING=experiment_a
+`,
+      remote: `VITE_API_URL=http://localhost:8080
+VITE_ENABLE_MOCK=false
+VITE_THEME=light
+`
+    }
+  }
+}
+
+export const apiService = {
+  isElectron: (): boolean => !!window.api,
+
+  async getAppConfig(): Promise<AppConfig> {
+    if (window.api) return window.api.getAppConfig()
+    return JSON.parse(JSON.stringify(mockState.config))
+  },
+
+  async saveAppConfig(config: AppConfig): Promise<boolean> {
+    const raw = JSON.parse(JSON.stringify(config))
+    if (window.api) return window.api.saveAppConfig(raw)
+    mockState.config = raw
+    return true
+  },
+
+  async scanProject(projectId: string): Promise<ProjectScanResult> {
+    if (window.api) return window.api.scanProject(projectId)
+    const project = mockState.config.projects.find((p) => p.id === projectId)
+    return {
+      projectId,
+      localRoot: project?.localPath || `C:\\projects\\${projectId}`,
+      remoteRoot: `${mockState.config.globalNetworkRoot}\\${project?.remoteFolder || projectId}`,
+      files: (mockState.files as any)[projectId] || []
+    }
+  },
+
+  async getFileDiff(projectId: string, relativePath: string): Promise<DiffResult> {
+    if (window.api) return window.api.getFileDiff(projectId, relativePath)
+    const contents = (mockState.fileContents as any)[relativePath]
+    if (contents) {
+      return { localContent: contents.local, remoteContent: contents.remote }
+    }
+    return {
+      localContent: `# Local ${relativePath}\nSAMPLE_KEY=local_value\n`,
+      remoteContent: `# Remote ${relativePath}\nSAMPLE_KEY=remote_value_updated\n`
+    }
+  },
+
+  async syncFile(projectId: string, relativePath: string, direction: 'push' | 'pull'): Promise<boolean> {
+    if (window.api) return window.api.syncFile(projectId, relativePath, direction)
+    const list = (mockState.files as any)[projectId] || []
+    const item = list.find((f: any) => f.relativePath === relativePath)
+    if (item) {
+      item.status = 'IN_SYNC'
+      item.localExists = true
+      item.remoteExists = true
+      const now = new Date().toISOString()
+      item.localMtime = now
+      item.remoteMtime = now
+    }
+    return true
+  },
+
+  async syncAll(projectId: string, direction: 'push' | 'pull'): Promise<boolean> {
+    if (window.api) return window.api.syncAll(projectId, direction)
+    const list = (mockState.files as any)[projectId] || []
+    list.forEach((item: any) => {
+      item.status = 'IN_SYNC'
+      item.localExists = true
+      item.remoteExists = true
+      const now = new Date().toISOString()
+      item.localMtime = now
+      item.remoteMtime = now
+    })
+    return true
+  },
+
+  async selectDirectory(): Promise<string | null> {
+    if (window.api) return window.api.selectDirectory()
+    return 'C:\\projects\\new-service'
+  },
+
+  async detectProjectConfig(localPath: string): Promise<ProjectManifest | null> {
+    if (window.api) return window.api.detectProjectConfig(localPath)
+    return null
+  },
+
+  async saveProjectManifest(localPath: string, manifest: ProjectManifest): Promise<boolean> {
+    if (window.api) return window.api.saveProjectManifest(localPath, manifest)
+    return true
+  },
+
+  async saveFileContent(projectId: string, relativePath: string, content: string): Promise<boolean> {
+    if (window.api) return window.api.saveFileContent(projectId, relativePath, content)
+    if ((mockState.fileContents as any)[relativePath]) {
+      ;(mockState.fileContents as any)[relativePath].local = content
+    }
+    return true
+  }
+}
