@@ -13,9 +13,7 @@ import {
   Pencil,
   RefreshCw,
   Globe,
-  LayoutDashboard,
-  ArrowDownToLine,
-  ArrowUpToLine
+  LayoutDashboard
 } from 'lucide-vue-next'
 import BookmarkIcon from './BookmarkIcon.vue'
 import { apiService } from '../services/api'
@@ -96,55 +94,6 @@ async function loadProjectLinks() {
   } finally {
     isSyncingLinks.value = false
   }
-}
-
-const syncNotice = ref<{ text: string; type: 'success' | 'error' } | null>(null)
-
-function setNotice(text: string, type: 'success' | 'error' = 'success') {
-  syncNotice.value = { text, type }
-  setTimeout(() => {
-    if (syncNotice.value?.text === text) syncNotice.value = null
-  }, 4000)
-}
-
-async function handlePullProject() {
-  isSyncingLinks.value = true
-  try {
-    const res = await apiService.pullPortal(props.project.id)
-    if (res.success && res.portalData) {
-      links.value = res.portalData.links || []
-      isServerSynced.value = true
-      setNotice(`Pulled ${links.value.length} bookmark${links.value.length === 1 ? '' : 's'} from server portal.json`)
-    } else {
-      setNotice(res.error || 'Failed to pull portal.json from server', 'error')
-    }
-  } catch (err: any) {
-    setNotice(err?.message || 'Pull failed', 'error')
-  } finally {
-    isSyncingLinks.value = false
-  }
-}
-
-async function handlePushProject() {
-  isSyncingLinks.value = true
-  try {
-    const res = await apiService.pushPortal(props.project.id, { links: links.value })
-    if (res.success) {
-      if (res.portalData && Array.isArray(res.portalData.links)) {
-        links.value = res.portalData.links
-      }
-      isServerSynced.value = true
-      setNotice(`Pushed & merged ${links.value.length} bookmark${links.value.length === 1 ? '' : 's'} with server portal.json`)
-    } else {
-      setNotice(res.error || 'Failed to push portal.json to server', 'error')
-    }
-  } catch (err: any) {
-    setNotice(err?.message || 'Push failed', 'error')
-  } finally {
-    isSyncingLinks.value = false
-  }
-}
-
 async function handleRefreshAll() {
   await Promise.all([loadGitStatus(), loadProjectLinks()])
 }
@@ -282,51 +231,17 @@ onMounted(() => {
         </p>
       </div>
 
-      <!-- Explicit Project Sync Controls -->
       <div class="flex items-center gap-2">
         <button
           @click="handleRefreshAll"
           :disabled="isSyncingLinks"
           class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#274758] bg-[#182d38] hover:bg-[#274758]/50 text-xs text-[#bedae5] hover:text-white transition cursor-pointer disabled:opacity-50"
-          title="Refresh Git status and reload portal bookmarks"
+          title="Refresh Git status and reload portal data"
         >
           <RefreshCw class="w-3.5 h-3.5 text-[#3F32F1]" :class="{ 'animate-spin': isSyncingLinks || isLoadingGit }" />
           <span>Refresh</span>
         </button>
-
-        <button
-          @click="handlePullProject"
-          :disabled="isSyncingLinks"
-          class="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#182d38] hover:bg-[#1f3947] border border-[#274758] text-[#bedae5] text-xs font-medium transition cursor-pointer disabled:opacity-50"
-          title="Pull shared project data from server portal.json"
-        >
-          <ArrowDownToLine class="w-3.5 h-3.5 text-[#BEDAE5]" />
-          <span>Pull Project</span>
-        </button>
-
-        <button
-          @click="handlePushProject"
-          :disabled="isSyncingLinks"
-          class="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-gradient-to-r from-[#3F32F1] to-[#BE02F8] hover:opacity-95 text-white text-xs font-semibold transition cursor-pointer disabled:opacity-50 shadow-md shadow-[#3F32F1]/30"
-          title="Push project bookmarks to server portal.json"
-        >
-          <ArrowUpToLine class="w-3.5 h-3.5" />
-          <span>Push Project</span>
-        </button>
       </div>
-    </div>
-
-    <!-- Sync Notice Banner -->
-    <div
-      v-if="syncNotice"
-      class="px-6 py-2 text-xs flex items-center justify-between border-b"
-      :class="syncNotice.type === 'error' ? 'bg-[#BE02F8]/10 border-[#BE02F8]/30 text-white' : 'bg-[#05e560]/10 border-[#05e560]/30 text-[#05e560]'"
-    >
-      <div class="flex items-center gap-2">
-        <component :is="syncNotice.type === 'error' ? AlertCircle : CheckCircle2" class="w-3.5 h-3.5" />
-        <span class="font-medium">{{ syncNotice.text }}</span>
-      </div>
-      <button @click="syncNotice = null" class="text-xs hover:text-white cursor-pointer opacity-70 hover:opacity-100">&times;</button>
     </div>
 
     <!-- Main Content Body -->
@@ -448,45 +363,11 @@ onMounted(() => {
             <RefreshCw class="w-3 h-3 animate-spin" />
             <span>Syncing...</span>
           </span>
-          <span
-            v-else-if="isServerSynced"
-            class="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-[#05e560]/10 text-[#05e560] border border-[#05e560]/30 font-medium"
-            title="Bookmarks are synchronized with remote portal.json"
-          >
-            <CheckCircle2 class="w-3 h-3" />
-            <span>portal.json synced</span>
-          </span>
-          <span
-            v-else-if="links.length > 0"
-            class="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-[#BE02F8]/10 text-[#BE02F8] border border-[#BE02F8]/30 font-medium"
-            title="Local changes have not been pushed to server"
-          >
-            <AlertCircle class="w-3 h-3" />
-            <span>Local changes</span>
-          </span>
         </div>
         <div class="flex items-center gap-2">
           <button
-            @click="handlePullProject"
-            :disabled="isSyncingLinks"
-            class="flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#0e1b22] border border-[#274758] hover:bg-[#182d38] text-[#BEDAE5] text-xs font-medium transition cursor-pointer disabled:opacity-30"
-            title="Pull portal.json from server"
-          >
-            <ArrowDownToLine class="w-3 h-3" />
-            <span>Pull</span>
-          </button>
-          <button
-            @click="handlePushProject"
-            :disabled="isSyncingLinks"
-            class="flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#3F32F1]/20 border border-[#3F32F1]/50 hover:bg-[#3F32F1]/30 text-white text-xs font-medium transition cursor-pointer disabled:opacity-30"
-            title="Push portal.json to server"
-          >
-            <ArrowUpToLine class="w-3 h-3 text-[#BE02F8]" />
-            <span>Push</span>
-          </button>
-          <button
             @click="openAddLinkModal"
-            class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#3F32F1] hover:bg-[#3F32F1]/80 text-white transition cursor-pointer shadow-xs ml-1"
+            class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#3F32F1] hover:bg-[#3F32F1]/80 text-white transition cursor-pointer shadow-xs"
           >
             <Plus class="w-3.5 h-3.5" />
             <span>Add Bookmark</span>

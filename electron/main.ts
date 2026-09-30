@@ -792,6 +792,81 @@ async function syncSingleFile(
     }
   })
 
+  ipcMain.handle('project:sync-portal', async (_, projectId: string) => {
+    const config = await loadConfig()
+    const project = findProject(config, projectId)
+    if (!project) throw new Error('Project not found')
+
+    const manifestPath = path.join(project.localPath, '.envsync.json')
+    let localManifest: any = {}
+    try {
+      localManifest = JSON.parse(await fsp.readFile(manifestPath, 'utf-8'))
+    } catch {
+      localManifest = {
+        projectId: project.id,
+        remoteFolder: project.remoteFolder || project.id,
+        files: [{ pattern: '**/.env*' }],
+        exclude: ['**/.env.example', '**/.envsync.json', '**/node_modules/**', '**/.git/**']
+      }
+    }
+
+    const localLinks: any[] = Array.isArray(localManifest.links) ? localManifest.links : []
+    const remoteFolder = localManifest.remoteFolder || project.remoteFolder || project.id
+    const remoteProjectRoot = getRemoteProjectRoot(config.globalNetworkRoot, remoteFolder)
+    const remotePortalPath = path.join(remoteProjectRoot, 'portal.json')
+
+    let remotePortalData: any = null
+    try {
+      const existingRaw = await fsp.readFile(remotePortalPath, 'utf-8')
+      remotePortalData = JSON.parse(existingRaw)
+    } catch {}
+
+    const remoteLinks: any[] = Array.isArray(remotePortalData?.links) ? remotePortalData.links : []
+
+    const mergedMap = new Map<string, any>()
+    for (const rLink of remoteLinks) {
+      if (!rLink) continue
+      const key = (rLink.id || rLink.url || '').toLowerCase().trim()
+      if (key) mergedMap.set(key, rLink)
+    }
+
+    for (const lLink of localLinks) {
+      if (!lLink) continue
+      const key = (lLink.id || lLink.url || '').toLowerCase().trim()
+      if (!key) continue
+      if (!mergedMap.has(key)) {
+        mergedMap.set(key, lLink)
+      } else {
+        const existing = mergedMap.get(key)
+        const localTime = lLink.updatedAt ? new Date(lLink.updatedAt).getTime() : 0
+        const remoteTime = existing.updatedAt ? new Date(existing.updatedAt).getTime() : 0
+        if (localTime >= remoteTime) {
+          mergedMap.set(key, lLink)
+        }
+      }
+    }
+
+    const mergedLinks = Array.from(mergedMap.values())
+
+    localManifest.links = mergedLinks
+    await fsp.writeFile(manifestPath, JSON.stringify(localManifest, null, 2), 'utf-8')
+
+    try {
+      await fsp.mkdir(remoteProjectRoot, { recursive: true })
+      const payload = {
+        projectId: project.id,
+        name: project.name,
+        updatedAt: new Date().toISOString(),
+        updatedBy: process.env.USERNAME || process.env.USER || 'developer',
+        links: mergedLinks
+      }
+      await fsp.writeFile(remotePortalPath, JSON.stringify(payload, null, 2), 'utf-8')
+      return { success: true, portalData: payload }
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Failed to sync portal.json' }
+    }
+  })
+
   ipcMain.handle('project:run-script', async (_, projectId: string, scriptName: string) => {
     const config = await loadConfig()
     const project = findProject(config, projectId)

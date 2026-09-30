@@ -21,6 +21,7 @@ const appConfig = ref<AppConfig>({
 const selectedProjectId = ref<string | null>(null)
 const activeTab = ref<'overview' | 'secrets' | 'scripts' | 'docs'>('overview')
 const files = ref<FileSyncItem[]>([])
+const hubSyncKey = ref(0)
 const isLoading = ref(false)
 const isSyncing = ref(false)
 
@@ -159,12 +160,14 @@ onMounted(() => {
         @select="selectProject"
         @change-tab="(tab) => activeTab = tab"
         @open-settings="showSettingsModal = true"
+        @sync-hub="hubSyncKey++"
       />
 
       <!-- Inside Project Views -->
       <template v-if="selectedProject">
         <ProjectOverviewTab
           v-if="activeTab === 'overview'"
+          :key="`${selectedProject.id}_${hubSyncKey}`"
           :project="selectedProject"
           :global-network-root="appConfig.globalNetworkRoot"
         />

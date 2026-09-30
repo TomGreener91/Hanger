@@ -26,6 +26,7 @@ export const api = {
   saveLinks: (projectId: string, links: any[]) => ipcRenderer.invoke('project:save-links', projectId, links),
   pullPortal: (projectId: string) => ipcRenderer.invoke('project:pull-portal', projectId),
   pushPortal: (projectId: string, portalData?: any) => ipcRenderer.invoke('project:push-portal', projectId, portalData),
+  syncPortal: (projectId: string) => ipcRenderer.invoke('project:sync-portal', projectId),
   runScript: (projectId: string, scriptName: string) => ipcRenderer.invoke('project:run-script', projectId, scriptName),
   stopScript: (projectId: string) => ipcRenderer.invoke('project:stop-script', projectId),
   onScriptOutput: (callback: (data: { projectId: string; scriptName: string; data: string; isError: boolean }) => void) => {

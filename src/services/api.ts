@@ -420,6 +420,24 @@ export const apiService = {
     return { success: false, error: 'IPC not available' }
   },
 
+  async syncPortal(projectId: string): Promise<{ success: boolean; portalData?: any; error?: string }> {
+    if (window.api && typeof window.api.syncPortal === 'function') {
+      try {
+        const res = await window.api.syncPortal(projectId)
+        if (res && res.success && res.portalData && Array.isArray(res.portalData.links)) {
+          try {
+            localStorage.setItem(`envsync_links_${projectId}`, JSON.stringify(res.portalData.links))
+          } catch {}
+        }
+        return res
+      } catch (err: any) {
+        console.warn('IPC syncPortal error:', err)
+        return { success: false, error: err?.message || 'Failed to sync portal' }
+      }
+    }
+    return { success: false, error: 'IPC not available' }
+  },
+
   async runScript(projectId: string, scriptName: string): Promise<boolean> {
     if (window.api) return window.api.runScript(projectId, scriptName)
     console.log('[Mock] Run script:', scriptName)
