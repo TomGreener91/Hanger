@@ -324,20 +324,33 @@ onMounted(() => {
     <!-- Curated Links Hub -->
     <div class="bg-[#182d38] border border-[#274758] rounded-xl p-5 space-y-5">
       <div class="flex items-center justify-between border-b border-[#274758]/60 pb-3">
-        <div class="flex items-center gap-2">
+        <div class="flex items-center gap-2.5">
           <Globe class="w-4 h-4 text-[#3F32F1]" />
           <span class="text-xs font-semibold uppercase tracking-wider text-white">Project Bookmarks & Resources</span>
           <span v-if="links.length > 0" class="text-[11px] px-2 py-0.2 rounded-full bg-[#0e1b22] border border-[#274758] text-[#bedae5]/60 font-mono">
             {{ links.length }}
           </span>
+          <span class="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-[#05e560]/10 text-[#05e560] border border-[#05e560]/30 font-medium">
+            <CheckCircle2 class="w-3 h-3" />
+            <span>Synced to Server</span>
+          </span>
         </div>
-        <button
-          @click="openAddLinkModal"
-          class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#3F32F1] hover:bg-[#3F32F1]/80 text-white transition cursor-pointer shadow-xs"
-        >
-          <Plus class="w-3.5 h-3.5" />
-          <span>Add Bookmark</span>
-        </button>
+        <div class="flex items-center gap-2">
+          <button
+            @click="loadProjectLinks"
+            class="p-1.5 rounded-lg border border-[#274758] bg-[#0e1b22] hover:bg-[#182d38] text-[#bedae5]/70 hover:text-white transition cursor-pointer text-xs"
+            title="Reload bookmarks from server"
+          >
+            <RefreshCw class="w-3.5 h-3.5 text-[#3F32F1]" />
+          </button>
+          <button
+            @click="openAddLinkModal"
+            class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#3F32F1] hover:bg-[#3F32F1]/80 text-white transition cursor-pointer shadow-xs"
+          >
+            <Plus class="w-3.5 h-3.5" />
+            <span>Add Bookmark</span>
+          </button>
+        </div>
       </div>
 
       <!-- Grouped Links View -->

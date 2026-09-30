@@ -29,6 +29,7 @@ declare global {
       getScripts: (localPath: string) => Promise<ProjectScript[]>
       getReadme: (localPath: string) => Promise<string>
       getManifest: (localPath: string) => Promise<ProjectManifest | null>
+      getLinks: (projectId: string) => Promise<ProjectLink[]>
       saveLinks: (projectId: string, links: ProjectLink[]) => Promise<boolean>
       runScript: (projectId: string, scriptName: string) => Promise<boolean>
       stopScript: (projectId: string) => Promise<boolean>
@@ -311,7 +312,22 @@ export const apiService = {
   },
 
   async getProjectLinks(projectId: string, localPath: string): Promise<ProjectLink[]> {
-    // 1. Check in-repo manifest file via IPC
+    // 1. Check network share & local manifest synchronization via IPC
+    if (window.api && typeof window.api.getLinks === 'function') {
+      try {
+        const syncedLinks = await window.api.getLinks(projectId)
+        if (Array.isArray(syncedLinks) && syncedLinks.length > 0) {
+          try {
+            localStorage.setItem(`envsync_links_${projectId}`, JSON.stringify(syncedLinks))
+          } catch {}
+          return syncedLinks
+        }
+      } catch (err) {
+        console.warn('IPC getLinks error:', err)
+      }
+    }
+
+    // 2. Fallback to local manifest via IPC
     if (window.api && typeof window.api.getManifest === 'function') {
       try {
         const manifest = await window.api.getManifest(localPath)
@@ -322,11 +338,11 @@ export const apiService = {
           return manifest.links
         }
       } catch (err) {
-        console.warn('IPC getProjectLinks error:', err)
+        console.warn('IPC getManifest links error:', err)
       }
     }
 
-    // 2. Resilient fallback to local storage
+    // 3. Resilient fallback to local storage
     try {
       const cached = localStorage.getItem(`envsync_links_${projectId}`)
       if (cached) {

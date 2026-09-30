@@ -22,6 +22,7 @@ export const api = {
   getScripts: (localPath: string) => ipcRenderer.invoke('project:get-scripts', localPath),
   getReadme: (localPath: string) => ipcRenderer.invoke('project:get-readme', localPath),
   getManifest: (localPath: string) => ipcRenderer.invoke('project:get-manifest', localPath),
+  getLinks: (projectId: string) => ipcRenderer.invoke('project:get-links', projectId),
   saveLinks: (projectId: string, links: any[]) => ipcRenderer.invoke('project:save-links', projectId, links),
   runScript: (projectId: string, scriptName: string) => ipcRenderer.invoke('project:run-script', projectId, scriptName),
   stopScript: (projectId: string) => ipcRenderer.invoke('project:stop-script', projectId),

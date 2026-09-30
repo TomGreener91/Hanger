@@ -529,10 +529,70 @@ async function syncSingleFile(
     }
   })
 
+  ipcMain.handle('project:get-links', async (_, projectId: string) => {
+    const config = await loadConfig()
+    const project = findProject(config, projectId)
+    if (!project) return []
+
+    const manifestPath = path.join(project.localPath, '.envsync.json')
+    let localManifest: any = null
+    try {
+      localManifest = JSON.parse(await fsp.readFile(manifestPath, 'utf-8'))
+    } catch {}
+
+    const remoteFolder = localManifest?.remoteFolder || project.remoteFolder || project.id
+    const remoteManifestPath = path.join(config.globalNetworkRoot, remoteFolder, '.envsync.json')
+    let remoteManifest: any = null
+    try {
+      remoteManifest = JSON.parse(await fsp.readFile(remoteManifestPath, 'utf-8'))
+    } catch {}
+
+    const localLinks: any[] = Array.isArray(localManifest?.links) ? localManifest.links : []
+    const remoteLinks: any[] = Array.isArray(remoteManifest?.links) ? remoteManifest.links : []
+
+    // Merge unique links by URL or ID (remote shared bookmarks + local bookmarks)
+    const mergedMap = new Map<string, any>()
+    for (const link of remoteLinks) {
+      if (link && link.url) mergedMap.set(link.url.toLowerCase().trim(), link)
+    }
+    for (const link of localLinks) {
+      if (link && link.url) mergedMap.set(link.url.toLowerCase().trim(), link)
+    }
+
+    const mergedLinks = Array.from(mergedMap.values())
+
+    // If remote had links that local didn't have, sync into local .envsync.json
+    if (mergedLinks.length > localLinks.length && localManifest) {
+      try {
+        localManifest.links = mergedLinks
+        await fsp.writeFile(manifestPath, JSON.stringify(localManifest, null, 2), 'utf-8')
+      } catch {}
+    }
+
+    // If local had links that remote didn't have and remote is reachable, sync to network share
+    if (mergedLinks.length > remoteLinks.length) {
+      try {
+        await fsp.mkdir(path.dirname(remoteManifestPath), { recursive: true })
+        const targetRemoteManifest = remoteManifest || {
+          projectId: project.id,
+          remoteFolder,
+          files: [{ pattern: '**/.env*' }],
+          exclude: ['**/.env.example', '**/.envsync.json', '**/node_modules/**', '**/.git/**']
+        }
+        targetRemoteManifest.links = mergedLinks
+        await fsp.writeFile(remoteManifestPath, JSON.stringify(targetRemoteManifest, null, 2), 'utf-8')
+      } catch {}
+    }
+
+    return mergedLinks
+  })
+
   ipcMain.handle('project:save-links', async (_, projectId: string, links: any[]) => {
     const config = await loadConfig()
     const project = findProject(config, projectId)
     if (!project) throw new Error('Project not found')
+
+    // 1. Save to local project .envsync.json
     const manifestPath = path.join(project.localPath, '.envsync.json')
     let manifest: any = {}
     try {
@@ -547,6 +607,25 @@ async function syncSingleFile(
     }
     manifest.links = links
     await fsp.writeFile(manifestPath, JSON.stringify(manifest, null, 2), 'utf-8')
+
+    // 2. Save and sync to remote network share .envsync.json (O:\...)
+    const remoteFolder = manifest.remoteFolder || project.remoteFolder || project.id
+    const remoteRoot = path.join(config.globalNetworkRoot, remoteFolder)
+    const remoteManifestPath = path.join(remoteRoot, '.envsync.json')
+    try {
+      await fsp.mkdir(remoteRoot, { recursive: true })
+      let remoteManifest: any = {}
+      try {
+        remoteManifest = JSON.parse(await fsp.readFile(remoteManifestPath, 'utf-8'))
+      } catch {
+        remoteManifest = { ...manifest }
+      }
+      remoteManifest.links = links
+      await fsp.writeFile(remoteManifestPath, JSON.stringify(remoteManifest, null, 2), 'utf-8')
+    } catch (err) {
+      console.warn('Network share save-links offline or failed:', err)
+    }
+
     return true
   })
 
