@@ -539,10 +539,10 @@ async function syncSingleFile(
     }
   })
 
-  ipcMain.handle('project:get-links', async (_, projectId: string) => {
+  ipcMain.handle('project:get-links', async (_, projectId: string, cachedLinks: any[] = []) => {
     const config = await loadConfig()
     const project = findProject(config, projectId)
-    if (!project) return []
+    if (!project) return { links: [], serverSynced: false }
 
     // 1. Read local manifest
     const manifestPath = path.join(project.localPath, '.envsync.json')
@@ -568,8 +568,9 @@ async function syncSingleFile(
 
     const localLinks: any[] = Array.isArray(localManifest?.links) ? localManifest.links : []
     const remoteLinks: any[] = Array.isArray(remotePortalData?.links) ? remotePortalData.links : []
+    const clientCachedLinks: any[] = Array.isArray(cachedLinks) ? cachedLinks : []
 
-    // 3. Merge unique links by ID or URL with updatedAt precedence
+    // 3. Merge unique links by ID or URL with updatedAt precedence across remote, local manifest, and client cache
     const mergedMap = new Map<string, any>()
     for (const link of remoteLinks) {
       if (!link) continue
@@ -577,7 +578,8 @@ async function syncSingleFile(
       if (key) mergedMap.set(key, link)
     }
 
-    for (const link of localLinks) {
+    const candidateLocalLinks = [...localLinks, ...clientCachedLinks]
+    for (const link of candidateLocalLinks) {
       if (!link) continue
       const key = (link.id || link.url || '').toLowerCase().trim()
       if (!key) continue
@@ -595,7 +597,7 @@ async function syncSingleFile(
 
     const mergedLinks = Array.from(mergedMap.values())
 
-    // 4. Sync updates into local manifest if remote had new/updated links
+    // 4. Sync updates into local manifest if changed
     if (localManifest && JSON.stringify(localLinks) !== JSON.stringify(mergedLinks)) {
       try {
         localManifest.links = mergedLinks
@@ -603,22 +605,32 @@ async function syncSingleFile(
       } catch {}
     }
 
-    // 5. Sync updates into remote portal.json if local had new/updated links
-    if (JSON.stringify(remoteLinks) !== JSON.stringify(mergedLinks)) {
-      try {
-        await fsp.mkdir(remoteProjectRoot, { recursive: true })
-        const portalPayload = {
-          projectId: project.id,
-          name: project.name,
-          updatedAt: new Date().toISOString(),
-          updatedBy: process.env.USERNAME || process.env.USER || 'developer',
-          links: mergedLinks
+    // 5. Sync updates into remote portal.json if remote was missing or had fewer links
+    let serverSynced = remotePortalData !== null
+    if (JSON.stringify(remoteLinks) !== JSON.stringify(mergedLinks) || !remotePortalData) {
+      if (mergedLinks.length > 0) {
+        try {
+          await fsp.mkdir(remoteProjectRoot, { recursive: true })
+          const portalPayload = {
+            projectId: project.id,
+            name: project.name,
+            updatedAt: new Date().toISOString(),
+            updatedBy: process.env.USERNAME || process.env.USER || 'developer',
+            links: mergedLinks
+          }
+          await fsp.writeFile(remotePortalPath, JSON.stringify(portalPayload, null, 2), 'utf-8')
+          serverSynced = true
+        } catch (err) {
+          console.warn('Auto-sync to remote portal.json failed:', err)
+          serverSynced = false
         }
-        await fsp.writeFile(remotePortalPath, JSON.stringify(portalPayload, null, 2), 'utf-8')
-      } catch {}
+      }
     }
 
-    return mergedLinks
+    return {
+      links: mergedLinks,
+      serverSynced
+    }
   })
 
   ipcMain.handle('project:save-links', async (_, projectId: string, links: any[]) => {
@@ -646,6 +658,7 @@ async function syncSingleFile(
     const remoteFolder = manifest.remoteFolder || project.remoteFolder || project.id
     const remoteProjectRoot = getRemoteProjectRoot(config.globalNetworkRoot, remoteFolder)
     const remotePortalPath = path.join(remoteProjectRoot, 'portal.json')
+    let serverSynced = false
     try {
       await fsp.mkdir(remoteProjectRoot, { recursive: true })
       const portalPayload = {
@@ -656,11 +669,12 @@ async function syncSingleFile(
         links
       }
       await fsp.writeFile(remotePortalPath, JSON.stringify(portalPayload, null, 2), 'utf-8')
+      serverSynced = true
     } catch (err) {
       console.warn('Network share save portal.json failed:', err)
     }
 
-    return true
+    return { success: true, serverSynced }
   })
 
   ipcMain.handle('project:run-script', async (_, projectId: string, scriptName: string) => {

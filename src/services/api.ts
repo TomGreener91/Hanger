@@ -311,23 +311,38 @@ export const apiService = {
     return null
   },
 
-  async getProjectLinks(projectId: string, localPath: string): Promise<ProjectLink[]> {
-    // 1. Check network share & local manifest synchronization via IPC
+  async getProjectLinks(projectId: string, localPath: string): Promise<{ links: ProjectLink[]; serverSynced: boolean }> {
+    // 1. Read existing localStorage cache first
+    let cachedLinks: ProjectLink[] = []
+    try {
+      const cached = localStorage.getItem(`envsync_links_${projectId}`)
+      if (cached) {
+        const parsed = JSON.parse(cached)
+        if (Array.isArray(parsed)) cachedLinks = parsed
+      }
+    } catch {}
+
+    // 2. Pass local cache to IPC getLinks so main process can auto-sync/reconcile with remote portal.json
     if (window.api && typeof window.api.getLinks === 'function') {
       try {
-        const syncedLinks = await window.api.getLinks(projectId)
-        if (Array.isArray(syncedLinks) && syncedLinks.length > 0) {
+        const res = await window.api.getLinks(projectId, cachedLinks)
+        if (res && Array.isArray(res.links)) {
           try {
-            localStorage.setItem(`envsync_links_${projectId}`, JSON.stringify(syncedLinks))
+            localStorage.setItem(`envsync_links_${projectId}`, JSON.stringify(res.links))
           } catch {}
-          return syncedLinks
+          return { links: res.links, serverSynced: !!res.serverSynced }
+        } else if (Array.isArray(res)) {
+          try {
+            localStorage.setItem(`envsync_links_${projectId}`, JSON.stringify(res))
+          } catch {}
+          return { links: res, serverSynced: true }
         }
       } catch (err) {
         console.warn('IPC getLinks error:', err)
       }
     }
 
-    // 2. Fallback to local manifest via IPC
+    // 3. Fallback to local manifest via IPC
     if (window.api && typeof window.api.getManifest === 'function') {
       try {
         const manifest = await window.api.getManifest(localPath)
@@ -335,42 +350,36 @@ export const apiService = {
           try {
             localStorage.setItem(`envsync_links_${projectId}`, JSON.stringify(manifest.links))
           } catch {}
-          return manifest.links
+          return { links: manifest.links, serverSynced: false }
         }
       } catch (err) {
         console.warn('IPC getManifest links error:', err)
       }
     }
 
-    // 3. Resilient fallback to local storage
-    try {
-      const cached = localStorage.getItem(`envsync_links_${projectId}`)
-      if (cached) {
-        const parsed = JSON.parse(cached)
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed
-        }
-      }
-    } catch {}
-
-    return []
+    return { links: cachedLinks, serverSynced: false }
   },
 
-  async saveLinks(projectId: string, links: ProjectLink[]): Promise<boolean> {
+  async saveLinks(projectId: string, links: ProjectLink[]): Promise<{ success: boolean; serverSynced: boolean }> {
     // 1. Immediately cache in localStorage for instant persistence
     try {
       localStorage.setItem(`envsync_links_${projectId}`, JSON.stringify(links))
     } catch {}
 
-    // 2. Persist to project manifest file .envsync.json
+    // 2. Persist to project manifest file and remote portal.json
     if (window.api && typeof window.api.saveLinks === 'function') {
       try {
-        return await window.api.saveLinks(projectId, links)
+        const res = await window.api.saveLinks(projectId, links)
+        if (typeof res === 'object' && res !== null) {
+          return { success: !!res.success, serverSynced: !!res.serverSynced }
+        }
+        return { success: true, serverSynced: true }
       } catch (err) {
         console.warn('IPC saveLinks error:', err)
+        return { success: true, serverSynced: false }
       }
     }
-    return true
+    return { success: true, serverSynced: false }
   },
 
   async runScript(projectId: string, scriptName: string): Promise<boolean> {

@@ -37,6 +37,8 @@ const newLinkTitle = ref('')
 const newLinkUrl = ref('')
 const newLinkCategory = ref('')
 const isLaunching = ref<string | null>(null)
+const isServerSynced = ref(false)
+const isSyncingLinks = ref(false)
 
 const suggestedCategories = [
   'Design & Specs',
@@ -80,11 +82,28 @@ async function loadGitStatus() {
 }
 
 async function loadProjectLinks() {
+  isSyncingLinks.value = true
   try {
-    links.value = await apiService.getProjectLinks(props.project.id, props.project.localPath)
+    const res = await apiService.getProjectLinks(props.project.id, props.project.localPath)
+    links.value = res.links
+    isServerSynced.value = res.serverSynced
   } catch (err) {
     console.error('Failed to load project links:', err)
     links.value = []
+    isServerSynced.value = false
+  } finally {
+    isSyncingLinks.value = false
+  }
+}
+
+async function handleForcePushLinks() {
+  if (links.value.length === 0) return
+  isSyncingLinks.value = true
+  try {
+    const res = await apiService.saveLinks(props.project.id, links.value)
+    isServerSynced.value = res.serverSynced
+  } finally {
+    isSyncingLinks.value = false
   }
 }
 
@@ -175,7 +194,13 @@ async function handleSaveLink() {
     links.value.push(newLink)
   }
 
-  await apiService.saveLinks(props.project.id, links.value)
+  isSyncingLinks.value = true
+  try {
+    const res = await apiService.saveLinks(props.project.id, links.value)
+    isServerSynced.value = res.serverSynced
+  } finally {
+    isSyncingLinks.value = false
+  }
 
   newLinkTitle.value = ''
   newLinkUrl.value = ''
@@ -186,7 +211,13 @@ async function handleSaveLink() {
 
 async function handleDeleteLink(id: string) {
   links.value = links.value.filter((l) => l.id !== id)
-  await apiService.saveLinks(props.project.id, links.value)
+  isSyncingLinks.value = true
+  try {
+    const res = await apiService.saveLinks(props.project.id, links.value)
+    isServerSynced.value = res.serverSynced
+  } finally {
+    isSyncingLinks.value = false
+  }
 }
 
 onMounted(() => {
@@ -332,10 +363,30 @@ onMounted(() => {
           <span v-if="links.length > 0" class="text-[11px] px-2 py-0.2 rounded-full bg-[#0e1b22] border border-[#274758] text-[#bedae5]/60 font-mono">
             {{ links.length }}
           </span>
-          <span class="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-[#05e560]/10 text-[#05e560] border border-[#05e560]/30 font-medium">
+          <span
+            v-if="isSyncingLinks"
+            class="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-[#3F32F1]/10 text-[#3F32F1] border border-[#3F32F1]/30 font-medium"
+          >
+            <RefreshCw class="w-3 h-3 animate-spin" />
+            <span>Syncing...</span>
+          </span>
+          <span
+            v-else-if="isServerSynced"
+            class="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-[#05e560]/10 text-[#05e560] border border-[#05e560]/30 font-medium"
+            title="Bookmarks are synchronized with remote portal.json"
+          >
             <CheckCircle2 class="w-3 h-3" />
             <span>Synced to Server</span>
           </span>
+          <button
+            v-else-if="links.length > 0"
+            @click="handleForcePushLinks"
+            class="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-[#BE02F8]/10 text-[#BE02F8] border border-[#BE02F8]/30 font-medium hover:bg-[#BE02F8]/20 transition cursor-pointer"
+            title="Stored locally in browser cache. Click to push to server (portal.json)"
+          >
+            <AlertCircle class="w-3 h-3" />
+            <span>Local Cache &bull; Push to Server</span>
+          </button>
         </div>
         <div class="flex items-center gap-2">
           <button
