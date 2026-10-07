@@ -6,10 +6,13 @@
   "main": "dist-electron/main.js",
   "scripts": {
     "dev": "vite",
-    "electron:dev": "vite --mode electron"
+    "electron:dev": "vite --mode electron",
+    "typecheck": "vue-tsc --noEmit",
+    "test": "node --test src/utils/merge.test.ts"
   },
   "dependencies": {
     "diff": "^7.0.0",
+    "fast-glob": "^3.3.3",
     "lucide-vue-next": "^0.475.0",
     "marked": "^18.0.14",
     "vue": "^3.5.13"
@@ -20,7 +23,6 @@
     "@types/node": "^22.13.5",
     "@vitejs/plugin-vue": "^5.2.1",
     "electron": "^34.2.0",
-    "fast-glob": "^3.3.3",
     "tailwindcss": "^4.0.9",
     "typescript": "^5.7.3",
     "vite": "^6.2.0",

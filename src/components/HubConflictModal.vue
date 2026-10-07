@@ -1,59 +1,33 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref } from 'vue'
 import { AlertCircle, X, Check, ArrowRight, Copy } from 'lucide-vue-next'
-
-export interface HubConflictItem {
-  id: string
-  local: {
-    id: string
-    title: string
-    url: string
-    category?: string
-    updatedAt?: string
-  }
-  remote: {
-    id: string
-    title: string
-    url: string
-    category?: string
-    updatedAt?: string
-  }
-}
+import type { ConflictResolution, LinkConflict } from '../types'
 
 const props = defineProps<{
-  show: boolean
-  conflicts: HubConflictItem[]
+  conflicts: LinkConflict[]
 }>()
 
 const emit = defineEmits<{
   (e: 'close'): void
-  (e: 'resolve', resolutions: Record<string, 'local' | 'remote' | 'both'>): void
+  (e: 'resolve', resolutions: Record<string, ConflictResolution>): void
 }>()
 
-// Map of conflictId -> chosen resolution
-const decisions = ref<Record<string, 'local' | 'remote' | 'both'>>({})
+// Map of conflictId -> chosen resolution; anything not clicked defaults to the server copy
+const decisions = ref<Record<string, ConflictResolution>>({})
+const decisionFor = (id: string): ConflictResolution => decisions.value[id] ?? 'remote'
 
-// Initialize decisions when conflicts prop changes
-computed(() => {
-  for (const c of props.conflicts) {
-    if (!decisions.value[c.id]) {
-      decisions.value[c.id] = 'remote' // Default to server copy
-    }
-  }
-  return true
-})
-
-function setDecision(id: string, choice: 'local' | 'remote' | 'both') {
+function setDecision(id: string, choice: ConflictResolution) {
   decisions.value[id] = choice
 }
 
 function handleApply() {
-  emit('resolve', { ...decisions.value })
+  // Send the shown default for every conflict the user didn't click
+  emit('resolve', Object.fromEntries(props.conflicts.map((c) => [c.id, decisionFor(c.id)])))
 }
 </script>
 
 <template>
-  <div v-if="show" class="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-xs p-4">
+  <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-xs p-4">
     <div class="w-full max-w-2xl bg-[#182d38] border border-[#274758] rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[85vh] animate-in fade-in zoom-in-95 duration-150">
       <!-- Modal Header -->
       <div class="px-5 py-3.5 border-b border-[#274758] flex items-center justify-between bg-[#12222b]">
@@ -100,7 +74,7 @@ function handleApply() {
               @click="setDecision(conflict.id, 'local')"
               class="p-3 rounded-lg border transition cursor-pointer flex flex-col justify-between"
               :class="[
-                (decisions[conflict.id] || 'remote') === 'local'
+                decisionFor(conflict.id) === 'local'
                   ? 'bg-[#3F32F1]/15 border-[#3F32F1] shadow-xs'
                   : 'bg-[#12222b] border-[#274758] hover:border-[#bedae5]/30'
               ]"
@@ -109,21 +83,20 @@ function handleApply() {
                 <div class="flex items-center justify-between mb-1.5">
                   <span class="text-[11px] font-bold text-white">Local Workstation</span>
                   <span
-                    v-if="(decisions[conflict.id] || 'remote') === 'local'"
+                    v-if="decisionFor(conflict.id) === 'local'"
                     class="w-4 h-4 rounded-full bg-[#3F32F1] text-white flex items-center justify-center"
                   >
                     <Check class="w-2.5 h-2.5" />
                   </span>
                 </div>
-                <div class="text-xs font-semibold text-white truncate">
-                  {{ conflict.local?.title }}
-                </div>
-                <div class="text-[11px] text-[#bedae5]/60 truncate font-mono mt-0.5">
-                  {{ conflict.local?.url }}
-                </div>
-                <div v-if="conflict.local?.category" class="text-[10px] text-[#bedae5]/40 mt-1">
-                  Category: {{ conflict.local.category }}
-                </div>
+                <template v-if="conflict.local">
+                  <div class="text-xs font-semibold text-white truncate">{{ conflict.local.title }}</div>
+                  <div class="text-[11px] text-[#bedae5]/60 truncate font-mono mt-0.5">{{ conflict.local.url }}</div>
+                  <div v-if="conflict.local.category" class="text-[10px] text-[#bedae5]/40 mt-1">
+                    Category: {{ conflict.local.category }}
+                  </div>
+                </template>
+                <div v-else class="text-xs italic text-[#bedae5]/60">Deleted locally</div>
               </div>
               <div class="mt-3 text-[10px] text-[#3F32F1] font-medium">
                 Keep Local Changes
@@ -135,7 +108,7 @@ function handleApply() {
               @click="setDecision(conflict.id, 'remote')"
               class="p-3 rounded-lg border transition cursor-pointer flex flex-col justify-between"
               :class="[
-                (decisions[conflict.id] || 'remote') === 'remote'
+                decisionFor(conflict.id) === 'remote'
                   ? 'bg-[#05E560]/15 border-[#05E560] shadow-xs'
                   : 'bg-[#12222b] border-[#274758] hover:border-[#bedae5]/30'
               ]"
@@ -144,21 +117,20 @@ function handleApply() {
                 <div class="flex items-center justify-between mb-1.5">
                   <span class="text-[11px] font-bold text-white">Server (portal.json)</span>
                   <span
-                    v-if="(decisions[conflict.id] || 'remote') === 'remote'"
+                    v-if="decisionFor(conflict.id) === 'remote'"
                     class="w-4 h-4 rounded-full bg-[#05E560] text-black flex items-center justify-center font-bold"
                   >
                     <Check class="w-2.5 h-2.5" />
                   </span>
                 </div>
-                <div class="text-xs font-semibold text-white truncate">
-                  {{ conflict.remote?.title }}
-                </div>
-                <div class="text-[11px] text-[#bedae5]/60 truncate font-mono mt-0.5">
-                  {{ conflict.remote?.url }}
-                </div>
-                <div v-if="conflict.remote?.category" class="text-[10px] text-[#bedae5]/40 mt-1">
-                  Category: {{ conflict.remote.category }}
-                </div>
+                <template v-if="conflict.remote">
+                  <div class="text-xs font-semibold text-white truncate">{{ conflict.remote.title }}</div>
+                  <div class="text-[11px] text-[#bedae5]/60 truncate font-mono mt-0.5">{{ conflict.remote.url }}</div>
+                  <div v-if="conflict.remote.category" class="text-[10px] text-[#bedae5]/40 mt-1">
+                    Category: {{ conflict.remote.category }}
+                  </div>
+                </template>
+                <div v-else class="text-xs italic text-[#bedae5]/60">Deleted on server</div>
               </div>
               <div class="mt-3 text-[10px] text-[#05E560] font-medium">
                 Accept Server Changes
@@ -167,14 +139,14 @@ function handleApply() {
           </div>
 
           <!-- Keep Both Action -->
-          <div class="pt-1 flex items-center justify-end">
+          <div v-if="conflict.local && conflict.remote" class="pt-1 flex items-center justify-end">
             <button
               @click="setDecision(conflict.id, 'both')"
               class="text-[11px] text-[#bedae5]/70 hover:text-white flex items-center gap-1 cursor-pointer transition"
-              :class="{ 'text-[#BE02F8] font-bold': decisions[conflict.id] === 'both' }"
+              :class="{ 'text-[#BE02F8] font-bold': decisionFor(conflict.id) === 'both' }"
             >
               <Copy class="w-3 h-3" />
-              <span>{{ decisions[conflict.id] === 'both' ? 'Keeping Both as Separate Bookmarks' : 'Keep Both as Separate Bookmarks' }}</span>
+              <span>{{ decisionFor(conflict.id) === 'both' ? 'Keeping Both as Separate Bookmarks' : 'Keep Both as Separate Bookmarks' }}</span>
             </button>
           </div>
         </div>

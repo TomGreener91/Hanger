@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue'
+import { ref, watch } from 'vue'
 import {
   Boxes,
   KeyRound,
@@ -15,10 +15,9 @@ import {
   RefreshCw,
   Plus,
   Trash2,
-  X,
-  ChevronLeft
+  X
 } from 'lucide-vue-next'
-import type { ProjectEntry, FileSyncItem } from '../types'
+import type { ProjectEntry, FileSyncItem, SyncDirection } from '../types'
 import {
   buildSecretList,
   setVariableInContent,
@@ -26,6 +25,7 @@ import {
   type ParsedSecret
 } from '../utils/secretParser'
 import { apiService } from '../services/api'
+import { showError } from '../utils/notify'
 
 const props = defineProps<{
   project: ProjectEntry
@@ -35,10 +35,9 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  (e: 'back-to-projects'): void
   (e: 'refresh'): void
-  (e: 'sync-all', direction: 'push' | 'pull' | 'sync'): void
-  (e: 'sync-file', filePath: string, direction: 'push' | 'pull' | 'sync'): void
+  (e: 'sync-all', direction: SyncDirection): void
+  (e: 'sync-file', filePath: string, direction: SyncDirection): void
   (e: 'open-diff', filePath: string): void
 }>()
 
@@ -51,6 +50,7 @@ const copiedKey = ref<string | null>(null)
 const fileSecretsMap = ref<Record<string, ParsedSecret[]>>({})
 const fileContentsMap = ref<Record<string, { local: string; remote: string }>>({})
 const addVarForms = ref<Record<string, { show: boolean; key: string; value: string }>>({})
+let loadSeq = 0 // must be declared before the immediate watcher below runs
 
 watch(
   () => props.files,
@@ -65,22 +65,28 @@ watch(
   { immediate: true }
 )
 
+// Called whenever the parent rescans (new `files` array), including after every edit and sync
 async function reloadAllFileSecrets() {
-  for (const file of props.files) {
-    try {
-      const diff = await apiService.getFileDiff(props.project.id, file.relativePath)
-      fileContentsMap.value[file.relativePath] = {
-        local: diff.localContent || '',
-        remote: diff.remoteContent || ''
-      }
-      fileSecretsMap.value[file.relativePath] = buildSecretList(
-        diff.localContent || '',
-        diff.remoteContent || '',
-        file.relativePath
-      )
-    } catch (e) {
-      console.error(`Failed to load secrets for ${file.relativePath}:`, e)
+  const seq = ++loadSeq
+  const results = await Promise.allSettled(
+    props.files.map((file) => apiService.getFileDiff(props.project.id, file.relativePath))
+  )
+  if (seq !== loadSeq) return // a newer reload superseded this one
+
+  const failed: string[] = []
+  props.files.forEach((file, i) => {
+    const res = results[i]
+    if (res.status === 'rejected') {
+      failed.push(file.relativePath)
+      return
     }
+    const { localContent = '', remoteContent = '' } = res.value
+    fileContentsMap.value[file.relativePath] = { local: localContent, remote: remoteContent }
+    fileSecretsMap.value[file.relativePath] = buildSecretList(localContent, remoteContent, file.relativePath)
+  })
+  if (failed.length) {
+    const reason = results.find((r): r is PromiseRejectedResult => r.status === 'rejected')?.reason
+    showError(reason, `Could not load ${failed.join(', ')}`)
   }
 }
 
@@ -148,25 +154,31 @@ async function handleAddVariable(filePath: string) {
   const cleanKey = form.key.trim()
   const cleanVal = form.value.trim()
 
-  const currentLocal = fileContentsMap.value[filePath]?.local || ''
-  const updatedContent = setVariableInContent(currentLocal, filePath, cleanKey, cleanVal)
-
-  await apiService.saveFileContent(props.project.id, filePath, updatedContent)
-  cancelAddVar(filePath)
-  emit('refresh')
-  await reloadAllFileSecrets()
+  try {
+    const currentLocal = fileContentsMap.value[filePath]?.local || ''
+    const updatedContent = setVariableInContent(currentLocal, filePath, cleanKey, cleanVal)
+    await apiService.saveFileContent(props.project.id, filePath, updatedContent)
+    cancelAddVar(filePath)
+    emit('refresh')
+  } catch (err) {
+    showError(err, `Could not add ${cleanKey}`)
+  }
 }
 
 async function handleRemoveVariable(filePath: string, key: string) {
-  const confirmed = confirm(`Are you sure you want to remove "${key}" from ${filePath}?`)
+  const confirmed = confirm(
+    `Remove "${key}" from your local ${filePath}?\n\nIt is removed from the server copy on your next Sync.`
+  )
   if (!confirmed) return
 
-  const currentLocal = fileContentsMap.value[filePath]?.local || ''
-  const updatedContent = removeVariableFromContent(currentLocal, filePath, key)
-
-  await apiService.saveFileContent(props.project.id, filePath, updatedContent)
-  emit('refresh')
-  await reloadAllFileSecrets()
+  try {
+    const currentLocal = fileContentsMap.value[filePath]?.local || ''
+    const updatedContent = removeVariableFromContent(currentLocal, filePath, key)
+    await apiService.saveFileContent(props.project.id, filePath, updatedContent)
+    emit('refresh')
+  } catch (err) {
+    showError(err, `Could not remove ${key}`)
+  }
 }
 
 function getFilteredSecrets(filePath: string): ParsedSecret[] {
@@ -192,6 +204,8 @@ function getFileStatusBadge(status?: string) {
       return { label: 'Not on Server', class: 'bg-[#BE02F8]/15 text-[#BE02F8] border-[#BE02F8]/30' }
     case 'REMOTE_ONLY':
       return { label: 'Missing Locally', class: 'bg-[#BEDAE5]/15 text-[#BEDAE5] border-[#BEDAE5]/30' }
+    case 'CONFLICT':
+      return { label: 'Both Changed', class: 'bg-amber-500/15 text-amber-300 border-amber-500/30' }
     default:
       return { label: 'Unknown', class: 'bg-[#182d38] text-[#BEDAE5]/60 border-[#274758]' }
   }
@@ -394,9 +408,6 @@ function getFileStatusBadge(status?: string) {
             <table class="w-full text-left border-collapse text-xs">
               <thead>
                 <tr class="border-b border-[#274758] bg-[#142630] text-[#bedae5]/80 font-medium">
-                  <th class="py-2 px-3 w-10 text-center">
-                    <input type="checkbox" class="rounded accent-[#3F32F1]" />
-                  </th>
                   <th class="py-2 px-3 w-2/5">Name</th>
                   <th class="py-2 px-3">Value</th>
                   <th class="py-2 px-3 w-28 text-center">Status</th>
@@ -410,11 +421,6 @@ function getFileStatusBadge(status?: string) {
                   :key="secret.key"
                   class="hover:bg-[#1f3947]/70 transition group font-mono"
                 >
-                  <!-- Checkbox -->
-                  <td class="py-2 px-3 text-center">
-                    <input type="checkbox" class="rounded accent-[#3F32F1]" />
-                  </td>
-
                   <!-- Variable Name -->
                   <td class="py-2 px-3">
                     <div class="flex items-center gap-2">
@@ -504,7 +510,7 @@ function getFileStatusBadge(status?: string) {
                     <button
                       @click="handleRemoveVariable(file.relativePath, secret.key)"
                       class="p-1 rounded hover:bg-rose-950/60 text-[#bedae5]/40 hover:text-rose-400 transition cursor-pointer"
-                      title="Remove variable from local file"
+                      title="Remove from local file (applied to the server on next Sync)"
                     >
                       <Trash2 class="w-3.5 h-3.5" />
                     </button>
@@ -513,7 +519,7 @@ function getFileStatusBadge(status?: string) {
 
                 <!-- Empty variables placeholder -->
                 <tr v-if="getFilteredSecrets(file.relativePath).length === 0">
-                  <td colspan="5" class="py-4 text-center text-[#bedae5]/50 italic font-mono text-xs">
+                  <td colspan="4" class="py-4 text-center text-[#bedae5]/50 italic font-mono text-xs">
                     No variables defined in this file. Click "+ Add Variable" above to add one.
                   </td>
                 </tr>

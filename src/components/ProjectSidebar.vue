@@ -11,7 +11,8 @@ import {
   RefreshCw
 } from 'lucide-vue-next'
 import { apiService } from '../services/api'
-import type { ProjectEntry } from '../types'
+import { showError } from '../utils/notify'
+import type { LinkConflict, ProjectEntry } from '../types'
 
 const props = withDefaults(
   defineProps<{
@@ -29,7 +30,7 @@ const emit = defineEmits<{
   (e: 'change-tab', tab: 'overview' | 'secrets' | 'scripts' | 'docs'): void
   (e: 'open-settings'): void
   (e: 'sync-hub'): void
-  (e: 'hub-conflict', conflicts: any[]): void
+  (e: 'hub-conflict', conflicts: LinkConflict[]): void
 }>()
 
 const isSyncingHub = ref(false)
@@ -39,13 +40,15 @@ async function handleSyncHub() {
   isSyncingHub.value = true
   try {
     const res = await apiService.syncPortal(props.selectedProject.id)
-    if (res && res.conflict && Array.isArray(res.conflicts)) {
+    if (res.conflict && res.conflicts?.length) {
       emit('hub-conflict', res.conflicts)
-    } else if (res && res.success) {
+    } else if (!res.serverSynced) {
+      showError(res.error ?? 'Server not reachable', 'Hub sync failed')
+    } else {
       emit('sync-hub')
     }
   } catch (err) {
-    console.error('Failed to sync portal:', err)
+    showError(err, 'Hub sync failed')
   } finally {
     isSyncingHub.value = false
   }

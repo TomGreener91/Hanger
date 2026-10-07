@@ -3,7 +3,6 @@ import { ref } from 'vue'
 import { X, HardDrive, CheckCircle2 } from 'lucide-vue-next'
 
 const props = defineProps<{
-  show: boolean
   networkRoot: string
 }>()
 
@@ -14,14 +13,14 @@ const emit = defineEmits<{
 
 const rootInput = ref(props.networkRoot)
 
+// App closes the modal once the new root is saved
 function handleSave() {
-  emit('save-settings', rootInput.value)
-  emit('close')
+  if (rootInput.value.trim()) emit('save-settings', rootInput.value.trim())
 }
 </script>
 
 <template>
-  <div v-if="show" class="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-xs p-4">
+  <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-xs p-4">
     <div class="w-full max-w-md bg-[#182d38] border border-[#274758] rounded-xl shadow-2xl overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-150">
       <div class="px-5 py-4 border-b border-[#274758] flex items-center justify-between bg-[#12222b]">
         <div class="flex items-center gap-2.5">

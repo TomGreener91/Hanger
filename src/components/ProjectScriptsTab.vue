@@ -13,6 +13,7 @@ import {
 } from 'lucide-vue-next'
 import { apiService } from '../services/api'
 import { ansiToHtml, isEffectivelyEmpty } from '../utils/ansi'
+import { showError } from '../utils/notify'
 import type { ProjectEntry, ProjectScript } from '../types'
 
 const props = defineProps<{
@@ -45,7 +46,7 @@ async function loadScripts() {
   try {
     scripts.value = await apiService.getScripts(props.project.localPath)
   } catch (err) {
-    console.error('Failed to load scripts:', err)
+    showError(err, 'Could not load package.json scripts')
   } finally {
     isLoadingScripts.value = false
   }
@@ -97,7 +98,7 @@ function flushBuffer() {
 
 async function handleRunScript(name: string) {
   runningScript.value = name
-  addLine(`\x1b[35m[PORTAL]\x1b[39m Injected local secrets and started "npm run ${name}"...`, false)
+  addLine(`\x1b[35m[PORTAL]\x1b[39m Started "npm run ${name}"...`, false)
 
   try {
     await apiService.runScript(props.project.id, name)
@@ -114,6 +115,8 @@ async function handleStopScript() {
     await apiService.stopScript(props.project.id)
     flushBuffer()
     addLine(`\x1b[35m[PORTAL]\x1b[39m Script "${current}" stopped by user.`, false)
+  } catch (err) {
+    showError(err, `Could not stop ${current}`)
   } finally {
     runningScript.value = null
   }
@@ -141,7 +144,7 @@ function handleConsoleClick(e: MouseEvent) {
     e.preventDefault()
     const url = target.getAttribute('data-url')
     if (url) {
-      apiService.openUrl(url)
+      apiService.openUrl(url).catch((err) => showError(err))
     }
   }
 }
@@ -190,7 +193,7 @@ onUnmounted(() => {
           <h2 class="text-lg font-bold text-white tracking-wide">Project Run Scripts</h2>
         </div>
         <p class="text-xs text-[#bedae5]/70 mt-1">
-          Executes project npm scripts with all decrypted local secrets securely pre-injected into process memory.
+          Runs the project's npm scripts. Your tools load the project's .env files themselves.
         </p>
       </div>
 
@@ -308,7 +311,7 @@ onUnmounted(() => {
           class="flex-1 overflow-y-auto p-4 font-mono text-[12px] leading-5 select-text bg-[#081014]"
         >
           <div v-if="terminalLines.length === 0" class="text-[#bedae5]/40 italic py-8 text-center">
-            Click "Run" on any script above to execute it with injected environment variables.
+            Click "Run" on any script to start it here.
           </div>
 
           <div

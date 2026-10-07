@@ -8,6 +8,7 @@ import {
   FileQuestion
 } from 'lucide-vue-next'
 import { apiService } from '../services/api'
+import { showError } from '../utils/notify'
 import type { ProjectEntry } from '../types'
 
 const props = defineProps<{
@@ -22,7 +23,7 @@ async function loadReadme() {
   try {
     rawMarkdown.value = await apiService.getReadme(props.project.localPath)
   } catch (err) {
-    console.error('Failed to load README:', err)
+    showError(err, 'Could not load README')
     rawMarkdown.value = ''
   } finally {
     isLoading.value = false
@@ -39,7 +40,15 @@ const renderedHtml = computed(() => {
 })
 
 async function handleOpenInWebStorm() {
-  await apiService.openWebStorm(props.project.localPath)
+  await apiService.openWebStorm(props.project.localPath).catch((err) => showError(err))
+}
+
+// README links open in the browser; in-page `#anchors` scroll as normal. Relative repo links are ignored.
+function handleReadmeClick(e: MouseEvent) {
+  const href = (e.target as HTMLElement)?.closest('a')?.getAttribute('href')
+  if (!href || href.startsWith('#')) return
+  e.preventDefault()
+  if (/^https?:\/\//i.test(href)) apiService.openUrl(href).catch((err) => showError(err))
 }
 
 onMounted(() => {
@@ -101,7 +110,8 @@ onMounted(() => {
 
       <article
         v-else
-        class="markdown-body space-y-4 text-sm leading-relaxed"
+        class="markdown-body space-y-4 text-sm leading-relaxed select-text"
+        @click="handleReadmeClick"
         v-html="renderedHtml"
       ></article>
     </div>

@@ -1,16 +1,6 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
-import {
-  KeyRound,
-  Search,
-  LayoutGrid,
-  List,
-  FolderPlus,
-  Star,
-  Layers,
-  ChevronLeft,
-  ChevronRight
-} from 'lucide-vue-next'
+import { KeyRound, Search, FolderPlus, Layers, Trash2 } from 'lucide-vue-next'
 import type { ProjectEntry } from '../types'
 
 const props = defineProps<{
@@ -20,10 +10,10 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'select-project', projectId: string): void
   (e: 'open-add-project'): void
+  (e: 'remove-project', projectId: string): void
 }>()
 
 const searchQuery = ref('')
-const activeTab = ref<'my' | 'all'>('my')
 
 const filteredProjects = computed(() => {
   if (!searchQuery.value.trim()) return props.projects
@@ -61,34 +51,6 @@ const filteredProjects = computed(() => {
 
       <!-- Right Controls -->
       <div class="flex items-center gap-3">
-        <!-- My Projects / All Projects Pills -->
-        <div class="flex items-center p-0.5 rounded-lg bg-[#182d38] border border-[#274758] text-xs">
-          <button
-            @click="activeTab = 'my'"
-            class="px-3 py-1 rounded-md transition font-medium cursor-pointer"
-            :class="activeTab === 'my' ? 'bg-[#0e1b22] text-white shadow-xs' : 'text-[#bedae5]/70 hover:text-white'"
-          >
-            My Projects
-          </button>
-          <button
-            @click="activeTab = 'all'"
-            class="px-3 py-1 rounded-md transition font-medium cursor-pointer"
-            :class="activeTab === 'all' ? 'bg-[#0e1b22] text-white shadow-xs' : 'text-[#bedae5]/70 hover:text-white'"
-          >
-            All Projects
-          </button>
-        </div>
-
-        <!-- View Switcher -->
-        <div class="flex items-center p-1 rounded-lg bg-[#182d38] border border-[#274758] text-[#bedae5]/60">
-          <button class="p-1 rounded bg-[#0e1b22] text-white">
-            <LayoutGrid class="w-3.5 h-3.5" />
-          </button>
-          <button class="p-1 rounded hover:text-white">
-            <List class="w-3.5 h-3.5" />
-          </button>
-        </div>
-
         <!-- New Project Button -->
         <button
           @click="emit('open-add-project')"
@@ -127,8 +89,12 @@ const filteredProjects = computed(() => {
               </div>
             </div>
 
-            <button class="text-[#bedae5]/40 hover:text-[#BE02F8] transition">
-              <Star class="w-4 h-4" />
+            <button
+              @click.stop="emit('remove-project', project.id)"
+              class="p-1 rounded text-[#bedae5]/40 hover:text-rose-400 hover:bg-rose-500/10 opacity-0 group-hover:opacity-100 transition cursor-pointer"
+              title="Remove project from the app (no files are deleted)"
+            >
+              <Trash2 class="w-4 h-4" />
             </button>
           </div>
 
@@ -138,29 +104,12 @@ const filteredProjects = computed(() => {
         </div>
 
         <!-- Bottom Section -->
-        <div class="border-t border-[#274758] pt-3 flex items-center justify-between text-xs text-[#bedae5]/60">
+        <div class="border-t border-[#274758] pt-3 flex items-center text-xs text-[#bedae5]/60">
           <div class="flex items-center gap-1.5 text-[#bedae5]">
             <Layers class="w-3.5 h-3.5 text-[#BE02F8]" />
             <span class="font-mono text-[11px]">\{{ project.remoteFolder || project.id }}</span>
           </div>
-
-          <span class="text-[11px] text-[#bedae5]/60">
-            Synced Recently
-          </span>
         </div>
-      </div>
-    </div>
-
-    <!-- Pagination Footer -->
-    <div class="mt-8 flex items-center justify-end gap-3 text-xs text-[#bedae5]/60">
-      <span>1 - {{ filteredProjects.length }} of {{ filteredProjects.length }}</span>
-      <div class="flex items-center gap-1">
-        <button class="p-1 rounded hover:bg-[#182d38] disabled:opacity-30" disabled>
-          <ChevronLeft class="w-4 h-4" />
-        </button>
-        <button class="p-1 rounded hover:bg-[#182d38] disabled:opacity-30" disabled>
-          <ChevronRight class="w-4 h-4" />
-        </button>
       </div>
     </div>
   </div>

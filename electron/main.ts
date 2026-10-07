@@ -1,41 +1,123 @@
 import { app, BrowserWindow, ipcMain, dialog, shell } from 'electron'
 import path from 'path'
 import fs from 'fs'
-const fsp = fs.promises
 import crypto from 'crypto'
 import fg from 'fast-glob'
-import { exec, spawn, ChildProcess } from 'child_process'
+import { exec, execSync, spawn, ChildProcess } from 'child_process'
+import type {
+  AppConfig,
+  ConflictResolution,
+  FileSyncItem,
+  FileSyncResult,
+  GitStatus,
+  LinkSyncResult,
+  ProjectEntry,
+  ProjectLink,
+  ProjectManifest,
+  ProjectScanResult,
+  SyncAllResult,
+  SyncDirection,
+  SyncStatus
+} from '../src/types'
+import { mergeSecretContent } from '../src/utils/secretParser'
+import { mergeLinks } from '../src/utils/linkMerge'
+
+const fsp = fs.promises
 
 process.env.DIST = path.join(__dirname, '../dist')
-process.env.VITE_PUBLIC = app.isPackaged ? process.env.DIST : path.join(process.env.DIST, '../public')
 
 let win: BrowserWindow | null = null
 
-interface AppConfig {
-  globalNetworkRoot: string
-  projects: Array<{
-    id: string
-    name: string
-    localPath: string
-    remoteFolder?: string
-    lastSynced?: string
-  }>
-}
-
-interface ProjectManifest {
-  projectId: string
-  remoteFolder: string
-  files: Array<{ pattern: string; description?: string }>
-  exclude?: string[]
-}
-
 const CONFIG_FILE = path.join(app.getPath('userData'), 'env-sync-config.json')
+// Per-machine sync state (merge bases, local bookmarks, local backups). Kept out of the repo on purpose.
+const STATE_DIR = path.join(app.getPath('userData'), 'project-state')
+const DEFAULT_NETWORK_ROOT =
+  'O:\\Environment\\GBEMB\\EP\\Creative Design\\03_Useful Bits\\09_Resources\\Development_Envs'
+const DEFAULT_EXCLUDE = [
+  '**/.env.example',
+  '**/.envsync.json',
+  '**/node_modules/**',
+  '**/.git/**',
+  '**/.history/**',
+  '**/.~*.tmp'
+]
+
+const author = () => process.env.USERNAME || process.env.USER || 'developer'
+const timestamp = () => new Date().toISOString().replace(/[:.]/g, '-')
+const errorMessage = (err: unknown) => (err instanceof Error ? err.message : String(err))
+const isMissing = (err: unknown) => (err as NodeJS.ErrnoException)?.code === 'ENOENT'
+
+// --- File helpers ---
+
+let tmpCounter = 0
+
+/** Write via temp file + rename so a crash or a dropped share never leaves a truncated file. */
+async function writeFileAtomic(file: string, data: string | Buffer): Promise<void> {
+  await fsp.mkdir(path.dirname(file), { recursive: true })
+  // `.~` prefix keeps tracked patterns like `.env*` from ever matching the temp file
+  const tmp = path.join(path.dirname(file), `.~${path.basename(file)}.${process.pid}.${++tmpCounter}.tmp`)
+  try {
+    await fsp.writeFile(tmp, data)
+    await fsp.rename(tmp, file)
+  } catch (err) {
+    await fsp.rm(tmp, { force: true }).catch(() => {})
+    throw err
+  }
+}
+
+async function readOptional(file: string): Promise<{ data: Buffer; mtimeMs: number } | null> {
+  try {
+    const [data, stat] = await Promise.all([fsp.readFile(file), fsp.stat(file)])
+    return { data, mtimeMs: stat.mtimeMs }
+  } catch (err) {
+    if (isMissing(err)) return null
+    throw err
+  }
+}
+
+function parseJsonText<T>(raw: string, file: string): T {
+  try {
+    return JSON.parse(raw.replace(/^\uFEFF/, '')) as T
+  } catch (err) {
+    throw new Error(`${file} is not valid JSON: ${errorMessage(err)}`)
+  }
+}
+
+/** null when the file doesn't exist; throws (with the path) when it exists but is unreadable or corrupt. */
+async function readJson<T>(file: string): Promise<T | null> {
+  const found = await readOptional(file)
+  return found ? parseJsonText<T>(found.data.toString('utf-8'), file) : null
+}
+
+const writeJson = (file: string, data: unknown) => writeFileAtomic(file, JSON.stringify(data, null, 2) + '\n')
+
+/** Resolve `relative` under `root`, refusing anything that escapes it (`..`, absolute paths, other drives). */
+function resolveInside(root: string, relative: string): string {
+  const full = path.resolve(root, relative)
+  const rel = path.relative(root, full)
+  if (!rel || rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
+    throw new Error(`Refusing path outside ${root}: ${relative}`)
+  }
+  return full
+}
+
+async function requireDirectory(dir: unknown): Promise<string> {
+  const stat = typeof dir === 'string' ? await fsp.stat(dir).catch(() => null) : null
+  if (!stat?.isDirectory()) throw new Error(`Folder not found: ${dir}`)
+  return dir as string
+}
+
+function openExternalSafe(url: string): boolean {
+  if (!/^https?:\/\//i.test(url)) return false
+  shell.openExternal(url)
+  return true
+}
+
+// --- Config & project context ---
 
 async function loadConfig(): Promise<AppConfig> {
-  try {
-    const raw = await fsp.readFile(CONFIG_FILE, 'utf-8')
-    return JSON.parse(raw)
-  } catch {}
+  const config = await readJson<AppConfig>(CONFIG_FILE)
+  if (config) return config
 
   // Fallback migration from legacy AppData folders if name changed
   const legacyCandidates = [
@@ -43,25 +125,493 @@ async function loadConfig(): Promise<AppConfig> {
     path.join(app.getPath('appData'), 'cd-dev-project-management', 'env-sync-config.json'),
     path.join(app.getPath('appData'), 'CD Dev Project Management', 'env-sync-config.json')
   ]
-
   for (const legacyPath of legacyCandidates) {
-    try {
-      const rawLegacy = await fsp.readFile(legacyPath, 'utf-8')
-      const config = JSON.parse(rawLegacy)
-      await saveConfig(config)
-      return config
-    } catch {}
+    const legacy = await readJson<AppConfig>(legacyPath).catch(() => null)
+    if (legacy) {
+      await saveConfig(legacy)
+      return legacy
+    }
   }
 
-  return {
-    globalNetworkRoot: 'O:\\Environment\\GBEMB\\EP\\Creative Design\\03_Useful Bits\\09_Resources\\Development_Envs',
-    projects: []
-  }
+  return { globalNetworkRoot: DEFAULT_NETWORK_ROOT, projects: [] }
 }
 
 async function saveConfig(config: AppConfig): Promise<void> {
-  await fsp.mkdir(path.dirname(CONFIG_FILE), { recursive: true })
-  await fsp.writeFile(CONFIG_FILE, JSON.stringify(config, null, 2), 'utf-8')
+  if (typeof config?.globalNetworkRoot !== 'string' || !Array.isArray(config.projects)) {
+    throw new Error('Refusing to save a malformed config')
+  }
+  await writeJson(CONFIG_FILE, config)
+}
+
+async function getProject(projectId: string): Promise<{ config: AppConfig; project: ProjectEntry }> {
+  const config = await loadConfig()
+  const project = config.projects.find((p) => p.id === projectId)
+  if (!project) throw new Error(`Project "${projectId}" not found`)
+  return { config, project }
+}
+
+interface ProjectContext {
+  config: AppConfig
+  project: ProjectEntry
+  manifest: ProjectManifest
+  remoteProjectRoot: string
+  remoteSecretsRoot: string
+  stateDir: string
+}
+
+async function getProjectContext(projectId: string): Promise<ProjectContext> {
+  const { config, project } = await getProject(projectId)
+  const manifest: ProjectManifest = (await readJson<ProjectManifest>(path.join(project.localPath, '.envsync.json'))) ?? {
+    projectId: project.id,
+    remoteFolder: project.remoteFolder || project.id,
+    files: [{ pattern: '**/.env*' }],
+    exclude: DEFAULT_EXCLUDE
+  }
+  // remoteFolder comes from a committed file, so it must stay inside the share root
+  const remoteProjectRoot = resolveInside(
+    config.globalNetworkRoot,
+    manifest.remoteFolder || project.remoteFolder || project.id
+  )
+  return {
+    config,
+    project,
+    manifest,
+    remoteProjectRoot,
+    remoteSecretsRoot: path.join(remoteProjectRoot, 'secrets'),
+    stateDir: resolveInside(STATE_DIR, project.id.replace(/[^\w.-]/g, '_'))
+  }
+}
+
+async function assertShareReachable(config: AppConfig): Promise<void> {
+  try {
+    await fsp.access(config.globalNetworkRoot)
+  } catch {
+    throw new Error(`Network share is not reachable: ${config.globalNetworkRoot}`)
+  }
+}
+
+/** Refuse to overwrite a server file that someone else changed after we read it. */
+async function assertUnchanged(file: string, expectedMtimeMs: number | null): Promise<void> {
+  // ponytail: check-then-write leaves a tiny race window; a lock file on the share closes it if teams ever hit it
+  const stat = await fsp.stat(file).catch((err) => (isMissing(err) ? null : Promise.reject(err)))
+  if ((stat?.mtimeMs ?? null) !== expectedMtimeMs) {
+    throw new Error(`${path.basename(file)} changed on the server during sync; refresh and try again`)
+  }
+}
+
+// --- Secrets sync ---
+
+async function listTrackedFiles(ctx: ProjectContext): Promise<string[]> {
+  const patterns = (ctx.manifest.files ?? []).map((f) => f.pattern)
+  const ignore = Array.from(new Set([...(ctx.manifest.exclude ?? []), ...DEFAULT_EXCLUDE]))
+  // fast-glob treats a missing cwd as empty, so a project without a server folder yet is fine
+  const glob = (cwd: string) => fg(patterns, { cwd, dot: true, ignore })
+  const [local, remote] = await Promise.all([glob(ctx.project.localPath), glob(ctx.remoteSecretsRoot)])
+  // Manifests come from the repo: drop anything a `../` pattern reached outside the roots
+  return Array.from(new Set([...local, ...remote].map((p) => p.replace(/\\/g, '/')))).filter(
+    (p) => !p.split('/').includes('..')
+  )
+}
+
+const baseFile = (ctx: ProjectContext, relPath: string) =>
+  resolveInside(path.join(ctx.stateDir, 'secrets-base'), relPath)
+
+const sha256 = (data: Buffer) => crypto.createHash('sha256').update(data).digest('hex')
+
+async function fileStatus(ctx: ProjectContext, relPath: string): Promise<FileSyncItem> {
+  const [local, remote, base] = await Promise.all([
+    readOptional(resolveInside(ctx.project.localPath, relPath)),
+    readOptional(resolveInside(ctx.remoteSecretsRoot, relPath)),
+    readOptional(baseFile(ctx, relPath))
+  ])
+  const localHash = local ? sha256(local.data) : undefined
+  const remoteHash = remote ? sha256(remote.data) : undefined
+
+  let status: SyncStatus
+  if (!local) status = 'REMOTE_ONLY'
+  else if (!remote) status = 'LOCAL_ONLY'
+  else if (localHash === remoteHash) status = 'IN_SYNC'
+  else if (base) {
+    // The last-synced copy says which side actually changed
+    const baseHash = sha256(base.data)
+    status = baseHash === localHash ? 'REMOTE_AHEAD' : baseHash === remoteHash ? 'LOCAL_AHEAD' : 'CONFLICT'
+  } else {
+    status = local.mtimeMs > remote.mtimeMs ? 'LOCAL_AHEAD' : 'REMOTE_AHEAD'
+  }
+
+  return {
+    relativePath: relPath,
+    localExists: !!local,
+    remoteExists: !!remote,
+    localHash,
+    remoteHash,
+    localMtime: local ? new Date(local.mtimeMs).toISOString() : undefined,
+    remoteMtime: remote ? new Date(remote.mtimeMs).toISOString() : undefined,
+    localSize: local?.data.length,
+    remoteSize: remote?.data.length,
+    status
+  }
+}
+
+async function backupRemote(ctx: ProjectContext, relPath: string, data: Buffer): Promise<void> {
+  const dir = path.join(ctx.remoteSecretsRoot, '.history', path.dirname(relPath))
+  await writeFileAtomic(path.join(dir, `${path.basename(relPath)}_${timestamp()}_${author()}`), data)
+}
+
+async function backupLocal(ctx: ProjectContext, relPath: string, data: Buffer): Promise<void> {
+  // ponytail: local backups are never pruned; env files are tiny, add pruning if AppData ever grows noticeably
+  const dir = path.join(ctx.stateDir, 'history', path.dirname(relPath))
+  await writeFileAtomic(path.join(dir, `${path.basename(relPath)}_${timestamp()}`), data)
+}
+
+async function syncFile(ctx: ProjectContext, relPath: string, direction: SyncDirection): Promise<FileSyncResult> {
+  const localFile = resolveInside(ctx.project.localPath, relPath)
+  const remoteFile = resolveInside(ctx.remoteSecretsRoot, relPath)
+  const [local, remote, base] = await Promise.all([
+    readOptional(localFile),
+    readOptional(remoteFile),
+    readOptional(baseFile(ctx, relPath))
+  ])
+
+  let next: Buffer
+  if (direction === 'push' || (direction === 'sync' && local && !remote)) {
+    if (!local) return { success: false, error: 'Local file not found' }
+    next = local.data
+  } else if (direction === 'pull' || (direction === 'sync' && remote && !local)) {
+    if (!remote) return { success: false, error: 'Remote file not found' }
+    next = remote.data
+  } else if (!local || !remote) {
+    return { success: false, error: 'File does not exist locally or on the server' }
+  } else {
+    const merged = mergeSecretContent(
+      base ? base.data.toString('utf-8') : null,
+      local.data.toString('utf-8'),
+      remote.data.toString('utf-8'),
+      relPath
+    )
+    if ('conflicts' in merged) return { success: false, conflict: true, conflictingKeys: merged.conflicts }
+    next = Buffer.from(merged.content, 'utf-8')
+  }
+
+  const writeLocal = !local || !local.data.equals(next)
+  const writeRemote = !remote || !remote.data.equals(next)
+  if (writeRemote) await assertUnchanged(remoteFile, remote?.mtimeMs ?? null)
+  if (writeLocal) {
+    if (local) await backupLocal(ctx, relPath, local.data)
+    await writeFileAtomic(localFile, next)
+  }
+  if (writeRemote) {
+    if (remote) await backupRemote(ctx, relPath, remote.data)
+    await writeFileAtomic(remoteFile, next)
+  }
+  await writeFileAtomic(baseFile(ctx, relPath), next)
+
+  return {
+    success: true,
+    action: writeLocal && writeRemote ? 'merged' : writeRemote ? 'pushed' : writeLocal ? 'pulled' : 'already-synced'
+  }
+}
+
+// --- Project hub bookmarks ---
+
+interface LinkState {
+  links: ProjectLink[]
+  base: ProjectLink[] | null
+}
+
+const linkStateFile = (ctx: ProjectContext) => path.join(ctx.stateDir, 'links.json')
+
+async function readLinkState(ctx: ProjectContext): Promise<LinkState> {
+  const state = await readJson<LinkState>(linkStateFile(ctx))
+  if (state) return state
+  // Migration: bookmarks used to live in the committed .envsync.json
+  const legacy = ctx.manifest as ProjectManifest & { links?: ProjectLink[]; syncedLinks?: ProjectLink[] }
+  return {
+    links: Array.isArray(legacy.links) ? legacy.links : [],
+    base: Array.isArray(legacy.syncedLinks) ? legacy.syncedLinks : null
+  }
+}
+
+async function readRemoteLinks(ctx: ProjectContext): Promise<{ links: ProjectLink[]; mtimeMs: number | null }> {
+  await assertShareReachable(ctx.config)
+  const portalFile = path.join(ctx.remoteProjectRoot, 'portal.json')
+  const portal = await readOptional(portalFile)
+  const data = portal
+    ? parseJsonText<{ links?: ProjectLink[] }>(portal.data.toString('utf-8'), portalFile)
+    : // Older shares kept bookmarks in a remote .envsync.json
+      await readJson<{ links?: ProjectLink[] }>(path.join(ctx.remoteProjectRoot, '.envsync.json'))
+  return { links: Array.isArray(data?.links) ? data.links : [], mtimeMs: portal?.mtimeMs ?? null }
+}
+
+async function syncLinks(
+  ctx: ProjectContext,
+  local: ProjectLink[],
+  resolutions?: Record<string, ConflictResolution>
+): Promise<LinkSyncResult> {
+  if (!Array.isArray(local)) throw new Error('Invalid bookmark list')
+  const state = await readLinkState(ctx)
+  // Keep local edits even if the server turns out to be unreachable
+  await writeJson(linkStateFile(ctx), { links: local, base: state.base })
+
+  let remote: Awaited<ReturnType<typeof readRemoteLinks>>
+  try {
+    remote = await readRemoteLinks(ctx)
+  } catch (err) {
+    return { success: true, serverSynced: false, links: local, error: errorMessage(err) }
+  }
+
+  const merged = mergeLinks(local, remote.links, state.base ?? [], resolutions)
+  if (merged.conflicts.length) {
+    return { success: false, serverSynced: false, links: local, conflict: true, conflicts: merged.conflicts }
+  }
+
+  if (JSON.stringify(merged.links) !== JSON.stringify(remote.links)) {
+    const portalFile = path.join(ctx.remoteProjectRoot, 'portal.json')
+    await assertUnchanged(portalFile, remote.mtimeMs)
+    await writeJson(portalFile, {
+      projectId: ctx.project.id,
+      name: ctx.project.name,
+      updatedAt: new Date().toISOString(),
+      updatedBy: author(),
+      links: merged.links
+    })
+  }
+  await writeJson(linkStateFile(ctx), { links: merged.links, base: merged.links })
+  return { success: true, serverSynced: true, links: merged.links }
+}
+
+// --- Script runner ---
+
+const runningScripts = new Map<string, ChildProcess>()
+
+function killTree(child: ChildProcess): void {
+  if (!child.pid || child.exitCode !== null) return
+  try {
+    if (process.platform === 'win32') execSync(`taskkill /pid ${child.pid} /f /t`, { stdio: 'ignore' })
+    else child.kill()
+  } catch {}
+}
+
+function send(channel: string, payload: unknown): void {
+  if (win && !win.isDestroyed()) win.webContents.send(channel, payload)
+}
+
+// --- IPC ---
+
+function registerIpcHandlers() {
+  ipcMain.handle('app:get-config', () => loadConfig())
+
+  ipcMain.handle('app:save-config', async (_, config: AppConfig) => {
+    await saveConfig(config)
+    return true
+  })
+
+  ipcMain.handle('dialog:select-directory', async () => {
+    if (!win) return null
+    const res = await dialog.showOpenDialog(win, { properties: ['openDirectory'] })
+    return res.canceled ? null : res.filePaths[0]
+  })
+
+  ipcMain.handle('project:detect-config', (_, localPath: string) =>
+    readJson<ProjectManifest>(path.join(localPath, '.envsync.json'))
+  )
+
+  ipcMain.handle('project:save-manifest', async (_, localPath: string, manifest: ProjectManifest) => {
+    const dir = await requireDirectory(localPath)
+    if (!manifest || !Array.isArray(manifest.files)) throw new Error('Invalid manifest')
+    await writeJson(path.join(dir, '.envsync.json'), manifest)
+    return true
+  })
+
+  ipcMain.handle('project:scan', async (_, projectId: string): Promise<ProjectScanResult> => {
+    const ctx = await getProjectContext(projectId)
+    await assertShareReachable(ctx.config)
+    const files = await Promise.all((await listTrackedFiles(ctx)).map((rel) => fileStatus(ctx, rel)))
+    return { projectId: ctx.project.id, localRoot: ctx.project.localPath, remoteRoot: ctx.remoteSecretsRoot, files }
+  })
+
+  ipcMain.handle('project:get-diff', async (_, projectId: string, relativePath: string) => {
+    const ctx = await getProjectContext(projectId)
+    await assertShareReachable(ctx.config)
+    const read = async (file: string) => (await readOptional(file))?.data.toString('utf-8') ?? ''
+    const [localContent, remoteContent] = await Promise.all([
+      read(resolveInside(ctx.project.localPath, relativePath)),
+      read(resolveInside(ctx.remoteSecretsRoot, relativePath))
+    ])
+    return { localContent, remoteContent }
+  })
+
+  ipcMain.handle('project:sync-file', async (_, projectId: string, relativePath: string, direction: SyncDirection) => {
+    const ctx = await getProjectContext(projectId)
+    await assertShareReachable(ctx.config)
+    return syncFile(ctx, relativePath, direction)
+  })
+
+  ipcMain.handle('project:sync-all', async (_, projectId: string, direction: SyncDirection): Promise<SyncAllResult> => {
+    const ctx = await getProjectContext(projectId)
+    await assertShareReachable(ctx.config)
+    const paths = await listTrackedFiles(ctx)
+    const results = await Promise.all(
+      paths.map((p) =>
+        syncFile(ctx, p, direction).catch((err): FileSyncResult => ({ success: false, error: errorMessage(err) }))
+      )
+    )
+    return {
+      success: results.every((r) => r.success),
+      conflicts: paths.filter((_, i) => results[i].conflict),
+      errors: paths.flatMap((p, i) =>
+        !results[i].success && !results[i].conflict ? [{ path: p, error: results[i].error || 'Unknown error' }] : []
+      )
+    }
+  })
+
+  ipcMain.handle('project:save-file-content', async (_, projectId: string, relativePath: string, content: string) => {
+    const ctx = await getProjectContext(projectId)
+    const localFile = resolveInside(ctx.project.localPath, relativePath)
+    const existing = await readOptional(localFile)
+    if (existing) await backupLocal(ctx, relativePath, existing.data)
+    await writeFileAtomic(localFile, content)
+    return true
+  })
+
+  ipcMain.handle('project:open-webstorm', async (_, localPath: string) => {
+    // An existing Windows folder can't contain `"`, so quoting it below can't be broken out of
+    const dir = await requireDirectory(localPath)
+    const run = (cmd: string) => new Promise<boolean>((resolve) => exec(cmd, (err) => resolve(!err)))
+    if (await run(`webstorm.cmd "${dir}"`)) return true
+    const toolboxCmd = path.join(process.env.LOCALAPPDATA || '', 'JetBrains', 'Toolbox', 'scripts', 'webstorm.cmd')
+    if (fs.existsSync(toolboxCmd) && (await run(`"${toolboxCmd}" "${dir}"`))) return true
+    await shell.openPath(dir)
+    return false
+  })
+
+  ipcMain.handle('project:open-terminal', async (_, localPath: string) => {
+    const dir = await requireDirectory(localPath)
+    exec(`wt.exe -d "${dir}"`, (err) => {
+      if (err) spawn('powershell.exe', ['-NoExit'], { cwd: dir, detached: true, stdio: 'ignore' }).unref()
+    })
+    return true
+  })
+
+  // Folders only: shell.openPath on a file would execute it
+  ipcMain.handle('project:open-path', async (_, targetPath: string) => shell.openPath(await requireDirectory(targetPath)))
+
+  ipcMain.handle('project:open-url', (_, url: string) => {
+    if (!openExternalSafe(url)) throw new Error(`Only http(s) links can be opened: ${url}`)
+    return true
+  })
+
+  ipcMain.handle('project:get-git-status', (_, localPath: string) => {
+    return new Promise<GitStatus>((resolve) => {
+      exec('git rev-parse --abbrev-ref HEAD', { cwd: localPath }, (err, stdout) => {
+        if (err) {
+          return resolve({ branch: 'Not a Git Repo', isClean: true, modifiedCount: 0 })
+        }
+        const branch = stdout.trim()
+        exec('git status --porcelain', { cwd: localPath }, (statusErr, statusOut) => {
+          if (statusErr) {
+            return resolve({ branch, isClean: true, modifiedCount: 0 })
+          }
+          const lines = statusOut.split('\n').filter((l) => l.trim().length > 0)
+          resolve({ branch, isClean: lines.length === 0, modifiedCount: lines.length })
+        })
+      })
+    })
+  })
+
+  ipcMain.handle('project:get-scripts', async (_, localPath: string) => {
+    const pkg = await readJson<{ scripts?: Record<string, unknown> }>(path.join(localPath, 'package.json')).catch(
+      () => null
+    )
+    return Object.entries(pkg?.scripts ?? {}).map(([name, command]) => ({ name, command: String(command) }))
+  })
+
+  ipcMain.handle('project:get-readme', async (_, localPath: string) => {
+    for (const name of ['README.md', 'readme.md', 'Readme.md', 'README.MD']) {
+      try {
+        return await fsp.readFile(path.join(localPath, name), 'utf-8')
+      } catch {}
+    }
+    return ''
+  })
+
+  ipcMain.handle('project:get-links', async (_, projectId: string) => {
+    const ctx = await getProjectContext(projectId)
+    const state = await readLinkState(ctx)
+    let remote: Awaited<ReturnType<typeof readRemoteLinks>>
+    try {
+      remote = await readRemoteLinks(ctx)
+    } catch {
+      return { links: state.links, serverSynced: false }
+    }
+    const merged = mergeLinks(state.links, remote.links, state.base ?? [])
+    // Pull-only: fold server changes into the local copy. The server is only written by an explicit save/sync.
+    if (!merged.conflicts.length) {
+      await writeJson(linkStateFile(ctx), { links: merged.links, base: remote.links })
+    }
+    return { links: merged.links, serverSynced: !merged.conflicts.length }
+  })
+
+  ipcMain.handle('project:save-links', async (_, projectId: string, links: ProjectLink[]) =>
+    syncLinks(await getProjectContext(projectId), links)
+  )
+
+  ipcMain.handle('project:sync-portal', async (_, projectId: string) => {
+    const ctx = await getProjectContext(projectId)
+    return syncLinks(ctx, (await readLinkState(ctx)).links)
+  })
+
+  ipcMain.handle(
+    'project:resolve-portal-conflict',
+    async (_, projectId: string, resolutions: Record<string, ConflictResolution>) => {
+      const ctx = await getProjectContext(projectId)
+      return syncLinks(ctx, (await readLinkState(ctx)).links, resolutions)
+    }
+  )
+
+  ipcMain.handle('project:run-script', async (_, projectId: string, scriptName: string) => {
+    const { project } = await getProject(projectId)
+    const pkg = await readJson<{ scripts?: Record<string, string> }>(path.join(project.localPath, 'package.json'))
+    if (!pkg?.scripts || !Object.hasOwn(pkg.scripts, scriptName)) {
+      throw new Error(`No script "${scriptName}" in package.json`)
+    }
+
+    const existing = runningScripts.get(projectId)
+    if (existing) killTree(existing)
+
+    // No .env injection: Vite, dotenv, func etc. load their own files with the right per-mode precedence
+    const child = spawn(`npm run ${scriptName}`, {
+      cwd: project.localPath,
+      shell: true,
+      env: { ...process.env, FORCE_COLOR: '1' }
+    })
+    runningScripts.set(projectId, child)
+
+    const output = (data: string, isError: boolean) =>
+      send('project:script-output', { projectId, scriptName, data, isError })
+    const finish = (code: number | null) => {
+      if (runningScripts.get(projectId) !== child) return // stopped or replaced by a newer run
+      runningScripts.delete(projectId)
+      send('project:script-exit', { projectId, scriptName, code })
+    }
+
+    child.stdout?.on('data', (chunk) => output(chunk.toString(), false))
+    child.stderr?.on('data', (chunk) => output(chunk.toString(), true))
+    child.on('error', (err) => {
+      output(`${err.message}\n`, true)
+      finish(1)
+    })
+    child.on('close', finish)
+    return true
+  })
+
+  ipcMain.handle('project:stop-script', (_, projectId: string) => {
+    const child = runningScripts.get(projectId)
+    if (!child) return false
+    runningScripts.delete(projectId)
+    killTree(child)
+    return true
+  })
 }
 
 function createWindow() {
@@ -84,1225 +634,34 @@ function createWindow() {
     }
   })
 
+  // Any page loaded in this window gets window.api, so links (README, console output) must never
+  // navigate it. They open in the default browser instead.
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    openExternalSafe(url)
+    return { action: 'deny' }
+  })
+  win.webContents.on('will-navigate', (event) => {
+    if (win && event.url.split('#')[0] === win.webContents.getURL().split('#')[0]) return
+    event.preventDefault()
+    openExternalSafe(event.url)
+  })
+
   if (process.env.VITE_DEV_SERVER_URL) {
     win.loadURL(process.env.VITE_DEV_SERVER_URL)
   } else {
-    win.loadFile(path.join(process.env.DIST, 'index.html'))
+    win.loadFile(path.join(process.env.DIST!, 'index.html'))
   }
 }
 
 app.whenReady().then(() => {
   app.setName('CD Dev Project Management')
+  registerIpcHandlers()
   createWindow()
-
-  // IPC Handlers
-  ipcMain.handle('app:get-config', async () => {
-    return await loadConfig()
-  })
-
-  ipcMain.handle('app:save-config', async (_, config: AppConfig) => {
-    await saveConfig(config)
-    return true
-  })
-
-  ipcMain.handle('dialog:select-directory', async () => {
-    if (!win) return null
-    const res = await dialog.showOpenDialog(win, {
-      properties: ['openDirectory']
-    })
-    return res.canceled ? null : res.filePaths[0]
-  })
-
-  function getRemoteProjectRoot(globalNetworkRoot: string, remoteFolder: string): string {
-    return path.join(globalNetworkRoot, remoteFolder)
-  }
-
-  function getRemoteSecretsRoot(globalNetworkRoot: string, remoteFolder: string): string {
-    return path.join(globalNetworkRoot, remoteFolder, 'secrets')
-  }
-
-  ipcMain.handle('project:detect-config', async (_, localPath: string) => {
-    const manifestPath = path.join(localPath, '.envsync.json')
-    try {
-      const raw = await fsp.readFile(manifestPath, 'utf-8')
-      return JSON.parse(raw) as ProjectManifest
-    } catch {
-      return null
-    }
-  })
-
-  ipcMain.handle('project:save-manifest', async (_, localPath: string, manifest: ProjectManifest) => {
-    const manifestPath = path.join(localPath, '.envsync.json')
-    await fsp.writeFile(manifestPath, JSON.stringify(manifest, null, 2), 'utf-8')
-    return true
-  })
-
-  ipcMain.handle('project:scan', async (_, projectId: string) => {
-    const config = await loadConfig()
-    const project = config.projects.find(
-      (p) =>
-        p.id === projectId ||
-        p.id.toLowerCase() === projectId.toLowerCase() ||
-        p.name.toLowerCase() === projectId.toLowerCase()
-    )
-    if (!project) throw new Error(`Project ${projectId} not found`)
-
-    // Load in-repo manifest if present
-    const manifestPath = path.join(project.localPath, '.envsync.json')
-    let manifest: ProjectManifest | null = null
-    try {
-      manifest = JSON.parse(await fsp.readFile(manifestPath, 'utf-8'))
-    } catch {
-      manifest = {
-        projectId: project.id,
-        remoteFolder: project.remoteFolder || project.id,
-        files: [{ pattern: '**/.env*' }],
-        exclude: ['**/.env.example', '**/.envsync.json', '**/node_modules/**', '**/.git/**']
-      }
-    }
-
-    const remoteFolder = manifest.remoteFolder || project.remoteFolder || project.id
-    const remoteSecretsRoot = getRemoteSecretsRoot(config.globalNetworkRoot, remoteFolder)
-    const patterns = manifest.files.map((f) => f.pattern)
-    const exclude = Array.from(
-      new Set([
-        ...(manifest.exclude || []),
-        '**/.env.example',
-        '**/.envsync.json',
-        '**/node_modules/**',
-        '**/.git/**'
-      ])
-    )
-
-    const localCwd = fg.convertPathToPattern(project.localPath)
-    const remoteCwd = fg.convertPathToPattern(remoteSecretsRoot)
-
-    const [localFiles, remoteFiles] = await Promise.all([
-      fg(patterns, { cwd: localCwd, dot: true, ignore: exclude }).catch(() => []),
-      fg(patterns, { cwd: remoteCwd, dot: true, ignore: exclude }).catch(() => [])
-    ])
-
-    const allPaths = Array.from(
-      new Set([...localFiles, ...remoteFiles].map((p) => p.replace(/\\/g, '/')))
-    )
-
-    const fileStatuses = await Promise.all(
-      allPaths.map(async (relPath) => {
-        const localFile = path.join(project.localPath, relPath)
-        const remoteFile = path.join(remoteSecretsRoot, relPath)
-
-        const [localStat, remoteStat] = await Promise.all([
-          fsp.stat(localFile).catch(() => null),
-          fsp.stat(remoteFile).catch(() => null)
-        ])
-
-        if (!localStat && remoteStat) {
-          return {
-            relativePath: relPath,
-            localExists: false,
-            remoteExists: true,
-            status: 'REMOTE_ONLY',
-            remoteMtime: remoteStat.mtime.toISOString(),
-            remoteSize: remoteStat.size
-          }
-        }
-
-        if (localStat && !remoteStat) {
-          return {
-            relativePath: relPath,
-            localExists: true,
-            remoteExists: false,
-            status: 'LOCAL_ONLY',
-            localMtime: localStat.mtime.toISOString(),
-            localSize: localStat.size
-          }
-        }
-
-        const [localBuf, remoteBuf] = await Promise.all([
-          fsp.readFile(localFile),
-          fsp.readFile(remoteFile)
-        ])
-
-        const localHash = crypto.createHash('sha256').update(localBuf).digest('hex')
-        const remoteHash = crypto.createHash('sha256').update(remoteBuf).digest('hex')
-
-        let status = 'IN_SYNC'
-        if (localHash !== remoteHash) {
-          status = localStat!.mtime > remoteStat!.mtime ? 'LOCAL_AHEAD' : 'REMOTE_AHEAD'
-        }
-
-        return {
-          relativePath: relPath,
-          localExists: true,
-          remoteExists: true,
-          localHash,
-          remoteHash,
-          localMtime: localStat!.mtime.toISOString(),
-          remoteMtime: remoteStat!.mtime.toISOString(),
-          localSize: localStat!.size,
-          remoteSize: remoteStat!.size,
-          status
-        }
-      })
-    )
-
-    return {
-      projectId: project.id,
-      localRoot: project.localPath,
-      remoteRoot: remoteSecretsRoot,
-      files: fileStatuses
-    }
-  })
-
-function findProject(config: AppConfig, projectId: string) {
-  return config.projects.find(
-    (p) =>
-      p.id === projectId ||
-      p.id.toLowerCase() === projectId.toLowerCase() ||
-      p.name.toLowerCase() === projectId.toLowerCase()
-  )
-}
-
-  ipcMain.handle('project:get-diff', async (_, projectId: string, relativePath: string) => {
-    const config = await loadConfig()
-    const project = findProject(config, projectId)
-    if (!project) throw new Error('Project not found')
-
-    const manifestPath = path.join(project.localPath, '.envsync.json')
-    let remoteFolder = project.remoteFolder || project.id
-    try {
-      const manifest = JSON.parse(await fsp.readFile(manifestPath, 'utf-8'))
-      remoteFolder = manifest.remoteFolder || remoteFolder
-    } catch {}
-
-    const remoteSecretsRoot = getRemoteSecretsRoot(config.globalNetworkRoot, remoteFolder)
-    const localFile = path.join(project.localPath, relativePath)
-    const remoteFile = path.join(remoteSecretsRoot, relativePath)
-
-    const [localContent, remoteContent] = await Promise.all([
-      fsp.readFile(localFile, 'utf-8').catch(() => ''),
-      fsp.readFile(remoteFile, 'utf-8').catch(() => '')
-    ])
-
-    return { localContent, remoteContent }
-  })
-
-interface SyncResult {
-  success: boolean
-  conflict?: boolean
-  conflictingKeys?: string[]
-  action?: 'pushed' | 'pulled' | 'merged' | 'already-synced'
-  error?: string
-}
-
-function parseSecretVarsFromContent(content: string, isJson: boolean): Record<string, string> {
-  const result: Record<string, string> = {}
-  if (!content || !content.trim()) return result
-  if (isJson) {
-    try {
-      const data = JSON.parse(content)
-      const values = data?.Values && typeof data.Values === 'object' ? data.Values : data
-      if (values && typeof values === 'object') {
-        for (const [k, v] of Object.entries(values)) {
-          result[k] = typeof v === 'object' ? JSON.stringify(v) : String(v)
-        }
-      }
-      return result
-    } catch {
-      return result
-    }
-  }
-
-  const lines = content.split(/\r?\n/)
-  for (const line of lines) {
-    const trimmed = line.trim()
-    if (!trimmed || trimmed.startsWith('#')) continue
-    const eqIdx = trimmed.indexOf('=')
-    if (eqIdx > 0) {
-      const key = trimmed.slice(0, eqIdx).trim()
-      let val = trimmed.slice(eqIdx + 1).trim()
-      if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
-        val = val.slice(1, -1)
-      }
-      result[key] = val
-    }
-  }
-  return result
-}
-
-async function syncSingleFile(
-  localRoot: string,
-  remoteSecretsRoot: string,
-  relativePath: string,
-  direction: 'push' | 'pull' | 'sync'
-): Promise<SyncResult> {
-  const localFile = path.join(localRoot, relativePath)
-  const remoteFile = path.join(remoteSecretsRoot, relativePath)
-  const author = process.env.USERNAME || process.env.USER || 'developer'
-  const timestamp = new Date().toISOString().replace(/[:.]/g, '-')
-
-  if (direction === 'push') {
-    const localStat = await fsp.stat(localFile).catch(() => null)
-    if (!localStat) return { success: false, error: 'Local file not found' }
-
-    await fsp.mkdir(path.dirname(remoteFile), { recursive: true })
-    try {
-      const historyDir = path.join(remoteSecretsRoot, '.history', path.dirname(relativePath))
-      await fsp.mkdir(historyDir, { recursive: true })
-      const backupName = `${path.basename(relativePath)}_${timestamp}_${author}`
-      await fsp.copyFile(remoteFile, path.join(historyDir, backupName))
-    } catch {}
-
-    const content = await fsp.readFile(localFile)
-    const tmp = `${remoteFile}.tmp`
-    await fsp.writeFile(tmp, content)
-    await fsp.rename(tmp, remoteFile)
-    return { success: true, action: 'pushed' }
-  } else if (direction === 'pull') {
-    const remoteStat = await fsp.stat(remoteFile).catch(() => null)
-    if (!remoteStat) return { success: false, error: 'Remote file not found' }
-
-    await fsp.mkdir(path.dirname(localFile), { recursive: true })
-    const content = await fsp.readFile(remoteFile)
-    const tmp = `${localFile}.tmp`
-    await fsp.writeFile(tmp, content)
-    await fsp.rename(tmp, localFile)
-    return { success: true, action: 'pulled' }
-  } else {
-    // direction === 'sync' (smart bi-directional merge)
-    const localStat = await fsp.stat(localFile).catch(() => null)
-    const remoteStat = await fsp.stat(remoteFile).catch(() => null)
-
-    if (localStat && !remoteStat) {
-      await fsp.mkdir(path.dirname(remoteFile), { recursive: true })
-      await fsp.copyFile(localFile, remoteFile)
-      return { success: true, action: 'pushed' }
-    }
-
-    if (!localStat && remoteStat) {
-      await fsp.mkdir(path.dirname(localFile), { recursive: true })
-      await fsp.copyFile(remoteFile, localFile)
-      return { success: true, action: 'pulled' }
-    }
-
-    if (!localStat && !remoteStat) {
-      return { success: false, error: 'File does not exist on local or server' }
-    }
-
-    const localContent = await fsp.readFile(localFile, 'utf-8')
-    const remoteContent = await fsp.readFile(remoteFile, 'utf-8')
-
-    if (localContent === remoteContent) {
-      return { success: true, action: 'already-synced' }
-    }
-
-    const isJson = relativePath.endsWith('.json')
-    const localVars = parseSecretVarsFromContent(localContent, isJson)
-    const remoteVars = parseSecretVarsFromContent(remoteContent, isJson)
-
-    // Check for conflicting keys
-    const conflictingKeys: string[] = []
-    for (const [k, v] of Object.entries(localVars)) {
-      if (Object.prototype.hasOwnProperty.call(remoteVars, k) && remoteVars[k] !== v) {
-        conflictingKeys.push(k)
-      }
-    }
-
-    if (conflictingKeys.length > 0) {
-      return { success: false, conflict: true, conflictingKeys }
-    }
-
-    // Auto-merge non-conflicting keys
-    let mergedContent = localContent
-    if (isJson) {
-      try {
-        const localData = JSON.parse(localContent || '{}')
-        const remoteData = JSON.parse(remoteContent || '{}')
-        const target = localData.Values || localData
-        const source = remoteData.Values || remoteData
-        for (const [k, v] of Object.entries(source)) {
-          if (!Object.prototype.hasOwnProperty.call(target, k)) {
-            target[k] = v
-          }
-        }
-        mergedContent = JSON.stringify(localData, null, 2) + '\n'
-      } catch {
-        return { success: false, conflict: true }
-      }
-    } else {
-      const missingKeysFromRemote: string[] = []
-      for (const [k, v] of Object.entries(remoteVars)) {
-        if (!Object.prototype.hasOwnProperty.call(localVars, k)) {
-          const formatted = v.includes(' ') || v.includes('"') ? `"${v}"` : v
-          missingKeysFromRemote.push(`${k}=${formatted}`)
-        }
-      }
-      if (missingKeysFromRemote.length > 0) {
-        const trimmed = mergedContent.trimEnd()
-        mergedContent = `${trimmed}\n\n# Synced from server\n${missingKeysFromRemote.join('\n')}\n`
-      }
-    }
-
-    // Backup remote to .history before writing
-    try {
-      const historyDir = path.join(remoteSecretsRoot, '.history', path.dirname(relativePath))
-      await fsp.mkdir(historyDir, { recursive: true })
-      const backupName = `${path.basename(relativePath)}_${timestamp}_${author}`
-      await fsp.copyFile(remoteFile, path.join(historyDir, backupName))
-    } catch {}
-
-    await fsp.writeFile(localFile, mergedContent, 'utf-8')
-    await fsp.writeFile(remoteFile, mergedContent, 'utf-8')
-
-    return { success: true, action: 'merged' }
-  }
-}
-
-  ipcMain.handle('project:sync-file', async (_, projectId: string, relativePath: string, direction: 'push' | 'pull' | 'sync') => {
-    const config = await loadConfig()
-    const project = findProject(config, projectId)
-    if (!project) throw new Error('Project not found')
-
-    const manifestPath = path.join(project.localPath, '.envsync.json')
-    let remoteFolder = project.remoteFolder || project.id
-    try {
-      const manifest = JSON.parse(await fsp.readFile(manifestPath, 'utf-8'))
-      remoteFolder = manifest.remoteFolder || remoteFolder
-    } catch {}
-
-    const remoteSecretsRoot = getRemoteSecretsRoot(config.globalNetworkRoot, remoteFolder)
-    return await syncSingleFile(project.localPath, remoteSecretsRoot, relativePath, direction)
-  })
-
-  ipcMain.handle('project:sync-all', async (_, projectId: string, direction: 'push' | 'pull' | 'sync') => {
-    const config = await loadConfig()
-    const project = findProject(config, projectId)
-    if (!project) throw new Error('Project not found')
-
-    const manifestPath = path.join(project.localPath, '.envsync.json')
-    let manifest: ProjectManifest | null = null
-    try {
-      manifest = JSON.parse(await fsp.readFile(manifestPath, 'utf-8'))
-    } catch {
-      manifest = {
-        projectId: project.id,
-        remoteFolder: project.remoteFolder || project.id,
-        files: [{ pattern: '**/.env*' }],
-        exclude: ['**/.env.example', '**/.envsync.json', '**/node_modules/**', '**/.git/**']
-      }
-    }
-
-    const remoteFolder = manifest.remoteFolder || project.remoteFolder || project.id
-    const remoteSecretsRoot = getRemoteSecretsRoot(config.globalNetworkRoot, remoteFolder)
-    const patterns = manifest.files.map((f) => f.pattern)
-    const exclude = Array.from(
-      new Set([
-        ...(manifest.exclude || []),
-        '**/.env.example',
-        '**/.envsync.json',
-        '**/node_modules/**',
-        '**/.git/**'
-      ])
-    )
-
-    const localCwd = fg.convertPathToPattern(project.localPath)
-    const remoteCwd = fg.convertPathToPattern(remoteSecretsRoot)
-
-    const [localFiles, remoteFiles] = await Promise.all([
-      fg(patterns, { cwd: localCwd, dot: true, ignore: exclude }).catch(() => []),
-      fg(patterns, { cwd: remoteCwd, dot: true, ignore: exclude }).catch(() => [])
-    ])
-
-    const allPaths = Array.from(
-      new Set([...localFiles, ...remoteFiles].map((p) => p.replace(/\\/g, '/')))
-    )
-
-    const results = await Promise.all(
-      allPaths.map((relPath) => syncSingleFile(project.localPath, remoteSecretsRoot, relPath, direction))
-    )
-
-    const conflicts = allPaths.filter((_, idx) => results[idx]?.conflict)
-
-    return {
-      success: conflicts.length === 0,
-      conflicts,
-      results
-    }
-  })
-
-  ipcMain.handle('project:save-file-content', async (_, projectId: string, relativePath: string, content: string) => {
-    const config = await loadConfig()
-    const project = findProject(config, projectId)
-    if (!project) throw new Error('Project not found')
-
-    const localFile = path.join(project.localPath, relativePath)
-    await fsp.mkdir(path.dirname(localFile), { recursive: true })
-    const tmp = `${localFile}.tmp`
-    await fsp.writeFile(tmp, content, 'utf-8')
-    await fsp.rename(tmp, localFile)
-    return true
-  })
-
-  // --- Portal & Developer Hub Handlers ---
-  const runningScripts = new Map<string, ChildProcess>()
-
-  async function loadLocalEnvVariables(localPath: string): Promise<Record<string, string>> {
-    const envVars: Record<string, string> = {}
-    try {
-      const envFiles = await fg(['**/.env*', '!**/.env.example', '!**/node_modules/**'], {
-        cwd: fg.convertPathToPattern(localPath),
-        dot: true,
-        absolute: true
-      })
-      for (const filePath of envFiles) {
-        try {
-          const content = await fsp.readFile(filePath, 'utf-8')
-          const lines = content.split(/\r?\n/)
-          for (const line of lines) {
-            const trimmed = line.trim()
-            if (!trimmed || trimmed.startsWith('#')) continue
-            const eqIdx = trimmed.indexOf('=')
-            if (eqIdx > 0) {
-              const key = trimmed.slice(0, eqIdx).trim()
-              let val = trimmed.slice(eqIdx + 1).trim()
-              if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
-                val = val.slice(1, -1)
-              }
-              envVars[key] = val
-            }
-          }
-        } catch {}
-      }
-    } catch {}
-    return envVars
-  }
-
-  ipcMain.handle('project:open-webstorm', async (_, localPath: string) => {
-    return new Promise<boolean>((resolve) => {
-      exec(`webstorm.cmd "${localPath}"`, (err) => {
-        if (!err) return resolve(true)
-        const toolboxCmd = path.join(process.env.LOCALAPPDATA || '', 'JetBrains', 'Toolbox', 'scripts', 'webstorm.cmd')
-        if (fs.existsSync(toolboxCmd)) {
-          exec(`"${toolboxCmd}" "${localPath}"`, (err2) => {
-            if (!err2) return resolve(true)
-            shell.openPath(localPath)
-            resolve(false)
-          })
-        } else {
-          shell.openPath(localPath)
-          resolve(false)
-        }
-      })
-    })
-  })
-
-  ipcMain.handle('project:open-terminal', async (_, localPath: string) => {
-    exec(`wt.exe -d "${localPath}"`, (err) => {
-      if (err) {
-        spawn('powershell.exe', ['-NoExit', '-Command', `Set-Location "${localPath}"`], {
-          detached: true,
-          stdio: 'ignore'
-        }).unref()
-      }
-    })
-    return true
-  })
-
-  ipcMain.handle('project:open-path', async (_, targetPath: string) => {
-    return await shell.openPath(targetPath)
-  })
-
-  ipcMain.handle('project:open-url', async (_, url: string) => {
-    await shell.openExternal(url)
-    return true
-  })
-
-  ipcMain.handle('project:get-git-status', async (_, localPath: string) => {
-    return new Promise((resolve) => {
-      exec('git rev-parse --abbrev-ref HEAD', { cwd: localPath }, (err, stdout) => {
-        if (err) {
-          return resolve({ branch: 'Not a Git Repo', isClean: true, modifiedCount: 0 })
-        }
-        const branch = stdout.trim()
-        exec('git status --porcelain', { cwd: localPath }, (statusErr, statusOut) => {
-          if (statusErr) {
-            return resolve({ branch, isClean: true, modifiedCount: 0 })
-          }
-          const lines = statusOut.split('\n').filter((l) => l.trim().length > 0)
-          resolve({
-            branch,
-            isClean: lines.length === 0,
-            modifiedCount: lines.length
-          })
-        })
-      })
-    })
-  })
-
-  ipcMain.handle('project:get-scripts', async (_, localPath: string) => {
-    const pkgPath = path.join(localPath, 'package.json')
-    try {
-      const raw = await fsp.readFile(pkgPath, 'utf-8')
-      const pkg = JSON.parse(raw)
-      if (pkg.scripts && typeof pkg.scripts === 'object') {
-        return Object.entries(pkg.scripts).map(([name, command]) => ({
-          name,
-          command: String(command)
-        }))
-      }
-    } catch {}
-    return []
-  })
-
-  ipcMain.handle('project:get-readme', async (_, localPath: string) => {
-    const candidates = ['README.md', 'readme.md', 'Readme.md', 'README.MD']
-    for (const name of candidates) {
-      const p = path.join(localPath, name)
-      try {
-        return await fsp.readFile(p, 'utf-8')
-      } catch {}
-    }
-    return ''
-  })
-
-  ipcMain.handle('project:get-manifest', async (_, localPath: string) => {
-    const manifestPath = path.join(localPath, '.envsync.json')
-    try {
-      const raw = await fsp.readFile(manifestPath, 'utf-8')
-      return JSON.parse(raw)
-    } catch {
-      return null
-    }
-  })
-
-interface ReconcileLinksParams {
-  localLinks: any[]
-  remoteLinks: any[]
-  localMtime: number
-  remoteMtime: number
-}
-
-function reconcileProjectLinks(params: ReconcileLinksParams): any[] {
-  const { localLinks, remoteLinks, localMtime, remoteMtime } = params
-
-  const remoteMap = new Map<string, any>()
-  for (const r of remoteLinks) {
-    if (!r) continue
-    const key = (r.id || r.url || '').toLowerCase().trim()
-    if (key) remoteMap.set(key, r)
-  }
-
-  const localMap = new Map<string, any>()
-  for (const l of localLinks) {
-    if (!l) continue
-    const key = (l.id || l.url || '').toLowerCase().trim()
-    if (key) localMap.set(key, l)
-  }
-
-  const allKeys = Array.from(new Set([...remoteMap.keys(), ...localMap.keys()]))
-  const result: any[] = []
-
-  for (const key of allKeys) {
-    const rLink = remoteMap.get(key)
-    const lLink = localMap.get(key)
-
-    if (rLink && !lLink) {
-      result.push(rLink)
-    } else if (lLink && !rLink) {
-      result.push(lLink)
-    } else if (rLink && lLink) {
-      const rTime = rLink.updatedAt ? new Date(rLink.updatedAt).getTime() : 0
-      const lTime = lLink.updatedAt ? new Date(lLink.updatedAt).getTime() : 0
-
-      if (rTime > lTime) {
-        result.push(rLink)
-      } else if (lTime > rTime) {
-        result.push(lLink)
-      } else {
-        // Equal updatedAt (e.g. manual edit in text editor outside the app)
-        const rSig = `${rLink.title || ''}|${rLink.url || ''}|${rLink.category || ''}`
-        const lSig = `${lLink.title || ''}|${lLink.url || ''}|${lLink.category || ''}`
-        if (rSig === lSig) {
-          result.push(rLink)
-        } else {
-          // Fields differ: check which file was modified on disk more recently
-          if (remoteMtime > localMtime) {
-            result.push(rLink)
-          } else if (localMtime > remoteMtime) {
-            result.push(lLink)
-          } else {
-            result.push(rLink)
-          }
-        }
-      }
-    }
-  }
-
-  return result
-}
-
-  ipcMain.handle('project:get-links', async (_, projectId: string) => {
-    const config = await loadConfig()
-    const project = findProject(config, projectId)
-    if (!project) return { links: [], serverSynced: false }
-
-    // 1. Read local manifest
-    const manifestPath = path.join(project.localPath, '.envsync.json')
-    let localManifest: any = null
-    let localStat: any = null
-    try {
-      localStat = await fsp.stat(manifestPath).catch(() => null)
-      localManifest = JSON.parse(await fsp.readFile(manifestPath, 'utf-8'))
-    } catch {}
-
-    // 2. Read remote portal.json (fallback to .envsync.json if not yet migrated)
-    const remoteFolder = localManifest?.remoteFolder || project.remoteFolder || project.id
-    const remoteProjectRoot = getRemoteProjectRoot(config.globalNetworkRoot, remoteFolder)
-    const remotePortalPath = path.join(remoteProjectRoot, 'portal.json')
-    const legacyRemotePath = path.join(remoteProjectRoot, '.envsync.json')
-
-    let remotePortalData: any = null
-    let remoteStat: any = null
-    try {
-      remoteStat = await fsp.stat(remotePortalPath).catch(() => null)
-      remotePortalData = JSON.parse(await fsp.readFile(remotePortalPath, 'utf-8'))
-    } catch {
-      try {
-        remoteStat = await fsp.stat(legacyRemotePath).catch(() => null)
-        remotePortalData = JSON.parse(await fsp.readFile(legacyRemotePath, 'utf-8'))
-      } catch {}
-    }
-
-    const localLinks: any[] = Array.isArray(localManifest?.links) ? localManifest.links : []
-    const remoteLinks: any[] = Array.isArray(remotePortalData?.links) ? remotePortalData.links : []
-
-    // 3. Reconcile links intelligently (mtime tie-breaking on equal timestamps)
-    const mergedLinks = reconcileProjectLinks({
-      localLinks,
-      remoteLinks,
-      localMtime: localStat?.mtimeMs || 0,
-      remoteMtime: remoteStat?.mtimeMs || 0
-    })
-
-    // 4. Sync updates into local manifest if changed
-    if (localManifest && JSON.stringify(localLinks) !== JSON.stringify(mergedLinks)) {
-      try {
-        localManifest.links = mergedLinks
-        await fsp.writeFile(manifestPath, JSON.stringify(localManifest, null, 2), 'utf-8')
-      } catch {}
-    }
-
-    return {
-      links: mergedLinks,
-      serverSynced: remotePortalData !== null
-    }
-  })
-
-interface LinkConflict {
-  id: string
-  local: any
-  remote: any
-}
-
-interface ThreeWayResult {
-  hasConflicts: boolean
-  conflicts: LinkConflict[]
-  mergedLinks: any[]
-}
-
-function reconcileWithThreeWay(
-  localLinks: any[],
-  remoteLinks: any[],
-  baseLinks: any[]
-): ThreeWayResult {
-  const localMap = new Map<string, any>()
-  for (const l of localLinks) {
-    if (!l) continue
-    const key = (l.id || l.url || '').toLowerCase().trim()
-    if (key) localMap.set(key, l)
-  }
-
-  const remoteMap = new Map<string, any>()
-  for (const r of remoteLinks) {
-    if (!r) continue
-    const key = (r.id || r.url || '').toLowerCase().trim()
-    if (key) remoteMap.set(key, r)
-  }
-
-  const baseMap = new Map<string, any>()
-  for (const b of (baseLinks || [])) {
-    if (!b) continue
-    const key = (b.id || b.url || '').toLowerCase().trim()
-    if (key) baseMap.set(key, b)
-  }
-
-  const allKeys = Array.from(
-    new Set([...localMap.keys(), ...remoteMap.keys(), ...baseMap.keys()])
-  )
-
-  const conflicts: LinkConflict[] = []
-  const mergedLinks: any[] = []
-
-  const isSame = (x: any, y: any) => {
-    if (!x && !y) return true
-    if (!x || !y) return false
-    return (
-      (x.title || '').trim() === (y.title || '').trim() &&
-      (x.url || '').trim() === (y.url || '').trim() &&
-      (x.category || '').trim() === (y.category || '').trim()
-    )
-  }
-
-  for (const key of allKeys) {
-    const l = localMap.get(key)
-    const r = remoteMap.get(key)
-    const b = baseMap.get(key)
-
-    if (!b) {
-      if (l && !r) {
-        mergedLinks.push(l)
-      } else if (!l && r) {
-        mergedLinks.push(r)
-      } else if (l && r) {
-        if (isSame(l, r)) {
-          mergedLinks.push(r)
-        } else {
-          conflicts.push({ id: key, local: l, remote: r })
-        }
-      }
-    } else {
-      const localChanged = !l || !isSame(l, b)
-      const remoteChanged = !r || !isSame(r, b)
-
-      if (!localChanged && !remoteChanged) {
-        if (l) mergedLinks.push(l)
-      } else if (localChanged && !remoteChanged) {
-        if (l) mergedLinks.push(l)
-      } else if (!localChanged && remoteChanged) {
-        if (r) mergedLinks.push(r)
-      } else {
-        if (isSame(l, r)) {
-          if (l) mergedLinks.push(l)
-        } else {
-          conflicts.push({ id: key, local: l, remote: r })
-        }
-      }
-    }
-  }
-
-  return {
-    hasConflicts: conflicts.length > 0,
-    conflicts,
-    mergedLinks
-  }
-}
-
-  ipcMain.handle('project:save-links', async (_, projectId: string, links: any[]) => {
-    const config = await loadConfig()
-    const project = findProject(config, projectId)
-    if (!project) throw new Error('Project not found')
-
-    const manifestPath = path.join(project.localPath, '.envsync.json')
-    let manifest: any = {}
-    try {
-      manifest = JSON.parse(await fsp.readFile(manifestPath, 'utf-8'))
-    } catch {
-      manifest = {
-        projectId: project.id,
-        remoteFolder: project.remoteFolder || project.id,
-        files: [{ pattern: '**/.env*' }],
-        exclude: ['**/.env.example', '**/.envsync.json', '**/node_modules/**', '**/.git/**']
-      }
-    }
-
-    // Save to local project .envsync.json first
-    manifest.links = links
-    await fsp.writeFile(manifestPath, JSON.stringify(manifest, null, 2), 'utf-8')
-
-    const remoteFolder = manifest.remoteFolder || project.remoteFolder || project.id
-    const remoteProjectRoot = getRemoteProjectRoot(config.globalNetworkRoot, remoteFolder)
-    const remotePortalPath = path.join(remoteProjectRoot, 'portal.json')
-
-    let remotePortalData: any = null
-    try {
-      const existingRaw = await fsp.readFile(remotePortalPath, 'utf-8')
-      remotePortalData = JSON.parse(existingRaw)
-    } catch {}
-
-    if (!remotePortalData) {
-      try {
-        await fsp.mkdir(remoteProjectRoot, { recursive: true })
-        const portalPayload = {
-          projectId: project.id,
-          name: project.name,
-          updatedAt: new Date().toISOString(),
-          updatedBy: process.env.USERNAME || process.env.USER || 'developer',
-          links
-        }
-        await fsp.writeFile(remotePortalPath, JSON.stringify(portalPayload, null, 2), 'utf-8')
-        manifest.syncedLinks = links
-        await fsp.writeFile(manifestPath, JSON.stringify(manifest, null, 2), 'utf-8')
-        return { success: true, serverSynced: true, links }
-      } catch {
-        return { success: true, serverSynced: false, links }
-      }
-    }
-
-    // Remote exists: perform 3-way conflict detection
-    const remoteLinks = Array.isArray(remotePortalData.links) ? remotePortalData.links : []
-    const baseLinks = Array.isArray(manifest.syncedLinks) ? manifest.syncedLinks : []
-
-    const { hasConflicts, conflicts, mergedLinks } = reconcileWithThreeWay(links, remoteLinks, baseLinks)
-
-    if (hasConflicts) {
-      // Return conflict to UI without corrupting server portal.json
-      return {
-        success: false,
-        conflict: true,
-        conflicts,
-        serverSynced: false,
-        links
-      }
-    }
-
-    manifest.links = mergedLinks
-    manifest.syncedLinks = mergedLinks
-    await fsp.writeFile(manifestPath, JSON.stringify(manifest, null, 2), 'utf-8')
-
-    try {
-      await fsp.mkdir(remoteProjectRoot, { recursive: true })
-      const portalPayload = {
-        projectId: project.id,
-        name: project.name,
-        updatedAt: new Date().toISOString(),
-        updatedBy: process.env.USERNAME || process.env.USER || 'developer',
-        links: mergedLinks
-      }
-      await fsp.writeFile(remotePortalPath, JSON.stringify(portalPayload, null, 2), 'utf-8')
-      return { success: true, serverSynced: true, links: mergedLinks }
-    } catch {
-      return { success: true, serverSynced: false, links: mergedLinks }
-    }
-  })
-
-  ipcMain.handle('project:pull-portal', async (_, projectId: string) => {
-    const config = await loadConfig()
-    const project = findProject(config, projectId)
-    if (!project) throw new Error('Project not found')
-
-    const manifestPath = path.join(project.localPath, '.envsync.json')
-    let localManifest: any = {}
-    try {
-      localManifest = JSON.parse(await fsp.readFile(manifestPath, 'utf-8'))
-    } catch {
-      localManifest = {
-        projectId: project.id,
-        remoteFolder: project.remoteFolder || project.id,
-        files: [{ pattern: '**/.env*' }],
-        exclude: ['**/.env.example', '**/.envsync.json', '**/node_modules/**', '**/.git/**']
-      }
-    }
-
-    const remoteFolder = localManifest.remoteFolder || project.remoteFolder || project.id
-    const remoteProjectRoot = getRemoteProjectRoot(config.globalNetworkRoot, remoteFolder)
-    const remotePortalPath = path.join(remoteProjectRoot, 'portal.json')
-
-    try {
-      const raw = await fsp.readFile(remotePortalPath, 'utf-8')
-      const portalData = JSON.parse(raw)
-      localManifest.links = portalData.links || []
-      localManifest.syncedLinks = portalData.links || []
-      await fsp.writeFile(manifestPath, JSON.stringify(localManifest, null, 2), 'utf-8')
-      return { success: true, portalData }
-    } catch (err: any) {
-      return { success: false, error: err?.message || 'Remote portal.json not found' }
-    }
-  })
-
-  ipcMain.handle('project:push-portal', async (_, projectId: string, portalData?: any) => {
-    const config = await loadConfig()
-    const project = findProject(config, projectId)
-    if (!project) throw new Error('Project not found')
-
-    const manifestPath = path.join(project.localPath, '.envsync.json')
-    let localManifest: any = {}
-    try {
-      localManifest = JSON.parse(await fsp.readFile(manifestPath, 'utf-8'))
-    } catch {
-      localManifest = {
-        projectId: project.id,
-        remoteFolder: project.remoteFolder || project.id,
-        files: [{ pattern: '**/.env*' }],
-        exclude: ['**/.env.example', '**/.envsync.json', '**/node_modules/**', '**/.git/**']
-      }
-    }
-
-    const localLinks: any[] = portalData?.links || localManifest.links || []
-    const remoteFolder = localManifest.remoteFolder || project.remoteFolder || project.id
-    const remoteProjectRoot = getRemoteProjectRoot(config.globalNetworkRoot, remoteFolder)
-    const remotePortalPath = path.join(remoteProjectRoot, 'portal.json')
-
-    let remotePortalData: any = null
-    try {
-      const existingRaw = await fsp.readFile(remotePortalPath, 'utf-8')
-      remotePortalData = JSON.parse(existingRaw)
-    } catch {}
-
-    const remoteLinks: any[] = Array.isArray(remotePortalData?.links) ? remotePortalData.links : []
-    const baseLinks: any[] = Array.isArray(localManifest.syncedLinks) ? localManifest.syncedLinks : []
-
-    const { hasConflicts, conflicts, mergedLinks } = reconcileWithThreeWay(localLinks, remoteLinks, baseLinks)
-
-    if (hasConflicts) {
-      return { success: false, conflict: true, conflicts }
-    }
-
-    localManifest.links = mergedLinks
-    localManifest.syncedLinks = mergedLinks
-    await fsp.writeFile(manifestPath, JSON.stringify(localManifest, null, 2), 'utf-8')
-
-    try {
-      await fsp.mkdir(remoteProjectRoot, { recursive: true })
-      const payload = {
-        projectId: project.id,
-        name: project.name,
-        updatedAt: new Date().toISOString(),
-        updatedBy: process.env.USERNAME || process.env.USER || 'developer',
-        links: mergedLinks
-      }
-      await fsp.writeFile(remotePortalPath, JSON.stringify(payload, null, 2), 'utf-8')
-      return { success: true, portalData: payload }
-    } catch (err: any) {
-      return { success: false, error: err?.message || 'Failed to write remote portal.json' }
-    }
-  })
-
-  ipcMain.handle('project:sync-portal', async (_, projectId: string) => {
-    const config = await loadConfig()
-    const project = findProject(config, projectId)
-    if (!project) throw new Error('Project not found')
-
-    const manifestPath = path.join(project.localPath, '.envsync.json')
-    let localManifest: any = {}
-    try {
-      localManifest = JSON.parse(await fsp.readFile(manifestPath, 'utf-8'))
-    } catch {
-      localManifest = {
-        projectId: project.id,
-        remoteFolder: project.remoteFolder || project.id,
-        files: [{ pattern: '**/.env*' }],
-        exclude: ['**/.env.example', '**/.envsync.json', '**/node_modules/**', '**/.git/**']
-      }
-    }
-
-    const localLinks: any[] = Array.isArray(localManifest.links) ? localManifest.links : []
-    const remoteFolder = localManifest.remoteFolder || project.remoteFolder || project.id
-    const remoteProjectRoot = getRemoteProjectRoot(config.globalNetworkRoot, remoteFolder)
-    const remotePortalPath = path.join(remoteProjectRoot, 'portal.json')
-
-    let remotePortalData: any = null
-    try {
-      const existingRaw = await fsp.readFile(remotePortalPath, 'utf-8')
-      remotePortalData = JSON.parse(existingRaw)
-    } catch {}
-
-    const remoteLinks: any[] = Array.isArray(remotePortalData?.links) ? remotePortalData.links : []
-    const baseLinks: any[] = Array.isArray(localManifest.syncedLinks) ? localManifest.syncedLinks : []
-
-    const { hasConflicts, conflicts, mergedLinks } = reconcileWithThreeWay(localLinks, remoteLinks, baseLinks)
-
-    if (hasConflicts) {
-      return {
-        success: false,
-        conflict: true,
-        conflicts
-      }
-    }
-
-    localManifest.links = mergedLinks
-    localManifest.syncedLinks = mergedLinks
-    await fsp.writeFile(manifestPath, JSON.stringify(localManifest, null, 2), 'utf-8')
-
-    try {
-      await fsp.mkdir(remoteProjectRoot, { recursive: true })
-      const payload = {
-        projectId: project.id,
-        name: project.name,
-        updatedAt: new Date().toISOString(),
-        updatedBy: process.env.USERNAME || process.env.USER || 'developer',
-        links: mergedLinks
-      }
-      await fsp.writeFile(remotePortalPath, JSON.stringify(payload, null, 2), 'utf-8')
-      return { success: true, portalData: payload, links: mergedLinks }
-    } catch (err: any) {
-      return { success: false, error: err?.message || 'Failed to sync portal.json' }
-    }
-  })
-
-  ipcMain.handle(
-    'project:resolve-portal-conflict',
-    async (_, projectId: string, resolutions: Record<string, 'local' | 'remote' | 'both'>) => {
-      const config = await loadConfig()
-      const project = findProject(config, projectId)
-      if (!project) throw new Error('Project not found')
-
-      const manifestPath = path.join(project.localPath, '.envsync.json')
-      let localManifest: any = {}
-      try {
-        localManifest = JSON.parse(await fsp.readFile(manifestPath, 'utf-8'))
-      } catch {
-        localManifest = {}
-      }
-
-      const localLinks: any[] = Array.isArray(localManifest.links) ? localManifest.links : []
-      const remoteFolder = localManifest.remoteFolder || project.remoteFolder || project.id
-      const remoteProjectRoot = getRemoteProjectRoot(config.globalNetworkRoot, remoteFolder)
-      const remotePortalPath = path.join(remoteProjectRoot, 'portal.json')
-
-      let remotePortalData: any = null
-      try {
-        const existingRaw = await fsp.readFile(remotePortalPath, 'utf-8')
-        remotePortalData = JSON.parse(existingRaw)
-      } catch {}
-
-      const remoteLinks: any[] = Array.isArray(remotePortalData?.links) ? remotePortalData.links : []
-      const baseLinks: any[] = Array.isArray(localManifest.syncedLinks) ? localManifest.syncedLinks : []
-
-      const localMap = new Map<string, any>()
-      for (const l of localLinks) {
-        if (!l) continue
-        const key = (l.id || l.url || '').toLowerCase().trim()
-        if (key) localMap.set(key, l)
-      }
-
-      const remoteMap = new Map<string, any>()
-      for (const r of remoteLinks) {
-        if (!r) continue
-        const key = (r.id || r.url || '').toLowerCase().trim()
-        if (key) remoteMap.set(key, r)
-      }
-
-      const { mergedLinks } = reconcileWithThreeWay(localLinks, remoteLinks, baseLinks)
-
-      const finalMap = new Map<string, any>()
-      for (const m of mergedLinks) {
-        const key = (m.id || m.url || '').toLowerCase().trim()
-        finalMap.set(key, m)
-      }
-
-      for (const [key, decision] of Object.entries(resolutions)) {
-        const l = localMap.get(key)
-        const r = remoteMap.get(key)
-
-        if (decision === 'local' && l) {
-          finalMap.set(key, { ...l, updatedAt: new Date().toISOString() })
-        } else if (decision === 'remote' && r) {
-          finalMap.set(key, { ...r, updatedAt: new Date().toISOString() })
-        } else if (decision === 'both' && l && r) {
-          finalMap.set(key, { ...l, updatedAt: new Date().toISOString() })
-          const bothId = `${r.id || 'link'}_remote_${Date.now()}`
-          finalMap.set(bothId.toLowerCase(), {
-            ...r,
-            id: bothId,
-            title: `${r.title} (Server)`,
-            updatedAt: new Date().toISOString()
-          })
-        }
-      }
-
-      const finalLinks = Array.from(finalMap.values())
-
-      localManifest.links = finalLinks
-      localManifest.syncedLinks = finalLinks
-      await fsp.writeFile(manifestPath, JSON.stringify(localManifest, null, 2), 'utf-8')
-
-      try {
-        await fsp.mkdir(remoteProjectRoot, { recursive: true })
-        const payload = {
-          projectId: project.id,
-          name: project.name,
-          updatedAt: new Date().toISOString(),
-          updatedBy: process.env.USERNAME || process.env.USER || 'developer',
-          links: finalLinks
-        }
-        await fsp.writeFile(remotePortalPath, JSON.stringify(payload, null, 2), 'utf-8')
-      } catch (err: any) {
-        console.warn('Failed to write resolved portal.json:', err)
-      }
-
-      return { success: true, links: finalLinks }
-    }
-  )
-
-  ipcMain.handle('project:run-script', async (_, projectId: string, scriptName: string) => {
-    const config = await loadConfig()
-    const project = findProject(config, projectId)
-    if (!project) throw new Error('Project not found')
-
-    const existingChild = runningScripts.get(projectId)
-    if (existingChild && existingChild.pid) {
-      try {
-        exec(`taskkill /pid ${existingChild.pid} /f /t`)
-      } catch {}
-      runningScripts.delete(projectId)
-    }
-
-    const localEnvs = await loadLocalEnvVariables(project.localPath)
-    const child = spawn(`npm run ${scriptName}`, {
-      cwd: project.localPath,
-      shell: true,
-      env: {
-        ...process.env,
-        ...localEnvs,
-        FORCE_COLOR: '1'
-      }
-    })
-
-    runningScripts.set(projectId, child)
-
-    child.stdout?.on('data', (chunk) => {
-      const text = chunk.toString()
-      win?.webContents.send('project:script-output', {
-        projectId,
-        scriptName,
-        data: text,
-        isError: false
-      })
-    })
-
-    child.stderr?.on('data', (chunk) => {
-      const text = chunk.toString()
-      win?.webContents.send('project:script-output', {
-        projectId,
-        scriptName,
-        data: text,
-        isError: true
-      })
-    })
-
-    child.on('close', (code) => {
-      runningScripts.delete(projectId)
-      win?.webContents.send('project:script-exit', {
-        projectId,
-        scriptName,
-        code
-      })
-    })
-
-    return true
-  })
-
-  ipcMain.handle('project:stop-script', async (_, projectId: string) => {
-    const child = runningScripts.get(projectId)
-    if (child && child.pid) {
-      try {
-        exec(`taskkill /pid ${child.pid} /f /t`)
-      } catch {}
-      runningScripts.delete(projectId)
-      return true
-    }
-    return false
-  })
+})
+
+// Don't leave dev servers running (and holding ports) after the app closes
+app.on('before-quit', () => {
+  for (const child of runningScripts.values()) killTree(child)
 })
 
 app.on('window-all-closed', () => {

@@ -17,7 +17,8 @@ import {
 } from 'lucide-vue-next'
 import BookmarkIcon from './BookmarkIcon.vue'
 import { apiService } from '../services/api'
-import type { ProjectEntry, GitStatus, ProjectLink } from '../types'
+import { showError } from '../utils/notify'
+import type { ProjectEntry, GitStatus, ProjectLink, LinkConflict, LinkSyncResult } from '../types'
 
 const props = defineProps<{
   project: ProjectEntry
@@ -25,7 +26,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  (e: 'hub-conflict', conflicts: any[]): void
+  (e: 'hub-conflict', conflicts: LinkConflict[]): void
 }>()
 
 const gitStatus = ref<GitStatus>({
@@ -40,9 +41,9 @@ const editingLinkId = ref<string | null>(null)
 const newLinkTitle = ref('')
 const newLinkUrl = ref('')
 const newLinkCategory = ref('')
-const isLaunching = ref<string | null>(null)
-const isServerSynced = ref(false)
 const isSyncingLinks = ref(false)
+
+const remoteSharePath = computed(() => `${props.globalNetworkRoot}\\${props.project.remoteFolder || props.project.id}`)
 
 const suggestedCategories = [
   'Design & Specs',
@@ -88,13 +89,9 @@ async function loadGitStatus() {
 async function loadProjectLinks() {
   isSyncingLinks.value = true
   try {
-    const res = await apiService.getProjectLinks(props.project.id, props.project.localPath)
-    links.value = res.links
-    isServerSynced.value = res.serverSynced
+    links.value = (await apiService.getProjectLinks(props.project.id)).links
   } catch (err) {
-    console.error('Failed to load project links:', err)
-    links.value = []
-    isServerSynced.value = false
+    showError(err, 'Could not load bookmarks')
   } finally {
     isSyncingLinks.value = false
   }
@@ -104,44 +101,40 @@ async function handleRefreshAll() {
   await Promise.all([loadGitStatus(), loadProjectLinks()])
 }
 
-async function handleLaunchWebStorm() {
-  isLaunching.value = 'webstorm'
-  try {
-    await apiService.openWebStorm(props.project.localPath)
-  } finally {
-    setTimeout(() => {
-      isLaunching.value = null
-    }, 1500)
-  }
-}
+const launch = (action: Promise<unknown>) => action.catch((err) => showError(err))
 
-async function handleLaunchTerminal() {
-  isLaunching.value = 'terminal'
-  try {
-    await apiService.openTerminal(props.project.localPath)
-  } finally {
-    setTimeout(() => {
-      isLaunching.value = null
-    }, 1500)
-  }
-}
-
-async function handleOpenLocalFolder() {
-  await apiService.openPath(props.project.localPath)
-}
-
-async function handleOpenRemoteShare() {
-  const remoteFolder = props.project.remoteFolder || props.project.id
-  const fullRemote = `${props.globalNetworkRoot}\\${remoteFolder}`
-  await apiService.openPath(fullRemote)
-}
+const handleLaunchWebStorm = () => launch(apiService.openWebStorm(props.project.localPath))
+const handleLaunchTerminal = () => launch(apiService.openTerminal(props.project.localPath))
+const handleOpenLocalFolder = () => launch(apiService.openPath(props.project.localPath))
+const handleOpenRemoteShare = () => launch(apiService.openPath(remoteSharePath.value))
 
 async function handleOpenUrl(url: string) {
   let target = url.trim()
   if (!/^https?:\/\//i.test(target)) {
     target = `https://${target}`
   }
-  await apiService.openUrl(target)
+  try {
+    await apiService.openUrl(target)
+  } catch (err) {
+    showError(err)
+  }
+}
+
+async function persistLinks() {
+  isSyncingLinks.value = true
+  try {
+    const res: LinkSyncResult = await apiService.saveLinks(props.project.id, links.value)
+    if (res.conflict && res.conflicts?.length) {
+      emit('hub-conflict', res.conflicts)
+      return
+    }
+    links.value = res.links
+    if (!res.serverSynced) showError(res.error ?? 'Server not reachable', 'Bookmarks saved locally only')
+  } catch (err) {
+    showError(err, 'Could not save bookmarks')
+  } finally {
+    isSyncingLinks.value = false
+  }
 }
 
 function openAddLinkModal() {
@@ -191,44 +184,14 @@ async function handleSaveLink() {
     links.value.push(newLink)
   }
 
-  isSyncingLinks.value = true
-  try {
-    const res = await apiService.saveLinks(props.project.id, links.value)
-    if (res && res.conflict && Array.isArray(res.conflicts)) {
-      emit('hub-conflict', res.conflicts)
-    } else if (res && res.links) {
-      links.value = res.links
-      isServerSynced.value = res.serverSynced
-    } else {
-      isServerSynced.value = res.serverSynced
-    }
-  } finally {
-    isSyncingLinks.value = false
-  }
-
-  newLinkTitle.value = ''
-  newLinkUrl.value = ''
-  newLinkCategory.value = ''
-  editingLinkId.value = null
   showAddLinkModal.value = false
+  editingLinkId.value = null
+  await persistLinks()
 }
 
 async function handleDeleteLink(id: string) {
   links.value = links.value.filter((l) => l.id !== id)
-  isSyncingLinks.value = true
-  try {
-    const res = await apiService.saveLinks(props.project.id, links.value)
-    if (res && res.conflict && Array.isArray(res.conflicts)) {
-      emit('hub-conflict', res.conflicts)
-    } else if (res && res.links) {
-      links.value = res.links
-      isServerSynced.value = res.serverSynced
-    } else {
-      isServerSynced.value = res.serverSynced
-    }
-  } finally {
-    isSyncingLinks.value = false
-  }
+  await persistLinks()
 }
 
 onMounted(() => {
@@ -322,7 +285,7 @@ onMounted(() => {
           </div>
           <div class="truncate">
             <div class="text-sm font-semibold text-white group-hover:text-white">Remote Share</div>
-            <div class="text-[11px] text-[#bedae5]/70 truncate">O:\ Environment storage</div>
+            <div class="text-[11px] text-[#bedae5]/70 truncate" :title="remoteSharePath">{{ remoteSharePath }}</div>
           </div>
         </button>
       </div>

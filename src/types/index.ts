@@ -19,6 +19,22 @@ export interface FileSyncItem {
   status: SyncStatus
 }
 
+export type SyncDirection = 'push' | 'pull' | 'sync'
+
+export interface FileSyncResult {
+  success: boolean
+  conflict?: boolean
+  conflictingKeys?: string[]
+  action?: 'pushed' | 'pulled' | 'merged' | 'already-synced'
+  error?: string
+}
+
+export interface SyncAllResult {
+  success: boolean
+  conflicts: string[]
+  errors: Array<{ path: string; error: string }>
+}
+
 export interface ProjectLink {
   id: string
   title: string
@@ -28,12 +44,21 @@ export interface ProjectLink {
   updatedBy?: string
 }
 
-export interface ProjectPortalManifest {
-  projectId: string
-  name: string
-  updatedAt: string
-  updatedBy: string
+export type ConflictResolution = 'local' | 'remote' | 'both'
+
+export interface LinkConflict {
+  id: string
+  local?: ProjectLink
+  remote?: ProjectLink
+}
+
+export interface LinkSyncResult {
+  success: boolean
+  serverSynced: boolean
   links: ProjectLink[]
+  conflict?: boolean
+  conflicts?: LinkConflict[]
+  error?: string
 }
 
 export interface GitStatus {
@@ -52,7 +77,6 @@ export interface ProjectManifest {
   remoteFolder: string
   files: Array<{ pattern: string; description?: string }>
   exclude?: string[]
-  links?: ProjectLink[]
 }
 
 export interface ProjectEntry {
@@ -60,7 +84,6 @@ export interface ProjectEntry {
   name: string
   localPath: string
   remoteFolder?: string
-  lastSynced?: string
 }
 
 export interface AppConfig {
@@ -79,4 +102,3 @@ export interface DiffResult {
   localContent: string
   remoteContent: string
 }
-
