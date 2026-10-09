@@ -1,0 +1,6 @@
+**/dist
+dist-electron
+out
+node_modules
+package-lock.json
+CHANGELOG.md

@@ -1,0 +1,79 @@
+import { computed, ref } from 'vue';
+import { defineStore } from 'pinia';
+import type { AppConfig, ProjectEntry } from '@/types';
+import { portalService } from '@/services/portal.service';
+import { useNoticeStore } from './notice.store';
+
+/** App settings: the network share root and the registered projects. */
+export const useConfigStore = defineStore('config', () => {
+  const config = ref<AppConfig>({ globalNetworkRoot: '', projects: [] });
+  // Never save before the real config has loaded, or a load failure would overwrite it with an empty list
+  const isLoaded = ref(false);
+
+  const projects = computed(() => config.value.projects);
+  const networkRoot = computed(() => config.value.globalNetworkRoot);
+
+  /** A registered project by id, or null. */
+  function findProject(projectId: string): ProjectEntry | null {
+    return config.value.projects.find((p) => p.id === projectId) ?? null;
+  }
+
+  /** Load settings from disk (or the browser-preview mock). */
+  async function load() {
+    try {
+      config.value = await portalService.getAppConfig();
+      isLoaded.value = true;
+    } catch (err) {
+      useNoticeStore().showError(err, 'Could not load settings');
+    }
+  }
+
+  /** Save a new config, only adopting it once the write succeeded. */
+  async function persist(next: AppConfig): Promise<boolean> {
+    const notice = useNoticeStore();
+    if (!isLoaded.value) {
+      notice.showError(
+        'Settings failed to load, so changes were not saved. Fix the config file and restart.',
+      );
+      return false;
+    }
+    try {
+      await portalService.saveAppConfig(next);
+      config.value = next;
+      return true;
+    } catch (err) {
+      notice.showError(err, 'Could not save settings');
+      return false;
+    }
+  }
+
+  /** Register a new project. */
+  function addProject(project: ProjectEntry): Promise<boolean> {
+    return persist({ ...config.value, projects: [...config.value.projects, project] });
+  }
+
+  /** Unregister a project (files on disk and on the share are untouched). */
+  function removeProject(projectId: string): Promise<boolean> {
+    return persist({
+      ...config.value,
+      projects: config.value.projects.filter((p) => p.id !== projectId),
+    });
+  }
+
+  /** Change the network share root folder. */
+  function setNetworkRoot(globalNetworkRoot: string): Promise<boolean> {
+    return persist({ ...config.value, globalNetworkRoot });
+  }
+
+  return {
+    config,
+    isLoaded,
+    projects,
+    networkRoot,
+    findProject,
+    load,
+    addProject,
+    removeProject,
+    setNetworkRoot,
+  };
+});

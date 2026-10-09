@@ -1,0 +1,117 @@
+import fs from 'fs';
+import path from 'path';
+import { app } from 'electron';
+import type { AppConfig, ProjectEntry, ProjectManifest } from '../../src/types';
+import { isMissing, readJson, resolveInside, writeJson } from './files';
+
+const CONFIG_FILE = path.join(app.getPath('userData'), 'env-sync-config.json');
+// Per-machine sync state (merge bases, local bookmarks, local backups). Kept out of the repo on purpose.
+const STATE_DIR = path.join(app.getPath('userData'), 'project-state');
+const DEFAULT_NETWORK_ROOT =
+  'O:\\Environment\\GBEMB\\EP\\Creative Design\\03_Useful Bits\\09_Resources\\Development_Envs';
+
+export const DEFAULT_EXCLUDE = [
+  '**/.env.example',
+  '**/.envsync.json',
+  '**/node_modules/**',
+  '**/.git/**',
+  '**/.history/**',
+  '**/.~*.tmp',
+];
+
+export interface ProjectContext {
+  config: AppConfig;
+  project: ProjectEntry;
+  manifest: ProjectManifest;
+  remoteProjectRoot: string;
+  remoteSecretsRoot: string;
+  stateDir: string;
+}
+
+/** Load the app config, migrating from legacy AppData folders on first run. */
+export async function loadConfig(): Promise<AppConfig> {
+  const config = await readJson<AppConfig>(CONFIG_FILE);
+  if (config) return config;
+
+  const legacyCandidates = [
+    path.join(app.getPath('appData'), 'env-sync-desktop', 'env-sync-config.json'),
+    path.join(app.getPath('appData'), 'cd-dev-project-management', 'env-sync-config.json'),
+    path.join(app.getPath('appData'), 'CD Dev Project Management', 'env-sync-config.json'),
+  ];
+  for (const legacyPath of legacyCandidates) {
+    const legacy = await readJson<AppConfig>(legacyPath).catch(() => null);
+    if (legacy) {
+      await saveConfig(legacy);
+      return legacy;
+    }
+  }
+
+  return { globalNetworkRoot: DEFAULT_NETWORK_ROOT, projects: [] };
+}
+
+/** Persist the app config after a minimal shape check. */
+export async function saveConfig(config: AppConfig): Promise<void> {
+  if (typeof config?.globalNetworkRoot !== 'string' || !Array.isArray(config.projects)) {
+    throw new Error('Refusing to save a malformed config');
+  }
+  await writeJson(CONFIG_FILE, config);
+}
+
+/** Look up a registered project by its exact id. */
+export async function getProject(
+  projectId: string,
+): Promise<{ config: AppConfig; project: ProjectEntry }> {
+  const config = await loadConfig();
+  const project = config.projects.find((p) => p.id === projectId);
+  if (!project) throw new Error(`Project "${projectId}" not found`);
+  return { config, project };
+}
+
+/** Resolve everything a sync operation needs: manifest, server folders and local state folder. */
+export async function getProjectContext(projectId: string): Promise<ProjectContext> {
+  const { config, project } = await getProject(projectId);
+  const manifest: ProjectManifest = (await readJson<ProjectManifest>(
+    path.join(project.localPath, '.envsync.json'),
+  )) ?? {
+    projectId: project.id,
+    remoteFolder: project.remoteFolder || project.id,
+    files: [{ pattern: '**/.env*' }],
+    exclude: DEFAULT_EXCLUDE,
+  };
+  // remoteFolder comes from a committed file, so it must stay inside the share root
+  const remoteProjectRoot = resolveInside(
+    config.globalNetworkRoot,
+    manifest.remoteFolder || project.remoteFolder || project.id,
+  );
+  return {
+    config,
+    project,
+    manifest,
+    remoteProjectRoot,
+    remoteSecretsRoot: path.join(remoteProjectRoot, 'secrets'),
+    stateDir: resolveInside(STATE_DIR, project.id.replace(/[^\w.-]/g, '_')),
+  };
+}
+
+/** Fail fast with a clear message when the network share is offline or unmapped. */
+export async function assertShareReachable(config: AppConfig): Promise<void> {
+  try {
+    await fs.promises.access(config.globalNetworkRoot);
+  } catch {
+    throw new Error(`Network share is not reachable: ${config.globalNetworkRoot}`);
+  }
+}
+
+/** Refuse to overwrite a server file that someone else changed after we read it. */
+export async function assertUnchanged(file: string, expectedMtimeMs: number | null): Promise<void> {
+  // ponytail: check-then-write leaves a tiny race window; a lock file on the share closes it if teams ever hit it
+  const stat = await fs.promises.stat(file).catch((err: unknown) => {
+    if (isMissing(err)) return null;
+    throw err;
+  });
+  if ((stat?.mtimeMs ?? null) !== expectedMtimeMs) {
+    throw new Error(
+      `${path.basename(file)} changed on the server during sync; refresh and try again`,
+    );
+  }
+}

@@ -1,0 +1,383 @@
+<template>
+  <article class="card overflow-hidden shadow-xs transition">
+    <header
+      class="hover:bg-surface-hover flex items-center justify-between gap-3 px-5 py-3.5 transition"
+      :class="{ 'border-border border-b': isExpanded }"
+    >
+      <button
+        class="flex min-w-0 flex-1 cursor-pointer items-center gap-3 text-start focus-visible:outline-none"
+        :aria-expanded="isExpanded"
+        @click="isExpanded = !isExpanded"
+      >
+        <component
+          :is="isExpanded ? ChevronDown : ChevronRight"
+          class="text-text-subtle size-4 shrink-0"
+        />
+        <FileCode2 class="text-primary size-4 shrink-0" />
+        <span class="text-text-strong truncate font-mono text-sm font-bold tracking-tight">
+          {{ file.relativePath }}
+        </span>
+        <span class="badge shrink-0" :class="statusBadge.class">{{ statusBadge.label }}</span>
+        <span
+          class="border-border bg-bg-base text-text-muted shrink-0 rounded-full border px-2 py-0.5 font-mono text-[11px]"
+        >
+          {{ secrets.length }} vars
+        </span>
+      </button>
+
+      <div class="flex shrink-0 items-center gap-2">
+        <button
+          v-if="file.status !== 'IN_SYNC'"
+          class="icon-btn hover:text-accent"
+          aria-label="Inspect raw diff"
+          title="Inspect raw diff"
+          @click="secretsStore.openDiff(file.relativePath)"
+        >
+          <GitCompare class="size-3.5" />
+        </button>
+        <button
+          :class="isInSync ? 'btn-secondary py-1' : 'btn-primary py-1'"
+          :disabled="secretsStore.isSyncing || (!file.localExists && !file.remoteExists)"
+          :title="isInSync ? 'Already in sync (click to re-sync)' : 'Sync changes both ways'"
+          @click="secretsStore.syncFile(file.relativePath, 'sync')"
+        >
+          <RefreshCw class="size-3" :class="{ 'animate-spin': secretsStore.isSyncing }" />
+          <span>{{ isInSync ? 'Synced' : 'Sync' }}</span>
+        </button>
+      </div>
+    </header>
+
+    <div v-if="isExpanded" class="bg-bg-subtle p-4">
+      <div class="mb-3 flex items-center justify-between text-xs">
+        <span class="text-text-subtle font-mono text-[11px]">/ {{ file.relativePath }}</span>
+        <div class="flex items-center gap-2">
+          <button class="btn-secondary py-1" @click="isRevealingAll = !isRevealingAll">
+            <component :is="isRevealingAll ? EyeOff : Eye" class="text-primary size-3.5" />
+            <span>{{ isRevealingAll ? 'Hide All' : 'Reveal All' }}</span>
+          </button>
+          <button class="btn-primary py-1" @click="addForm.isOpen = true">
+            <Plus class="size-3.5" />
+            <span>Add Variable</span>
+          </button>
+        </div>
+      </div>
+
+      <form
+        v-if="addForm.isOpen"
+        class="border-primary/50 bg-surface animate-in fade-in mb-3 flex items-center gap-3 rounded-lg border p-3 duration-100"
+        @submit.prevent="addVariable"
+      >
+        <input
+          v-model="addForm.key"
+          type="text"
+          aria-label="Variable name"
+          placeholder="VARIABLE_NAME"
+          class="input flex-1 py-1.5 font-mono"
+        />
+        <input
+          v-model="addForm.value"
+          type="text"
+          aria-label="Variable value"
+          placeholder="Secret value"
+          class="input flex-1 py-1.5 font-mono"
+        />
+        <button type="submit" class="btn-primary" :disabled="!addForm.key.trim()">Save</button>
+        <button type="button" class="icon-btn" aria-label="Cancel" @click="resetAddForm">
+          <X class="size-3.5" />
+        </button>
+      </form>
+
+      <div class="border-border bg-surface overflow-hidden rounded-lg border">
+        <table class="w-full border-collapse text-start text-xs">
+          <thead>
+            <tr class="border-border bg-bg-subtle text-text-muted border-b font-medium">
+              <th class="w-2/5 px-3 py-2 text-start">Name</th>
+              <th class="px-3 py-2 text-start">Value</th>
+              <th class="w-28 px-3 py-2 text-center">Status</th>
+              <th class="w-16 px-3 py-2 text-end">Delete</th>
+            </tr>
+          </thead>
+          <tbody class="divide-border/50 divide-y">
+            <tr
+              v-for="secret in filteredSecrets"
+              :key="secret.key"
+              class="group hover:bg-surface-hover/70 font-mono transition"
+            >
+              <td class="px-3 py-2">
+                <span class="flex items-center gap-2">
+                  <KeyRound class="text-primary size-3.5 shrink-0" />
+                  <span class="text-text-strong font-bold tracking-tight select-text">
+                    {{ secret.key }}
+                  </span>
+                </span>
+              </td>
+              <td class="px-3 py-2">
+                <span class="flex max-w-xl items-center justify-between gap-2">
+                  <span
+                    v-if="isRevealed(secret.key)"
+                    class="text-text-strong break-all select-text"
+                  >
+                    {{ valueOf(secret) }}
+                  </span>
+                  <span v-else class="text-text-subtle tracking-widest select-none">
+                    ••••••••••••••••••••
+                  </span>
+                  <span
+                    class="flex shrink-0 items-center gap-1 opacity-0 transition group-focus-within:opacity-100 group-hover:opacity-100"
+                  >
+                    <button
+                      class="icon-btn p-1"
+                      :aria-label="`${isRevealed(secret.key) ? 'Hide' : 'Reveal'} ${secret.key}`"
+                      @click="toggleReveal(secret.key)"
+                    >
+                      <component :is="isRevealed(secret.key) ? EyeOff : Eye" class="size-3.5" />
+                    </button>
+                    <button
+                      class="icon-btn p-1"
+                      :aria-label="`Copy ${secret.key}`"
+                      @click="copyValue(secret)"
+                    >
+                      <component
+                        :is="copiedKey === secret.key ? Check : Copy"
+                        class="size-3.5"
+                        :class="{ 'text-success': copiedKey === secret.key }"
+                      />
+                    </button>
+                  </span>
+                </span>
+              </td>
+              <td class="px-3 py-2 text-center">
+                <span
+                  class="inline-flex items-center gap-1 font-sans text-[10px] font-medium"
+                  :class="SECRET_STATUS[secret.status].text"
+                  :title="SECRET_STATUS[secret.status].title"
+                >
+                  <span class="size-1.5 rounded-full" :class="SECRET_STATUS[secret.status].dot" />
+                  {{ SECRET_STATUS[secret.status].label }}
+                </span>
+              </td>
+              <td class="px-3 py-2 text-end">
+                <button
+                  class="icon-btn hover:bg-danger/10 hover:text-danger p-1"
+                  :aria-label="`Remove ${secret.key}`"
+                  title="Remove from local file (applied to the server on next Sync)"
+                  @click="removeVariable(secret.key)"
+                >
+                  <Trash2 class="size-3.5" />
+                </button>
+              </td>
+            </tr>
+
+            <tr v-if="filteredSecrets.length === 0">
+              <td colspan="4" class="text-text-subtle py-4 text-center font-mono text-xs italic">
+                {{
+                  search.trim()
+                    ? 'No variables match the filter.'
+                    : 'No variables defined in this file. Use "Add Variable" to add one.'
+                }}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </article>
+</template>
+
+<script setup lang="ts">
+  import { computed, ref, watch } from 'vue';
+  import {
+    Check,
+    ChevronDown,
+    ChevronRight,
+    Copy,
+    Eye,
+    EyeOff,
+    FileCode2,
+    GitCompare,
+    KeyRound,
+    Plus,
+    RefreshCw,
+    Trash2,
+    X,
+  } from '@lucide/vue';
+  import { portalService } from '@/services/portal.service';
+  import { useNoticeStore } from '@/stores/notice.store';
+  import { useSecretsStore } from '@/stores/secrets.store';
+  import type { FileSyncItem, SyncStatus } from '@/types';
+  import {
+    buildSecretList,
+    removeVariableFromContent,
+    setVariableInContent,
+    type ParsedSecret,
+  } from '@/utils/secretParser';
+
+  const { projectId, file, search } = defineProps<{
+    projectId: string;
+    file: FileSyncItem;
+    search: string;
+  }>();
+
+  const STATUS_BADGES: Record<SyncStatus, { label: string; class: string }> = {
+    IN_SYNC: { label: 'In Sync', class: 'border-success/30 bg-success/15 text-success' },
+    LOCAL_AHEAD: { label: 'Local Ahead', class: 'border-accent/30 bg-accent/15 text-accent' },
+    REMOTE_AHEAD: {
+      label: 'Server Ahead',
+      class: 'border-primary/40 bg-primary/20 text-text-main',
+    },
+    LOCAL_ONLY: { label: 'Not on Server', class: 'border-accent/30 bg-accent/15 text-accent' },
+    REMOTE_ONLY: {
+      label: 'Missing Locally',
+      class: 'border-text-main/30 bg-text-main/15 text-text-main',
+    },
+    CONFLICT: { label: 'Both Changed', class: 'border-warning/30 bg-warning/15 text-warning' },
+  };
+  const SECRET_STATUS: Record<
+    ParsedSecret['status'],
+    { label: string; title: string; text: string; dot: string }
+  > = {
+    IN_SYNC: {
+      label: 'In Sync',
+      title: 'Same on both sides',
+      text: 'text-success',
+      dot: 'bg-success',
+    },
+    DIFFERS: {
+      label: 'Differs',
+      title: 'Value differs from the network share',
+      text: 'text-accent',
+      dot: 'bg-accent',
+    },
+    LOCAL_ONLY: {
+      label: 'Local',
+      title: 'Exists locally only',
+      text: 'text-primary',
+      dot: 'bg-primary',
+    },
+    REMOTE_ONLY: {
+      label: 'Server',
+      title: 'Exists on the network share only',
+      text: 'text-text-main',
+      dot: 'bg-text-main',
+    },
+  };
+
+  const secretsStore = useSecretsStore();
+  const noticeStore = useNoticeStore();
+
+  const isExpanded = ref(false);
+  const isRevealingAll = ref(false);
+  const revealedKeys = ref(new Set<string>());
+  const copiedKey = ref<string | null>(null);
+  const localContent = ref('');
+  const secrets = ref<ParsedSecret[]>([]);
+  const addForm = ref({ isOpen: false, key: '', value: '' });
+  let loadSequence = 0;
+
+  const isInSync = computed(() => file.status === 'IN_SYNC');
+  const statusBadge = computed(() => STATUS_BADGES[file.status]);
+
+  /** Secrets matching the page-wide filter by name or local value. */
+  const filteredSecrets = computed(() => {
+    const query = search.trim().toLowerCase();
+    if (!query) return secrets.value;
+    return secrets.value.filter(
+      (s) => s.key.toLowerCase().includes(query) || s.localValue?.toLowerCase().includes(query),
+    );
+  });
+
+  /** Load both copies of the file and compare them key by key. */
+  async function loadSecrets() {
+    const sequence = ++loadSequence;
+    try {
+      const diff = await portalService.getFileDiff(projectId, file.relativePath);
+      if (sequence !== loadSequence) return; // a newer load superseded this one
+      localContent.value = diff.localContent;
+      secrets.value = buildSecretList(diff.localContent, diff.remoteContent, file.relativePath);
+    } catch (err) {
+      noticeStore.showError(err, `Could not load ${file.relativePath}`);
+    }
+  }
+
+  /** The value shown for a secret: local when present, otherwise the server's. */
+  const valueOf = (secret: ParsedSecret) => secret.localValue ?? secret.remoteValue ?? '';
+
+  /** Whether a secret's value is currently visible. */
+  const isRevealed = (key: string) => isRevealingAll.value || revealedKeys.value.has(key);
+
+  /** Show or hide one secret's value. */
+  function toggleReveal(key: string) {
+    if (revealedKeys.value.has(key)) revealedKeys.value.delete(key);
+    else revealedKeys.value.add(key);
+  }
+
+  /** Copy a secret's value, briefly showing a tick. */
+  async function copyValue(secret: ParsedSecret) {
+    try {
+      await navigator.clipboard.writeText(valueOf(secret));
+      copiedKey.value = secret.key;
+      setTimeout(() => {
+        if (copiedKey.value === secret.key) copiedKey.value = null;
+      }, 1500);
+    } catch (err) {
+      noticeStore.showError(err, 'Could not copy to clipboard');
+    }
+  }
+
+  /** Clear and close the inline add-variable form. */
+  function resetAddForm() {
+    addForm.value = { isOpen: false, key: '', value: '' };
+  }
+
+  /** Write new local content, then rescan so statuses and this card reload. */
+  async function saveLocal(content: string, failureContext: string) {
+    try {
+      await portalService.saveFileContent(projectId, file.relativePath, content);
+      await secretsStore.refresh();
+      return true;
+    } catch (err) {
+      noticeStore.showError(err, failureContext);
+      return false;
+    }
+  }
+
+  /** Add or update a variable in the local file. */
+  async function addVariable() {
+    const key = addForm.value.key.trim();
+    if (!key) return;
+    try {
+      const content = setVariableInContent(
+        localContent.value,
+        file.relativePath,
+        key,
+        addForm.value.value.trim(),
+      );
+      if (await saveLocal(content, `Could not add ${key}`)) resetAddForm();
+    } catch (err) {
+      noticeStore.showError(err, `Could not add ${key}`);
+    }
+  }
+
+  /** Remove a variable from the local file (the next Sync removes it from the server too). */
+  async function removeVariable(key: string) {
+    const confirmed = confirm(
+      `Remove "${key}" from your local ${file.relativePath}?\n\nIt is removed from the server copy on your next Sync.`,
+    );
+    if (!confirmed) return;
+    try {
+      await saveLocal(
+        removeVariableFromContent(localContent.value, file.relativePath, key),
+        `Could not remove ${key}`,
+      );
+    } catch (err) {
+      noticeStore.showError(err, `Could not remove ${key}`);
+    }
+  }
+
+  // Every rescan hands us a new file object, so this reloads after edits and syncs too
+  watch(
+    () => file,
+    () => void loadSecrets(),
+    { immediate: true },
+  );
+</script>

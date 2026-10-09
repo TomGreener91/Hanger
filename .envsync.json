@@ -16,8 +16,5 @@
       "description": "Server setting overrides"
     }
   ],
-  "exclude": [
-    "**/.env.example",
-    "**/node_modules/**"
-  ]
+  "exclude": ["**/.env.example", "**/node_modules/**"]
 }
