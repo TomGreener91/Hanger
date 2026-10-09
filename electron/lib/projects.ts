@@ -7,8 +7,6 @@ import { isMissing, readJson, resolveInside, writeJson } from './files';
 const CONFIG_FILE = path.join(app.getPath('userData'), 'env-sync-config.json');
 // Per-machine sync state (merge bases, local bookmarks, local backups). Kept out of the repo on purpose.
 const STATE_DIR = path.join(app.getPath('userData'), 'project-state');
-const DEFAULT_NETWORK_ROOT =
-  'O:\\Environment\\GBEMB\\EP\\Creative Design\\03_Useful Bits\\09_Resources\\Development_Envs';
 
 export const DEFAULT_EXCLUDE = [
   '**/.env.example',
@@ -46,13 +44,19 @@ export async function loadConfig(): Promise<AppConfig> {
     }
   }
 
-  return { globalNetworkRoot: DEFAULT_NETWORK_ROOT, projects: [] };
+  // No default share: each machine picks its own folder in Settings (it's stored only in this file)
+  return { globalNetworkRoot: '', projects: [] };
 }
 
 /** Persist the app config after a minimal shape check. */
 export async function saveConfig(config: AppConfig): Promise<void> {
   if (typeof config?.globalNetworkRoot !== 'string' || !Array.isArray(config.projects)) {
     throw new Error('Refusing to save a malformed config');
+  }
+  if (config.globalNetworkRoot && !path.isAbsolute(config.globalNetworkRoot)) {
+    throw new Error(
+      `Network share must be a full path such as O:\\Shared or \\\\server\\share, not "${config.globalNetworkRoot}"`,
+    );
   }
   await writeJson(CONFIG_FILE, config);
 }
@@ -95,6 +99,10 @@ export async function getProjectContext(projectId: string): Promise<ProjectConte
 
 /** Fail fast with a clear message when the network share is offline or unmapped. */
 export async function assertShareReachable(config: AppConfig): Promise<void> {
+  // Also stops a blank root from resolving share paths relative to the app's working directory
+  if (!path.isAbsolute(config.globalNetworkRoot)) {
+    throw new Error('No network share folder is set on this machine. Choose one in Settings.');
+  }
   try {
     await fs.promises.access(config.globalNetworkRoot);
   } catch {

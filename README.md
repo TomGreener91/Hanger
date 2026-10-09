@@ -45,6 +45,8 @@ Commit this in each project's repo root. The app only writes it when you registe
 | Shared secrets / server backups                        | `<share root>\<remoteFolder>\secrets\` and `secrets\.history\`   |
 | Shared bookmarks                                       | `<share root>\<remoteFolder>\portal.json`                        |
 
+The share root is per machine and never in git: set it in **Settings** (sidebar) on each PC, typing a path or using Browse, so a work machine on `O:\...` and a dev machine on `\\server\share\...` can each point at their own folder. A machine with no config opens Settings on first launch. Only `remoteFolder` (the subfolder name under the root) comes from the committed `.envsync.json`, so it's the same for everyone.
+
 Older versions kept bookmarks as `links`/`syncedLinks` in `.envsync.json`; they're picked up once, after which those fields can be deleted.
 
 ## Security notes
