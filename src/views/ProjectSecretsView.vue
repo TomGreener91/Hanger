@@ -3,7 +3,7 @@
     <header class="page-header">
       <div>
         <div class="flex items-center gap-2">
-          <Boxes class="text-primary size-5" />
+          <Boxes class="text-primary-fg size-5" />
           <h2>Secrets Management</h2>
         </div>
         <p class="page-subtitle">
@@ -19,7 +19,7 @@
           @click="secretsStore.refresh(project.id)"
         >
           <RefreshCw
-            class="text-primary size-3.5"
+            class="text-primary-fg size-3.5"
             :class="{ 'animate-spin': secretsStore.isLoading }"
           />
           <span>Refresh</span>

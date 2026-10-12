@@ -4,9 +4,9 @@
       <span
         class="from-primary to-accent shadow-primary/30 flex size-8 items-center justify-center rounded-lg bg-linear-to-br text-white shadow-md"
       >
-        <KeyRound class="size-5" />
+        <FolderGit2 class="size-5" />
       </span>
-      <h1 class="border-primary border-b-2 pb-0.5">Secrets Management</h1>
+      <h1 class="border-primary border-b-2 pb-0.5">Projects</h1>
     </div>
 
     <div class="mb-6 flex items-center justify-between gap-4">
@@ -40,19 +40,18 @@
           <div class="flex items-start justify-between">
             <div class="flex items-center gap-3">
               <span
-                class="border-border bg-bg-base text-primary flex size-9 items-center justify-center rounded-lg border transition motion-safe:group-hover:scale-105"
+                class="border-border bg-bg-base text-primary-fg flex size-9 items-center justify-center rounded-lg border transition motion-safe:group-hover:scale-105"
               >
-                <KeyRound class="size-4" />
+                <FolderGit2 class="size-4" />
               </span>
               <div>
                 <!-- Stretched link: the whole card opens the project -->
                 <RouterLink
                   :to="{ name: 'project-overview', params: { projectId: project.id } }"
-                  class="text-text-strong focus-visible:after:ring-primary text-sm font-semibold tracking-tight after:absolute after:inset-0 after:rounded-xl focus-visible:outline-none focus-visible:after:ring-2"
+                  class="text-text-strong focus-visible:after:ring-primary-fg text-sm font-semibold tracking-tight after:absolute after:inset-0 after:rounded-xl focus-visible:outline-none focus-visible:after:ring-2"
                 >
                   {{ project.name }}
                 </RouterLink>
-                <p class="text-text-subtle text-[11px] font-medium">Secrets Management</p>
               </div>
             </div>
 
@@ -72,7 +71,7 @@
         </div>
 
         <div class="border-border text-text-main flex items-center gap-1.5 border-t pt-3 text-xs">
-          <Layers class="text-accent size-3.5" />
+          <Layers class="text-accent-fg size-3.5" />
           <span class="font-mono text-[11px]">\{{ project.remoteFolder || project.id }}</span>
         </div>
       </article>
@@ -82,7 +81,7 @@
 
 <script setup lang="ts">
   import { computed, ref } from 'vue';
-  import { FolderPlus, KeyRound, Layers, Search, Trash2 } from '@lucide/vue';
+  import { FolderGit2, FolderPlus, Layers, Search, Trash2 } from '@lucide/vue';
   import { useConfigStore } from '@/stores/config.store';
   import { useUiStore } from '@/stores/ui.store';
   import type { ProjectEntry } from '@/types';

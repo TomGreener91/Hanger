@@ -134,7 +134,7 @@
     />
   </svg>
 
-  <Globe v-else class="text-primary size-4" aria-hidden="true" />
+  <Globe v-else class="text-primary-fg size-4" aria-hidden="true" />
 </template>
 
 <script setup lang="ts">

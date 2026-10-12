@@ -1,0 +1,469 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-10-10T13:01:01.832Z",
+  "title": "Design System: Hangar",
+  "extensions": {
+    "colorMeta": {
+      "primary": {
+        "role": "primary",
+        "displayName": "Hangar Indigo",
+        "canonical": "oklch(48.7% 0.266 273.4)",
+        "tonalRamp": [
+          "oklch(15.0% 0.266 273.4)",
+          "oklch(26.4% 0.266 273.4)",
+          "oklch(37.9% 0.266 273.4)",
+          "oklch(49.3% 0.266 273.4)",
+          "oklch(60.7% 0.266 273.4)",
+          "oklch(72.1% 0.266 273.4)",
+          "oklch(83.6% 0.266 273.4)",
+          "oklch(95.0% 0.266 273.4)"
+        ]
+      },
+      "accent": {
+        "role": "secondary",
+        "displayName": "Signal Violet",
+        "canonical": "oklch(60.3% 0.298 314.1)",
+        "tonalRamp": [
+          "oklch(15.0% 0.298 314.1)",
+          "oklch(26.4% 0.298 314.1)",
+          "oklch(37.9% 0.298 314.1)",
+          "oklch(49.3% 0.298 314.1)",
+          "oklch(60.7% 0.298 314.1)",
+          "oklch(72.1% 0.298 314.1)",
+          "oklch(83.6% 0.298 314.1)",
+          "oklch(95.0% 0.298 314.1)"
+        ]
+      },
+      "primary-fg": {
+        "role": "primary",
+        "displayName": "Indigo Glow",
+        "canonical": "oklch(71.4% 0.156 285.1)",
+        "tonalRamp": [
+          "oklch(15.0% 0.156 285.1)",
+          "oklch(26.4% 0.156 285.1)",
+          "oklch(37.9% 0.156 285.1)",
+          "oklch(49.3% 0.156 285.1)",
+          "oklch(60.7% 0.156 285.1)",
+          "oklch(72.1% 0.156 285.1)",
+          "oklch(83.6% 0.156 285.1)",
+          "oklch(95.0% 0.156 285.1)"
+        ]
+      },
+      "accent-fg": {
+        "role": "secondary",
+        "displayName": "Violet Glow",
+        "canonical": "oklch(76.4% 0.177 314.9)",
+        "tonalRamp": [
+          "oklch(15.0% 0.177 314.9)",
+          "oklch(26.4% 0.177 314.9)",
+          "oklch(37.9% 0.177 314.9)",
+          "oklch(49.3% 0.177 314.9)",
+          "oklch(60.7% 0.177 314.9)",
+          "oklch(72.1% 0.177 314.9)",
+          "oklch(83.6% 0.177 314.9)",
+          "oklch(95.0% 0.177 314.9)"
+        ]
+      },
+      "success": {
+        "role": "tertiary",
+        "displayName": "Clear Green",
+        "canonical": "oklch(80.4% 0.231 148.3)",
+        "tonalRamp": [
+          "oklch(15.0% 0.231 148.3)",
+          "oklch(26.4% 0.231 148.3)",
+          "oklch(37.9% 0.231 148.3)",
+          "oklch(49.3% 0.231 148.3)",
+          "oklch(60.7% 0.231 148.3)",
+          "oklch(72.1% 0.231 148.3)",
+          "oklch(83.6% 0.231 148.3)",
+          "oklch(95.0% 0.231 148.3)"
+        ]
+      },
+      "warning": {
+        "role": "tertiary",
+        "displayName": "Caution Amber",
+        "canonical": "oklch(83.7% 0.164 84.4)",
+        "tonalRamp": [
+          "oklch(15.0% 0.164 84.4)",
+          "oklch(26.4% 0.164 84.4)",
+          "oklch(37.9% 0.164 84.4)",
+          "oklch(49.3% 0.164 84.4)",
+          "oklch(60.7% 0.164 84.4)",
+          "oklch(72.1% 0.164 84.4)",
+          "oklch(83.6% 0.164 84.4)",
+          "oklch(95.0% 0.164 84.4)"
+        ]
+      },
+      "danger": {
+        "role": "tertiary",
+        "displayName": "Alert Coral",
+        "canonical": "oklch(71.1% 0.166 22.2)",
+        "tonalRamp": [
+          "oklch(15.0% 0.166 22.2)",
+          "oklch(26.4% 0.166 22.2)",
+          "oklch(37.9% 0.166 22.2)",
+          "oklch(49.3% 0.166 22.2)",
+          "oklch(60.7% 0.166 22.2)",
+          "oklch(72.1% 0.166 22.2)",
+          "oklch(83.6% 0.166 22.2)",
+          "oklch(95.0% 0.166 22.2)"
+        ]
+      },
+      "bg-console": {
+        "role": "neutral",
+        "displayName": "Console Black",
+        "canonical": "oklch(16.7% 0.015 230.0)",
+        "tonalRamp": [
+          "#081014",
+          "#0e1b22",
+          "#12222b",
+          "#182d38",
+          "#1f3947",
+          "#274758",
+          "#4a7388",
+          "#bedae5"
+        ]
+      },
+      "bg-base": {
+        "role": "neutral",
+        "displayName": "Night Navy",
+        "canonical": "oklch(21.4% 0.023 232.9)",
+        "tonalRamp": [
+          "#081014",
+          "#0e1b22",
+          "#12222b",
+          "#182d38",
+          "#1f3947",
+          "#274758",
+          "#4a7388",
+          "#bedae5"
+        ]
+      },
+      "bg-subtle": {
+        "role": "neutral",
+        "displayName": "Deep Navy",
+        "canonical": "oklch(24.2% 0.028 234.2)",
+        "tonalRamp": [
+          "#081014",
+          "#0e1b22",
+          "#12222b",
+          "#182d38",
+          "#1f3947",
+          "#274758",
+          "#4a7388",
+          "#bedae5"
+        ]
+      },
+      "surface": {
+        "role": "neutral",
+        "displayName": "Panel Navy",
+        "canonical": "oklch(28.5% 0.034 232.5)",
+        "tonalRamp": [
+          "#081014",
+          "#0e1b22",
+          "#12222b",
+          "#182d38",
+          "#1f3947",
+          "#274758",
+          "#4a7388",
+          "#bedae5"
+        ]
+      },
+      "surface-hover": {
+        "role": "neutral",
+        "displayName": "Lifted Navy",
+        "canonical": "oklch(33.0% 0.040 233.4)",
+        "tonalRamp": [
+          "#081014",
+          "#0e1b22",
+          "#12222b",
+          "#182d38",
+          "#1f3947",
+          "#274758",
+          "#4a7388",
+          "#bedae5"
+        ]
+      },
+      "border": {
+        "role": "neutral",
+        "displayName": "Rivet Line",
+        "canonical": "oklch(38.1% 0.048 233.1)",
+        "tonalRamp": [
+          "#081014",
+          "#0e1b22",
+          "#12222b",
+          "#182d38",
+          "#1f3947",
+          "#274758",
+          "#4a7388",
+          "#bedae5"
+        ]
+      },
+      "border-strong": {
+        "role": "neutral",
+        "displayName": "Control Edge",
+        "canonical": "oklch(53.4% 0.056 231.5)",
+        "tonalRamp": [
+          "#081014",
+          "#0e1b22",
+          "#12222b",
+          "#182d38",
+          "#1f3947",
+          "#274758",
+          "#4a7388",
+          "#bedae5"
+        ]
+      },
+      "text-strong": {
+        "role": "neutral",
+        "displayName": "White",
+        "canonical": "oklch(100.0% 0.000 89.9)",
+        "tonalRamp": [
+          "#081014",
+          "#0e1b22",
+          "#12222b",
+          "#182d38",
+          "#1f3947",
+          "#274758",
+          "#4a7388",
+          "#bedae5"
+        ]
+      },
+      "text-main": {
+        "role": "neutral",
+        "displayName": "Mist",
+        "canonical": "oklch(87.1% 0.033 223.5)",
+        "tonalRamp": [
+          "#081014",
+          "#0e1b22",
+          "#12222b",
+          "#182d38",
+          "#1f3947",
+          "#274758",
+          "#4a7388",
+          "#bedae5"
+        ]
+      },
+      "text-muted": {
+        "role": "neutral",
+        "displayName": "Faded Mist",
+        "canonical": "color-mix(in oklab, #bedae5 70%, transparent)",
+        "tonalRamp": [
+          "#081014",
+          "#0e1b22",
+          "#12222b",
+          "#182d38",
+          "#1f3947",
+          "#274758",
+          "#4a7388",
+          "#bedae5"
+        ]
+      },
+      "text-subtle": {
+        "role": "neutral",
+        "displayName": "Faded Mist",
+        "canonical": "color-mix(in oklab, #bedae5 68%, transparent)",
+        "tonalRamp": [
+          "#081014",
+          "#0e1b22",
+          "#12222b",
+          "#182d38",
+          "#1f3947",
+          "#274758",
+          "#4a7388",
+          "#bedae5"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Page titles in page headers."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Section headings inside a page."
+      },
+      "title-small": {
+        "displayName": "Title Small",
+        "purpose": "Card and dialog titles, the wordmark."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Nearly all UI text."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Uppercase section labels."
+      },
+      "badge": {
+        "displayName": "Badge",
+        "purpose": "Status and type badges only."
+      },
+      "mono": {
+        "displayName": "Mono",
+        "purpose": "Paths, keys, values and console output."
+      }
+    },
+    "shadows": [
+      {
+        "name": "primary-glow",
+        "value": "0 4px 6px -1px rgb(63 50 241 / 0.3), 0 2px 4px -2px rgb(63 50 241 / 0.3)",
+        "purpose": "Under the gradient primary button so it reads as lit."
+      },
+      {
+        "name": "active-nudge",
+        "value": "0 1px 2px 0 rgb(0 0 0 / 0.05)",
+        "purpose": "The active sidebar nav item."
+      },
+      {
+        "name": "dialog-float",
+        "value": "0 25px 50px -12px rgb(0 0 0 / 0.25)",
+        "purpose": "Modal dialogs, over an 80% black blurred backdrop."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease-standard",
+        "value": "cubic-bezier(0.4, 0, 0.2, 1) 150ms",
+        "purpose": "Default transition for hover, focus and colour changes."
+      },
+      {
+        "name": "dialog-enter",
+        "value": "fade-in + zoom-in from 95%, 150ms",
+        "purpose": "Dialog entrance; removed under prefers-reduced-motion."
+      },
+      {
+        "name": "press",
+        "value": "scale(0.98)",
+        "purpose": "Primary button active state, motion-safe only."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "window-min",
+        "value": "900px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Gradient main action, e.g. Sync all.",
+      "html": "<button class=\"ds-btn-primary\">Sync all</button>",
+      "css": ".ds-btn-primary { display: inline-flex; align-items: center; gap: 6px; border-radius: 8px; font: 600 12px/16px -apple-system, 'Segoe UI', sans-serif; cursor: pointer; transition: all 150ms cubic-bezier(0.4, 0, 0.2, 1); padding: 6px 14px; border: 0; color: #fff; background: linear-gradient(to right, var(--color-primary, #3f32f1), var(--color-accent, #be02f8)); box-shadow: 0 4px 6px -1px rgb(63 50 241 / 0.3), 0 2px 4px -2px rgb(63 50 241 / 0.3); } .ds-btn-primary:hover { opacity: 0.95; } .ds-btn-primary:active { transform: scale(0.98); } .ds-btn-primary:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--color-primary-fg, #9a92ff); }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Default for most actions.",
+      "html": "<button class=\"ds-btn-secondary\">Refresh</button>",
+      "css": ".ds-btn-secondary { display: inline-flex; align-items: center; gap: 6px; border-radius: 8px; font: 600 12px/16px -apple-system, 'Segoe UI', sans-serif; cursor: pointer; transition: all 150ms cubic-bezier(0.4, 0, 0.2, 1); padding: 6px 12px; font-weight: 500; color: var(--color-text-main, #bedae5); background: var(--color-surface, #182d38); border: 1px solid var(--color-border, #274758); } .ds-btn-secondary:hover { color: #fff; background: var(--color-surface-hover, #1f3947); } .ds-btn-secondary:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--color-primary-fg, #9a92ff); }"
+    },
+    {
+      "name": "Danger Button",
+      "kind": "button",
+      "refersTo": "button-danger",
+      "description": "Destructive actions only.",
+      "html": "<button class=\"ds-btn-danger\">Delete file</button>",
+      "css": ".ds-btn-danger { display: inline-flex; align-items: center; gap: 6px; border-radius: 8px; font: 600 12px/16px -apple-system, 'Segoe UI', sans-serif; cursor: pointer; transition: all 150ms cubic-bezier(0.4, 0, 0.2, 1); padding: 4px 12px; border: 0; color: #fff; background: rgb(248 113 113 / 0.8); } .ds-btn-danger:hover { background: var(--color-danger, #f87171); } .ds-btn-danger:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--color-primary-fg, #9a92ff); }"
+    },
+    {
+      "name": "Text Input",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "All single-line fields.",
+      "html": "<input class=\"ds-input\" placeholder=\"Z:\\Development_Envs\">",
+      "css": ".ds-input { width: 280px; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--color-border-strong, #4a7388); background: var(--color-bg-base, #0e1b22); color: #fff; font: 12px/16px -apple-system, 'Segoe UI', sans-serif; } .ds-input::placeholder { color: rgb(190 218 229 / 0.68); } .ds-input:focus { outline: none; border-color: var(--color-primary, #3f32f1); box-shadow: 0 0 0 1px var(--color-primary-fg, #9a92ff); }"
+    },
+    {
+      "name": "Sidebar Nav",
+      "kind": "nav",
+      "refersTo": "nav-item-active",
+      "description": "Project section navigation.",
+      "html": "<nav class=\"ds-nav\"><a class=\"ds-nav-item\" href=\"#\">Overview</a><a class=\"ds-nav-item ds-active\" href=\"#\" aria-current=\"page\">Secrets</a><a class=\"ds-nav-item\" href=\"#\">Scripts</a></nav>",
+      "css": ".ds-nav { width: 208px; padding: 8px; display: flex; flex-direction: column; gap: 4px; background: var(--color-bg-base, #0e1b22); } .ds-nav-item { padding: 8px 12px; border-radius: 8px; font: 500 12px/16px -apple-system, 'Segoe UI', sans-serif; color: var(--color-text-main, #bedae5); text-decoration: none; transition: all 150ms; } .ds-nav-item:hover { color: #fff; background: rgb(24 45 56 / 0.5); } .ds-nav-item:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--color-primary-fg, #9a92ff); } .ds-nav-item.ds-active { color: #fff; font-weight: 600; background: var(--color-surface, #182d38); box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05); }"
+    },
+    {
+      "name": "Status Badges",
+      "kind": "chip",
+      "refersTo": "badge",
+      "description": "Fixed sync-state vocabulary; colour plus label.",
+      "html": "<span class=\"ds-badge ds-ok\">In Sync</span> <span class=\"ds-badge ds-push\">Local Ahead</span> <span class=\"ds-badge ds-pull\">Server Ahead</span> <span class=\"ds-badge ds-both\">Both Changed</span>",
+      "css": ".ds-badge { display: inline-block; padding: 2px 8px; border-radius: 4px; border: 1px solid; font: 500 10px/14px -apple-system, 'Segoe UI', sans-serif; } .ds-ok { color: #05e560; background: rgb(5 229 96 / 0.15); border-color: rgb(5 229 96 / 0.3); } .ds-push { color: #dc8cff; background: rgb(190 2 248 / 0.15); border-color: rgb(190 2 248 / 0.3); } .ds-pull { color: #bedae5; background: rgb(63 50 241 / 0.2); border-color: rgb(63 50 241 / 0.4); } .ds-both { color: #fbbf24; background: rgb(251 191 36 / 0.15); border-color: rgb(251 191 36 / 0.3); }"
+    },
+    {
+      "name": "Card",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "Default container for files, settings groups and projects.",
+      "html": "<div class=\"ds-card\"><div class=\"ds-card-title\">.env</div><div class=\"ds-card-path\">apps/backend/.env.development</div></div>",
+      "css": ".ds-card { width: 300px; padding: 16px; border-radius: 12px; background: var(--color-surface, #182d38); border: 1px solid var(--color-border, #274758); transition: border-color 150ms; } .ds-card:hover { border-color: rgb(63 50 241 / 0.5); } .ds-card-title { color: #fff; font: 600 14px/20px -apple-system, 'Segoe UI', sans-serif; } .ds-card-path { margin-top: 4px; color: rgb(190 218 229 / 0.7); font: 12px/16px ui-monospace, Consolas, monospace; }"
+    },
+    {
+      "name": "Brand Tile",
+      "kind": "custom",
+      "refersTo": "brand-tile",
+      "description": "Hangar mark in the top bar, beside the wordmark.",
+      "html": "<span class=\"ds-brand\"><span class=\"ds-brand-tile\"><svg viewBox=\"0 0 512 512\" width=\"24\" height=\"24\" fill=\"currentColor\" aria-hidden=\"true\"><path fill-rule=\"evenodd\" d=\"M56 448V224A200 152 0 0 1 456 224V448ZM144 448V208h80v80h64v-80h80v240h-80v-88h-64v88Z\"/></svg></span><span class=\"ds-brand-word\">Hangar</span></span>",
+      "css": ".ds-brand { display: inline-flex; align-items: center; gap: 10px; } .ds-brand-tile { display: flex; width: 24px; height: 24px; border-radius: 4px; color: #fff; background: linear-gradient(to bottom right, var(--color-primary, #3f32f1), var(--color-accent, #be02f8)); box-shadow: 0 1px 3px 0 rgb(63 50 241 / 0.3); } .ds-brand-word { color: #fff; font: 700 14px/20px -apple-system, 'Segoe UI', sans-serif; letter-spacing: -0.025em; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Night Hangar",
+    "overview": "Hangar is a quiet, dark workshop. The shell is layered navy, like a hangar after hours, and colour arrives only where something needs attention. The indigo-to-violet gradient is the floodlight: it marks the brand and the main action. Status colours report the state of a file, and almost everything else stays navy and mist.\n\nThe app is dense on purpose. Developers come to it between other tools, so text runs small (12px body) and panels sit edge to edge under one fixed top bar and sidebar. Paths, keys and values are shown in monospace so they can be read and copied exactly. The system is dark only, and a site-wide redesign is deferred (see PRODUCT.md). Until then this file records the incumbent system, and new work should extend it rather than restyle it.",
+    "keyCharacteristics": [
+      "Dark only: five navy steps from console black to hover navy carry all the depth.",
+      "One brand gradient (indigo to violet), saved for the mark and primary actions.",
+      "Compact type: system sans at 12px for body, and monospace for anything the user might copy.",
+      "Status is colour-coded and always has a text label.",
+      "Gently rounded corners (8px on controls, 12px on cards) with hairline navy borders."
+    ],
+    "rules": [
+      {
+        "name": "The Glow-For-Text Rule",
+        "body": "Hangar Indigo and Signal Violet are fills only. Any text, icon or focus ring in those hues uses the glow variant (primary-fg, accent-fg), which passes AA on every navy surface.",
+        "section": "colors"
+      },
+      {
+        "name": "The Floodlight Rule",
+        "body": "The indigo-to-violet gradient belongs to the brand mark and primary-action buttons. It is never a background for cards, headers or page sections.",
+        "section": "colors"
+      },
+      {
+        "name": "The Status Vocabulary Rule",
+        "body": "Sync state colours are fixed: green means in sync, amber means both changed, violet means local is ahead (push), indigo means the server is ahead (pull), and mist means missing locally. A status is always a coloured badge or dot plus a text label, never colour alone.",
+        "section": "colors"
+      },
+      {
+        "name": "The Monospace-Is-Data Rule",
+        "body": "If a user might copy it, compare it or type it into a terminal, it is set in monospace. Interface chrome never is.",
+        "section": "typography"
+      },
+      {
+        "name": "The Tonal Stack Rule",
+        "body": "To raise something, move it one navy step up and give it a Rivet Line border. Reach for a shadow only when it floats (dialogs) or carries the brand light (primary actions).",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do use primary-fg (#9a92ff) or accent-fg (#dc8cff) whenever indigo or violet appears as text, an icon or a focus ring.",
+      "Do give every form-control border the Control Edge colour (#4a7388) so it holds 3:1 against its fill.",
+      "Do show every sync state as a colour plus a text label, using the fixed status vocabulary.",
+      "Do keep interactive targets at 24px or more and give every control the 2px Indigo Glow focus ring.",
+      "Do set paths, keys, values and console output in monospace.",
+      "Do wrap decorative motion so it stops under `prefers-reduced-motion`. Spinners may stay."
+    ],
+    "donts": [
+      "Don't add a light theme. The app is dark only.",
+      "Don't introduce new brand hues or restyle surfaces ahead of the planned redesign. Extend the existing tokens.",
+      "Don't use the indigo-to-violet gradient as a background for cards, headers or page sections.",
+      "Don't put Hangar Indigo (#3f32f1) or Signal Violet (#be02f8) on text.",
+      "Don't use Alert Coral for sync states. It means destructive or failed.",
+      "Don't bring back the old key-icon tile or the \"CD\" monogram. The Hangar mark is the only logo."
+    ]
+  }
+}

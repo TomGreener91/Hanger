@@ -3,7 +3,7 @@
     <header class="page-header">
       <div>
         <div class="flex items-center gap-2">
-          <LayoutDashboard class="text-primary size-5" />
+          <LayoutDashboard class="text-primary-fg size-5" />
           <h2>Project Overview</h2>
         </div>
         <p class="page-subtitle">
@@ -16,7 +16,7 @@
         :disabled="isLoadingGit"
         @click="refreshAll"
       >
-        <RefreshCw class="text-primary size-3.5" :class="{ 'animate-spin': isLoadingGit }" />
+        <RefreshCw class="text-primary-fg size-3.5" :class="{ 'animate-spin': isLoadingGit }" />
         <span>Refresh</span>
       </button>
     </header>
@@ -28,7 +28,7 @@
           <button
             v-for="action in launchActions"
             :key="action.label"
-            class="group focus-visible:ring-primary flex cursor-pointer items-center gap-3 rounded-xl border p-3.5 text-start transition focus-visible:ring-2 focus-visible:outline-none"
+            class="group focus-visible:ring-primary-fg flex cursor-pointer items-center gap-3 rounded-xl border p-3.5 text-start transition focus-visible:ring-2 focus-visible:outline-none"
             :class="
               action.isFeatured
                 ? 'border-primary/50 from-primary/20 to-accent/20 hover:border-accent bg-linear-to-r hover:brightness-110'
@@ -59,7 +59,7 @@
       <section class="card space-y-3 p-4" aria-labelledby="git-heading">
         <div class="flex items-center justify-between">
           <div class="flex items-center gap-2">
-            <GitBranch class="text-primary size-4" />
+            <GitBranch class="text-primary-fg size-4" />
             <h3 id="git-heading" class="text-xs tracking-wider uppercase">Git Repository Status</h3>
           </div>
           <span
@@ -71,7 +71,7 @@
           </span>
           <span
             v-else
-            class="border-accent/30 bg-accent/10 text-accent inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium"
+            class="border-accent/30 bg-accent/10 text-accent-fg inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium"
           >
             <AlertCircle class="size-3.5" />
             <span>
@@ -162,7 +162,7 @@
       label: 'Open Terminal',
       detail: 'PowerShell in project root',
       icon: Terminal,
-      iconClass: 'text-primary',
+      iconClass: 'text-primary-fg',
       run: () => portalService.openTerminal(project.localPath),
     },
     {
@@ -176,14 +176,14 @@
           label: 'Remote Share',
           detail: remoteSharePath.value,
           icon: Share2,
-          iconClass: 'text-accent',
+          iconClass: 'text-accent-fg',
           run: () => portalService.openPath(remoteSharePath.value),
         }
       : {
           label: 'Remote Share',
           detail: 'Not set on this machine — click to choose',
           icon: Share2,
-          iconClass: 'text-accent',
+          iconClass: 'text-accent-fg',
           run: () => Promise.resolve((uiStore.isSettingsOpen = true)),
         },
   ]);

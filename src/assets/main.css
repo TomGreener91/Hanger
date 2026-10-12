@@ -18,6 +18,8 @@
   --color-brand-mist: #bedae5;
   --color-brand-indigo: #3f32f1;
   --color-brand-violet: #be02f8;
+  --color-brand-indigo-light: #9a92ff;
+  --color-brand-violet-light: #dc8cff;
   --color-brand-green: #05e560;
   --color-brand-amber: #fbbf24;
   --color-brand-red: #f87171;
@@ -25,6 +27,10 @@
   /* Semantic / Generic Colors */
   --color-primary: var(--color-brand-indigo);
   --color-accent: var(--color-brand-violet);
+
+  /* Fills use primary/accent; text, icons and focus rings use the -fg variants (WCAG AA on every surface) */
+  --color-primary-fg: var(--color-brand-indigo-light);
+  --color-accent-fg: var(--color-brand-violet-light);
   --color-success: var(--color-brand-green);
   --color-warning: var(--color-brand-amber);
   --color-danger: var(--color-brand-red);
@@ -36,16 +42,19 @@
   --color-surface: var(--color-brand-navy-800);
   --color-surface-hover: var(--color-brand-navy-750);
   --color-border: var(--color-brand-navy-700);
+
+  /* Form-control edges need 3:1 against their background (WCAG 1.4.11) */
+  --color-border-strong: #4a7388;
   --color-text-strong: #fff;
   --color-text-main: var(--color-brand-mist);
   --color-text-muted: color-mix(in oklab, var(--color-brand-mist) 70%, transparent);
-  --color-text-subtle: color-mix(in oklab, var(--color-brand-mist) 50%, transparent);
+  --color-text-subtle: color-mix(in oklab, var(--color-brand-mist) 68%, transparent);
   --font-sans: -apple-system, blinkmacsystemfont, 'Segoe UI', roboto, helvetica, arial, sans-serif;
 }
 
 @layer base {
   body {
-    @apply bg-bg-base text-text-main overflow-hidden font-sans antialiased select-none;
+    @apply bg-bg-base text-text-main overflow-hidden font-sans antialiased;
   }
 
   h1 {
@@ -58,6 +67,11 @@
 
   h3 {
     @apply text-text-strong text-sm font-semibold;
+  }
+
+  ::selection {
+    background-color: color-mix(in oklab, var(--color-primary) 60%, transparent);
+    color: var(--color-text-strong);
   }
 
   ::-webkit-scrollbar {
@@ -81,7 +95,7 @@
 
 /* A utility (not a component class) so the button variants below can @apply it */
 @utility btn {
-  @apply focus-visible:ring-primary inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50;
+  @apply focus-visible:ring-primary-fg inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50;
 }
 
 @layer components {
@@ -102,19 +116,19 @@
   }
 
   .icon-btn {
-    @apply text-text-subtle hover:bg-surface-hover hover:text-text-strong focus-visible:ring-primary cursor-pointer rounded-md p-1.5 transition focus-visible:ring-2 focus-visible:outline-none;
+    @apply text-text-subtle hover:bg-surface-hover hover:text-text-strong focus-visible:ring-primary-fg cursor-pointer rounded-md p-1.5 transition focus-visible:ring-2 focus-visible:outline-none;
   }
 
   .nav-item {
-    @apply focus-visible:ring-primary flex w-full cursor-pointer items-center gap-2.5 rounded-lg border-s-3 px-3 py-2 font-medium transition focus-visible:ring-2 focus-visible:outline-none;
+    @apply focus-visible:ring-primary-fg flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-3 py-2 font-medium transition focus-visible:ring-2 focus-visible:outline-none;
   }
 
   .nav-item-active {
-    @apply border-accent bg-surface text-text-strong shadow-xs;
+    @apply bg-surface text-text-strong font-semibold shadow-xs;
   }
 
   .nav-item-idle {
-    @apply text-text-main hover:bg-surface/50 hover:text-text-strong border-transparent;
+    @apply text-text-main hover:bg-surface/50 hover:text-text-strong;
   }
 
   .card {
@@ -122,7 +136,7 @@
   }
 
   .input {
-    @apply border-border bg-bg-base text-text-strong placeholder:text-text-subtle focus:border-primary focus:ring-primary w-full rounded-lg border px-3 py-2 text-xs focus:ring-1 focus:outline-none;
+    @apply border-border-strong bg-bg-base text-text-strong placeholder:text-text-subtle focus:border-primary focus:ring-primary-fg w-full rounded-lg border px-3 py-2 text-xs focus:ring-1 focus:outline-none;
   }
 
   .page-header {
@@ -153,7 +167,7 @@
 .markdown-body {
   --tw-prose-invert-body: var(--color-text-main);
   --tw-prose-invert-headings: var(--color-text-strong);
-  --tw-prose-invert-links: var(--color-primary);
+  --tw-prose-invert-links: var(--color-primary-fg);
   --tw-prose-invert-code: var(--color-text-main);
   --tw-prose-invert-pre-bg: var(--color-bg-console);
   --tw-prose-invert-bullets: var(--color-text-subtle);
@@ -161,4 +175,12 @@
   --tw-prose-invert-quote-borders: var(--color-primary);
   --tw-prose-invert-th-borders: var(--color-border);
   --tw-prose-invert-td-borders: var(--color-border);
+}
+
+/* Keep spinners (progress feedback) but drop decorative entrance and pulse motion */
+@media (prefers-reduced-motion: reduce) {
+  .animate-in,
+  .animate-pulse {
+    animation: none;
+  }
 }

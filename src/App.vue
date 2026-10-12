@@ -16,12 +16,11 @@
 </template>
 
 <script setup lang="ts">
-  import { onMounted } from 'vue';
+  import { defineAsyncComponent, onMounted } from 'vue';
   import { useRoute, useRouter } from 'vue-router';
   import AppNavbar from '@/components/AppNavbar.vue';
   import NoticeBanner from '@/components/NoticeBanner.vue';
   import ProjectSidebar from '@/components/ProjectSidebar.vue';
-  import DiffModal from '@/components/DiffModal.vue';
   import HubConflictModal from '@/components/HubConflictModal.vue';
   import AddProjectModal from '@/components/AddProjectModal.vue';
   import SettingsModal from '@/components/SettingsModal.vue';
@@ -29,6 +28,9 @@
   import { useSecretsStore } from '@/stores/secrets.store';
   import { useHubStore } from '@/stores/hub.store';
   import { useUiStore } from '@/stores/ui.store';
+
+  // Loaded on first use so the diff library stays out of the startup bundle
+  const DiffModal = defineAsyncComponent(() => import('@/components/DiffModal.vue'));
 
   const configStore = useConfigStore();
   const secretsStore = useSecretsStore();

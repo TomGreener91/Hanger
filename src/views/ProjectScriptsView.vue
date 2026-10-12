@@ -3,7 +3,7 @@
     <header class="page-header">
       <div>
         <div class="flex items-center gap-2">
-          <Terminal class="text-primary size-5" />
+          <Terminal class="text-primary-fg size-5" />
           <h2>Project Run Scripts</h2>
         </div>
         <p class="text-text-muted mt-1 text-xs">
@@ -11,14 +11,14 @@
         </p>
       </div>
       <button class="btn-secondary" title="Reload package.json scripts" @click="loadScripts">
-        <RefreshCw class="text-primary size-3.5" :class="{ 'animate-spin': isLoadingScripts }" />
+        <RefreshCw class="text-primary-fg size-3.5" :class="{ 'animate-spin': isLoadingScripts }" />
         <span>Refresh</span>
       </button>
     </header>
 
-    <div class="flex flex-1 flex-col overflow-hidden lg:flex-row">
+    <div class="flex flex-1 flex-col overflow-hidden md:flex-row">
       <section
-        class="border-border w-full space-y-2.5 overflow-y-auto border-b p-4 lg:w-96 lg:border-e lg:border-b-0"
+        class="border-border w-full space-y-2.5 overflow-y-auto border-b p-4 md:w-72 md:border-e md:border-b-0 lg:w-96"
         aria-labelledby="scripts-heading"
       >
         <h3 id="scripts-heading" class="section-label mb-2 px-1 text-[11px]">
@@ -39,7 +39,7 @@
         >
           <div class="flex items-center justify-between">
             <span class="flex items-center gap-2">
-              <FileCode2 class="text-primary size-4" />
+              <FileCode2 class="text-primary-fg size-4" />
               <span class="text-text-strong font-mono text-sm font-semibold">{{
                 script.name
               }}</span>

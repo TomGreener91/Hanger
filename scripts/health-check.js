@@ -55,9 +55,14 @@ const runCommand = (command) => {
 
 // Invokes a binary directly (bypassing npm's script banner) so tool output can be
 // parsed as clean JSON instead of scraped from decorated CLI text.
+// Windows only runs .cmd shims (node_modules/.bin/*.cmd, npm.cmd) through a shell since Node's
+// CVE-2024-27980 fix, so execFile without one fails with spawn EINVAL. All args here are fixed.
+const isWindows = process.platform === 'win32';
 const execCapture = (command, args) =>
   new Promise((resolve) => {
-    execFile(command, args, { cwd: rootDir, maxBuffer: MAX_BUFFER }, (error, stdout, stderr) => {
+    const file = isWindows ? `"${command}"` : command;
+    const options = { cwd: rootDir, maxBuffer: MAX_BUFFER, shell: isWindows };
+    execFile(file, args, options, (error, stdout, stderr) => {
       resolve({ success: !error, stdout: stdout ?? '', stderr: stderr ?? '', error });
     });
   });
@@ -409,6 +414,15 @@ const DEPCHECK_IGNORES = [
   'prettier-plugin-tailwindcss',
   // only used by the Plugin/Library template variants under .templateScripts/templates
   'vite-plugin-dts',
+  // git hooks: run by .husky/pre-commit and .husky/commit-msg, configured in commitlint.config.js
+  '@commitlint/cli',
+  '@commitlint/config-conventional',
+  'lint-staged',
+  // Electron Forge makers, referenced by name only in forge.config.cjs
+  '@electron-forge/maker-deb',
+  '@electron-forge/maker-rpm',
+  '@electron-forge/maker-squirrel',
+  '@electron-forge/maker-zip',
 ];
 
 /** Flags dependencies that are declared-but-unused or used-but-undeclared. */

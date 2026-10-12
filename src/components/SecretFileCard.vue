@@ -5,7 +5,7 @@
       :class="{ 'border-border border-b': isExpanded }"
     >
       <button
-        class="flex min-w-0 flex-1 cursor-pointer items-center gap-3 text-start focus-visible:outline-none"
+        class="focus-visible:ring-primary-fg flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-md py-0.5 text-start focus-visible:ring-2 focus-visible:outline-none"
         :aria-expanded="isExpanded"
         @click="isExpanded = !isExpanded"
       >
@@ -13,7 +13,7 @@
           :is="isExpanded ? ChevronDown : ChevronRight"
           class="text-text-subtle size-4 shrink-0"
         />
-        <FileCode2 class="text-primary size-4 shrink-0" />
+        <FileCode2 class="text-primary-fg size-4 shrink-0" />
         <span class="text-text-strong truncate font-mono text-sm font-bold tracking-tight">
           {{ file.relativePath }}
         </span>
@@ -28,7 +28,7 @@
       <div class="flex shrink-0 items-center gap-2">
         <button
           v-if="file.status !== 'IN_SYNC'"
-          class="icon-btn hover:text-accent"
+          class="icon-btn hover:text-accent-fg"
           aria-label="Inspect raw diff"
           title="Inspect raw diff"
           @click="secretsStore.openDiff(file.relativePath)"
@@ -36,7 +36,7 @@
           <GitCompare class="size-3.5" />
         </button>
         <button
-          :class="isInSync ? 'btn-secondary py-1' : 'btn-primary py-1'"
+          :class="isInSync ? 'btn-secondary py-1' : 'btn-solid py-1'"
           :disabled="secretsStore.isSyncing || (!file.localExists && !file.remoteExists)"
           :title="isInSync ? 'Already in sync (click to re-sync)' : 'Sync changes both ways'"
           @click="secretsStore.syncFile(file.relativePath, 'sync')"
@@ -52,10 +52,10 @@
         <span class="text-text-subtle font-mono text-[11px]">/ {{ file.relativePath }}</span>
         <div class="flex items-center gap-2">
           <button class="btn-secondary py-1" @click="isRevealingAll = !isRevealingAll">
-            <component :is="isRevealingAll ? EyeOff : Eye" class="text-primary size-3.5" />
+            <component :is="isRevealingAll ? EyeOff : Eye" class="text-primary-fg size-3.5" />
             <span>{{ isRevealingAll ? 'Hide All' : 'Reveal All' }}</span>
           </button>
-          <button class="btn-primary py-1" @click="addForm.isOpen = true">
+          <button class="btn-secondary py-1" @click="addForm.isOpen = true">
             <Plus class="size-3.5" />
             <span>Add Variable</span>
           </button>
@@ -91,10 +91,10 @@
         <table class="w-full border-collapse text-start text-xs">
           <thead>
             <tr class="border-border bg-bg-subtle text-text-muted border-b font-medium">
-              <th class="w-2/5 px-3 py-2 text-start">Name</th>
-              <th class="px-3 py-2 text-start">Value</th>
-              <th class="w-28 px-3 py-2 text-center">Status</th>
-              <th class="w-16 px-3 py-2 text-end">Delete</th>
+              <th scope="col" class="w-2/5 px-3 py-2 text-start">Name</th>
+              <th scope="col" class="px-3 py-2 text-start">Value</th>
+              <th scope="col" class="w-28 px-3 py-2 text-center">Status</th>
+              <th scope="col" class="w-16 px-3 py-2 text-end">Delete</th>
             </tr>
           </thead>
           <tbody class="divide-border/50 divide-y">
@@ -105,7 +105,7 @@
             >
               <td class="px-3 py-2">
                 <span class="flex items-center gap-2">
-                  <KeyRound class="text-primary size-3.5 shrink-0" />
+                  <KeyRound class="text-primary-fg size-3.5 shrink-0" />
                   <span class="text-text-strong font-bold tracking-tight select-text">
                     {{ secret.key }}
                   </span>
@@ -119,21 +119,26 @@
                   >
                     {{ valueOf(secret) }}
                   </span>
-                  <span v-else class="text-text-subtle tracking-widest select-none">
+                  <span
+                    v-else
+                    class="text-text-subtle tracking-widest select-none"
+                    aria-label="Hidden value"
+                    role="img"
+                  >
                     ••••••••••••••••••••
                   </span>
                   <span
                     class="flex shrink-0 items-center gap-1 opacity-0 transition group-focus-within:opacity-100 group-hover:opacity-100"
                   >
                     <button
-                      class="icon-btn p-1"
+                      class="icon-btn"
                       :aria-label="`${isRevealed(secret.key) ? 'Hide' : 'Reveal'} ${secret.key}`"
                       @click="toggleReveal(secret.key)"
                     >
                       <component :is="isRevealed(secret.key) ? EyeOff : Eye" class="size-3.5" />
                     </button>
                     <button
-                      class="icon-btn p-1"
+                      class="icon-btn"
                       :aria-label="`Copy ${secret.key}`"
                       @click="copyValue(secret)"
                     >
@@ -158,7 +163,7 @@
               </td>
               <td class="px-3 py-2 text-end">
                 <button
-                  class="icon-btn hover:bg-danger/10 hover:text-danger p-1"
+                  class="icon-btn hover:bg-danger/10 hover:text-danger"
                   :aria-label="`Remove ${secret.key}`"
                   title="Remove from local file (applied to the server on next Sync)"
                   @click="removeVariable(secret.key)"
@@ -220,12 +225,12 @@
 
   const STATUS_BADGES: Record<SyncStatus, { label: string; class: string }> = {
     IN_SYNC: { label: 'In Sync', class: 'border-success/30 bg-success/15 text-success' },
-    LOCAL_AHEAD: { label: 'Local Ahead', class: 'border-accent/30 bg-accent/15 text-accent' },
+    LOCAL_AHEAD: { label: 'Local Ahead', class: 'border-accent/30 bg-accent/15 text-accent-fg' },
     REMOTE_AHEAD: {
       label: 'Server Ahead',
       class: 'border-primary/40 bg-primary/20 text-text-main',
     },
-    LOCAL_ONLY: { label: 'Not on Server', class: 'border-accent/30 bg-accent/15 text-accent' },
+    LOCAL_ONLY: { label: 'Not on Server', class: 'border-accent/30 bg-accent/15 text-accent-fg' },
     REMOTE_ONLY: {
       label: 'Missing Locally',
       class: 'border-text-main/30 bg-text-main/15 text-text-main',
@@ -245,13 +250,13 @@
     DIFFERS: {
       label: 'Differs',
       title: 'Value differs from the network share',
-      text: 'text-accent',
+      text: 'text-accent-fg',
       dot: 'bg-accent',
     },
     LOCAL_ONLY: {
       label: 'Local',
       title: 'Exists locally only',
-      text: 'text-primary',
+      text: 'text-primary-fg',
       dot: 'bg-primary',
     },
     REMOTE_ONLY: {

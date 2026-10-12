@@ -6,7 +6,7 @@
     @close="hubStore.dismissConflicts()"
   >
     <template #icon>
-      <span class="border-accent/30 bg-accent/20 text-accent rounded-lg border p-2">
+      <span class="border-accent/30 bg-accent/20 text-accent-fg rounded-lg border p-2">
         <AlertCircle class="size-4" />
       </span>
     </template>
@@ -22,14 +22,16 @@
           <span class="text-text-strong font-mono text-xs font-semibold">
             Bookmark: {{ conflict.local?.title || conflict.remote?.title }}
           </span>
-          <span class="badge border-accent/30 bg-accent/20 text-accent">Conflicting Changes</span>
+          <span class="badge border-accent/30 bg-accent/20 text-accent-fg"
+            >Conflicting Changes</span
+          >
         </div>
 
         <div class="grid grid-cols-2 gap-3">
           <button
             v-for="side in SIDES"
             :key="side.choice"
-            class="focus-visible:ring-primary flex cursor-pointer flex-col justify-between rounded-lg border p-3 text-start transition focus-visible:ring-2 focus-visible:outline-none"
+            class="focus-visible:ring-primary-fg flex cursor-pointer flex-col justify-between rounded-lg border p-3 text-start transition focus-visible:ring-2 focus-visible:outline-none"
             :class="decisionFor(conflict.id) === side.choice ? side.activeClass : IDLE_CLASS"
             :aria-pressed="decisionFor(conflict.id) === side.choice"
             @click="decisions[conflict.id] = side.choice"
@@ -73,7 +75,7 @@
           <button
             class="hover:text-text-strong flex cursor-pointer items-center gap-1 text-[11px] transition"
             :class="
-              decisionFor(conflict.id) === 'both' ? 'text-accent font-bold' : 'text-text-muted'
+              decisionFor(conflict.id) === 'both' ? 'text-accent-fg font-bold' : 'text-text-muted'
             "
             :aria-pressed="decisionFor(conflict.id) === 'both'"
             @click="decisions[conflict.id] = 'both'"
@@ -119,7 +121,7 @@
       actionText: 'Keep Local Changes',
       activeClass: 'border-primary bg-primary/15 shadow-xs',
       checkClass: 'bg-primary text-white',
-      actionClass: 'text-primary',
+      actionClass: 'text-primary-fg',
     },
     {
       choice: 'remote',

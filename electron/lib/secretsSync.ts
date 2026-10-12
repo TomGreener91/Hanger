@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import path from 'path';
-import fg from 'fast-glob';
+import { glob as findFiles } from 'tinyglobby';
 import type {
   FileSyncItem,
   FileSyncResult,
@@ -27,8 +27,9 @@ const sha256 = (data: Buffer) => crypto.createHash('sha256').update(data).digest
 async function listTrackedFiles(ctx: ProjectContext): Promise<string[]> {
   const patterns = (ctx.manifest.files ?? []).map((f) => f.pattern);
   const ignore = Array.from(new Set([...(ctx.manifest.exclude ?? []), ...DEFAULT_EXCLUDE]));
-  // fast-glob treats a missing cwd as empty, so a project without a server folder yet is fine
-  const glob = (cwd: string) => fg(patterns, { cwd, dot: true, ignore });
+  // A missing cwd simply matches nothing, so a project without a server folder yet is fine
+  const glob = (cwd: string) =>
+    findFiles(patterns, { cwd, dot: true, ignore, expandDirectories: false });
   const [local, remote] = await Promise.all([
     glob(ctx.project.localPath),
     glob(ctx.remoteSecretsRoot),

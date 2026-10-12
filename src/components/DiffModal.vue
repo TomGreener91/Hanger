@@ -5,7 +5,7 @@
     @close="secretsStore.closeDiff()"
   >
     <template #icon>
-      <span class="border-primary/30 bg-primary/20 text-primary rounded-lg border p-2">
+      <span class="border-primary/30 bg-primary/20 text-primary-fg rounded-lg border p-2">
         <FileText class="size-4" />
       </span>
     </template>
@@ -42,7 +42,7 @@
           class="flex items-start gap-3 rounded-sm px-3 py-0.5 select-text"
           :class="{
             'border-success bg-success/15 text-success border-s-2': part.added,
-            'border-accent bg-accent/15 text-accent border-s-2': part.removed,
+            'border-accent bg-accent/15 text-accent-fg border-s-2': part.removed,
             'text-text-main hover:bg-surface/60': !part.added && !part.removed,
           }"
         >
@@ -57,7 +57,7 @@
     <template #footer>
       <span class="text-text-subtle me-auto text-xs">
         Pushing snapshots the existing share file into
-        <code class="text-primary">.history/</code>
+        <code class="text-primary-fg">.history/</code>
       </span>
       <button class="btn-secondary" @click="secretsStore.closeDiff()">Cancel</button>
       <button

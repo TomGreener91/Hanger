@@ -1,11 +1,11 @@
 <template>
-  <aside class="border-border bg-bg-base flex w-56 shrink-0 flex-col border-e text-xs">
+  <aside class="border-border bg-bg-base flex w-56 shrink-0 flex-col border-e text-xs select-none">
     <div v-if="project" class="border-border border-b p-3">
       <RouterLink
         :to="{ name: 'projects' }"
         class="text-text-main hover:text-text-strong flex items-center gap-1.5 text-[11px] font-medium transition"
       >
-        <ChevronLeft class="text-primary size-3.5" />
+        <ChevronLeft class="text-primary-fg size-3.5" />
         <span>All Projects</span>
       </RouterLink>
     </div>
@@ -26,13 +26,13 @@
             <component
               :is="tab.icon"
               class="size-4"
-              :class="route.name === tab.routeName ? 'text-primary' : 'text-text-subtle'"
+              :class="route.name === tab.routeName ? 'text-primary-fg' : 'text-text-subtle'"
             />
             <span>{{ tab.label }}</span>
           </RouterLink>
         </template>
         <RouterLink v-else :to="{ name: 'projects' }" class="nav-item nav-item-active">
-          <KeyRound class="text-primary size-4" />
+          <FolderGit2 class="text-primary-fg size-4" />
           <span>Projects</span>
         </RouterLink>
       </div>
@@ -73,7 +73,7 @@
     BookOpen,
     Boxes,
     ChevronLeft,
-    KeyRound,
+    FolderGit2,
     LayoutDashboard,
     RefreshCw,
     Settings,

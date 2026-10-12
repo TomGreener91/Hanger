@@ -2,7 +2,7 @@
   <BaseModal :title="link ? 'Edit Bookmark' : 'Add Project Bookmark'" @close="emit('close')">
     <template #icon>
       <BookmarkIcon v-if="url" :url="url" :title="title" />
-      <Globe v-else class="text-primary size-4" />
+      <Globe v-else class="text-primary-fg size-4" />
     </template>
 
     <form id="bookmark-form" class="space-y-3.5 p-5 text-xs" @submit.prevent="handleSave">

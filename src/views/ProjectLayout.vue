@@ -1,7 +1,11 @@
 <template>
-  <RouterView v-if="project" v-slot="{ Component }">
-    <component :is="Component" :project="project" />
-  </RouterView>
+  <template v-if="project">
+    <!-- Page outline: project (h1) > tab title (h2) > sections (h3) -->
+    <h1 class="sr-only">{{ project.name }}</h1>
+    <RouterView v-slot="{ Component }">
+      <component :is="Component" :project="project" />
+    </RouterView>
+  </template>
 
   <main
     v-else-if="configStore.isLoaded"

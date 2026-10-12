@@ -14,7 +14,7 @@ import type {
   SyncDirection,
 } from '@/types';
 import { logger } from '@/utils/logger';
-import { markMockSynced, mockState } from './portal.mock';
+import { markMockSynced, mockState } from './mockPortal.service';
 
 declare global {
   interface Window {

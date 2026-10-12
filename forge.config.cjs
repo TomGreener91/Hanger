@@ -3,6 +3,8 @@ const { execSync } = require('node:child_process');
 module.exports = {
   packagerConfig: {
     asar: true,
+    // Windows exe/taskbar icon; macOS would need an .icns (not provided), so it only applies on win32
+    icon: process.platform === 'win32' ? 'public/icon.ico' : undefined,
     // Main, preload and renderer are fully bundled by Vite, so only the build output ships
     ignore: [/^\/(?!dist(\/|$)|dist-electron(\/|$)|package\.json$)/],
   },
@@ -16,7 +18,7 @@ module.exports = {
   makers: [
     {
       name: '@electron-forge/maker-squirrel',
-      config: {},
+      config: { setupIcon: 'public/icon.ico' },
     },
     {
       name: '@electron-forge/maker-zip',

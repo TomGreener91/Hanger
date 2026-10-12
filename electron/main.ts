@@ -26,7 +26,7 @@ function createWindow(): void {
     height: 800,
     minWidth: 900,
     minHeight: 600,
-    title: 'CD Dev Project Management',
+    title: 'Hangar',
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
     webPreferences: {
       preload: path.join(import.meta.dirname, 'preload.cjs'),
@@ -56,7 +56,7 @@ function createWindow(): void {
 }
 
 void app.whenReady().then(() => {
-  app.setName('CD Dev Project Management');
+  app.setName('Hangar');
   registerIpcHandlers(() => mainWindow);
   createWindow();
 });

@@ -1,4 +1,4 @@
-import { ref } from 'vue';
+import { markRaw, ref } from 'vue';
 import { defineStore } from 'pinia';
 import { portalService } from '@/services/portal.service';
 import { ansiToHtml, isEffectivelyEmpty } from '@/utils/ansi';
@@ -42,13 +42,16 @@ export const useScriptsStore = defineStore('scripts', () => {
     const isEmpty = isEffectivelyEmpty(raw);
     if (isEmpty && (!lines.length || lines[lines.length - 1].isEmpty)) return;
 
-    lines.push({
-      id: nextLineId++,
-      html: isEmpty ? '&nbsp;' : ansiToHtml(raw),
-      raw,
-      isError,
-      isEmpty,
-    });
+    // Lines never change once written, so skip deep reactivity on up to 2,500 of them
+    lines.push(
+      markRaw({
+        id: nextLineId++,
+        html: isEmpty ? '&nbsp;' : ansiToHtml(raw),
+        raw,
+        isError,
+        isEmpty,
+      }),
+    );
     if (lines.length > MAX_LINES) lines.splice(0, lines.length - TRIMMED_LINES);
   }
 

@@ -1,7 +1,7 @@
 <template>
   <BaseModal title="Network Share Storage" @close="close">
     <template #icon>
-      <HardDrive class="text-primary size-4" />
+      <HardDrive class="text-primary-fg size-4" />
     </template>
 
     <form id="settings-form" class="space-y-4 p-5" @submit.prevent="handleSave">
@@ -18,7 +18,7 @@
             class="input flex-1 font-mono"
           />
           <button type="button" class="btn-secondary" @click="handleBrowse">
-            <Folder class="text-primary size-3.5" />
+            <Folder class="text-primary-fg size-3.5" />
             <span>Browse</span>
           </button>
         </div>
@@ -35,7 +35,7 @@
         </p>
         <p class="text-text-subtle text-[11px]">
           Before overwriting any secret file on the share, a timestamped snapshot is archived in
-          <code class="text-primary">.history/</code>.
+          <code class="text-primary-fg">.history/</code>.
         </p>
       </div>
     </form>

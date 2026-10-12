@@ -1,4 +1,4 @@
-# CD Dev Project Management
+# Hangar
 
 Electron desktop app (Vue 3, Vite, Tailwind 4, Pinia, TypeScript) for syncing project `.env`/config files with an on-prem network share, plus a per-project hub: bookmarks, git status, npm script runner and README viewer. Built on the Vue_Template_Project standards (see `gemini.md` and `.supporting_docs/RELEASE_PROCESS.md`).
 
@@ -38,12 +38,12 @@ Commit this in each project's repo root. The app only writes it when you registe
 
 ## Where things are stored
 
-| What                                                   | Where                                                            |
-| ------------------------------------------------------ | ---------------------------------------------------------------- |
-| Settings (share root, project list)                    | `%APPDATA%\CD Dev Project Management\env-sync-config.json`       |
-| Per-machine sync state, local bookmarks, local backups | `%APPDATA%\CD Dev Project Management\project-state\<projectId>\` |
-| Shared secrets / server backups                        | `<share root>\<remoteFolder>\secrets\` and `secrets\.history\`   |
-| Shared bookmarks                                       | `<share root>\<remoteFolder>\portal.json`                        |
+| What                                                   | Where                                                          |
+| ------------------------------------------------------ | -------------------------------------------------------------- |
+| Settings (share root, project list)                    | `%APPDATA%\Hangar\env-sync-config.json`                        |
+| Per-machine sync state, local bookmarks, local backups | `%APPDATA%\Hangar\project-state\<projectId>\`                  |
+| Shared secrets / server backups                        | `<share root>\<remoteFolder>\secrets\` and `secrets\.history\` |
+| Shared bookmarks                                       | `<share root>\<remoteFolder>\portal.json`                      |
 
 The share root is per machine and never in git: set it in **Settings** (sidebar) on each PC, typing a path or using Browse, so a work machine on `O:\...` and a dev machine on `\\server\share\...` can each point at their own folder. A machine with no config opens Settings on first launch. Only `remoteFolder` (the subfolder name under the root) comes from the committed `.envsync.json`, so it's the same for everyone.
 

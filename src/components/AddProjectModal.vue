@@ -1,7 +1,7 @@
 <template>
   <BaseModal
     size="lg"
-    title="Add Project to Secrets Management"
+    title="Add Project"
     subtitle="Link a local codebase with your on-prem network share"
     @close="close"
   >
@@ -20,7 +20,7 @@
             @change="handlePathChange"
           />
           <button type="button" class="btn-secondary" @click="handleBrowse">
-            <Folder class="text-primary size-3.5" />
+            <Folder class="text-primary-fg size-3.5" />
             <span>Browse</span>
           </button>
         </div>

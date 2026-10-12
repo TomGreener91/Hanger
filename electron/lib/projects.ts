@@ -26,22 +26,29 @@ export interface ProjectContext {
   stateDir: string;
 }
 
-/** Load the app config, migrating from legacy AppData folders on first run. */
+/** Load the app config, migrating from the app's former AppData folders on first run. */
 export async function loadConfig(): Promise<AppConfig> {
   const config = await readJson<AppConfig>(CONFIG_FILE);
   if (config) return config;
 
-  const legacyCandidates = [
-    path.join(app.getPath('appData'), 'env-sync-desktop', 'env-sync-config.json'),
-    path.join(app.getPath('appData'), 'cd-dev-project-management', 'env-sync-config.json'),
-    path.join(app.getPath('appData'), 'CD Dev Project Management', 'env-sync-config.json'),
+  // Newest former name first: "CD Dev Project Management" became "Hangar"
+  const legacyFolders = [
+    'CD Dev Project Management',
+    'cd-dev-project-management',
+    'env-sync-desktop',
   ];
-  for (const legacyPath of legacyCandidates) {
-    const legacy = await readJson<AppConfig>(legacyPath).catch(() => null);
-    if (legacy) {
-      await saveConfig(legacy);
-      return legacy;
-    }
+  for (const folder of legacyFolders) {
+    const legacyDir = path.join(app.getPath('appData'), folder);
+    const legacy = await readJson<AppConfig>(path.join(legacyDir, 'env-sync-config.json')).catch(
+      () => null,
+    );
+    if (!legacy) continue;
+    // Bring the per-machine sync state along so merge bases and backups survive the rename
+    await fs.promises
+      .cp(path.join(legacyDir, 'project-state'), STATE_DIR, { recursive: true, force: false })
+      .catch(() => undefined);
+    await saveConfig(legacy);
+    return legacy;
   }
 
   // No default share: each machine picks its own folder in Settings (it's stored only in this file)

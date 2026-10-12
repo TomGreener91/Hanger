@@ -3,7 +3,7 @@
     <header class="page-header">
       <div>
         <div class="flex items-center gap-2">
-          <BookOpen class="text-primary size-5" />
+          <BookOpen class="text-primary-fg size-5" />
           <h2>Documentation &amp; Readme</h2>
         </div>
         <p class="text-text-muted mt-1 text-xs">
@@ -12,11 +12,11 @@
       </div>
       <div class="flex items-center gap-2">
         <button class="btn-secondary" @click="openInWebStorm">
-          <Code class="text-primary size-3.5" />
+          <Code class="text-primary-fg size-3.5" />
           <span>Edit in WebStorm</span>
         </button>
         <button class="btn-secondary" title="Reload README" @click="loadReadme">
-          <RefreshCw class="text-primary size-3.5" :class="{ 'animate-spin': isLoading }" />
+          <RefreshCw class="text-primary-fg size-3.5" :class="{ 'animate-spin': isLoading }" />
           <span>Refresh</span>
         </button>
       </div>
@@ -24,7 +24,7 @@
 
     <div class="mx-auto w-full max-w-4xl flex-1 overflow-y-auto p-8">
       <p v-if="isLoading" class="text-text-subtle flex items-center justify-center py-20 text-xs">
-        <RefreshCw class="text-primary me-2 size-4 animate-spin" />
+        <RefreshCw class="text-primary-fg me-2 size-4 animate-spin" />
         Loading project README...
       </p>
 

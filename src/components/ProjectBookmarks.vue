@@ -2,7 +2,7 @@
   <section class="card space-y-5 p-5" aria-labelledby="bookmarks-heading">
     <div class="border-border/60 flex items-center justify-between border-b pb-3">
       <div class="flex items-center gap-2.5">
-        <Globe class="text-primary size-4" />
+        <Globe class="text-primary-fg size-4" />
         <h3 id="bookmarks-heading" class="text-xs tracking-wider uppercase">
           Project Bookmarks &amp; Resources
         </h3>
@@ -14,7 +14,7 @@
         </span>
         <span
           v-if="isBusy"
-          class="badge border-primary/30 bg-primary/10 text-primary inline-flex items-center gap-1 rounded-full"
+          class="badge border-primary/30 bg-primary/10 text-primary-fg inline-flex items-center gap-1 rounded-full"
         >
           <RefreshCw class="size-3 animate-spin" />
           <span>Syncing...</span>
@@ -90,7 +90,7 @@
         documentation URLs.
       </p>
       <button class="btn-secondary mt-2" @click="openEditor(null)">
-        <Plus class="text-primary size-3.5" />
+        <Plus class="text-primary-fg size-3.5" />
         <span>Add First Bookmark</span>
       </button>
     </div>

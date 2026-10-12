@@ -1,6 +1,6 @@
 <template>
   <header
-    class="border-border bg-bg-base z-20 flex h-13 shrink-0 items-center justify-between border-b px-4"
+    class="border-border bg-bg-base z-20 flex h-13 shrink-0 items-center justify-between border-b px-4 select-none"
   >
     <nav class="flex items-center gap-2" aria-label="Breadcrumb">
       <RouterLink
@@ -10,9 +10,15 @@
         <span
           class="from-primary to-accent shadow-primary/30 flex size-6 items-center justify-center rounded bg-linear-to-br text-white shadow-sm"
         >
-          <KeyRound class="size-3.5" />
+          <!-- Hangar mark; same glyph as public/icon-small.svg -->
+          <svg viewBox="0 0 512 512" class="size-6" fill="currentColor" aria-hidden="true">
+            <path
+              fill-rule="evenodd"
+              d="M56 448V224A200 152 0 0 1 456 224V448ZM144 448V208h80v80h64v-80h80v240h-80v-88h-64v88Z"
+            />
+          </svg>
         </span>
-        <span class="text-text-strong text-sm font-bold tracking-tight">CD Projects</span>
+        <span class="text-text-strong text-sm font-bold tracking-tight">Hangar</span>
       </RouterLink>
 
       <template v-if="project">
@@ -34,7 +40,7 @@
 </template>
 
 <script setup lang="ts">
-  import { FolderPlus, KeyRound } from '@lucide/vue';
+  import { FolderPlus } from '@lucide/vue';
   import { useCurrentProject } from '@/composables/useCurrentProject';
   import { useUiStore } from '@/stores/ui.store';
 
