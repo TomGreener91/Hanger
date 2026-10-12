@@ -1,10 +1,5 @@
 import path from 'path';
-import type {
-  ConflictResolution,
-  LinkSyncResult,
-  ProjectLink,
-  ProjectManifest,
-} from '../../src/types';
+import type { ConflictResolution, LinkSyncResult, ProjectLink } from '../../src/types';
 import { mergeLinks } from '../../src/utils/linkMerge';
 import { errorMessage, parseJsonText, readJson, readOptional, writeJson } from './files';
 import {
@@ -29,27 +24,17 @@ const linkStateFile = (ctx: ProjectContext) => path.join(ctx.stateDir, 'links.js
 
 /** This machine's bookmarks plus the last list it agreed on with the server. */
 async function readLinkState(ctx: ProjectContext): Promise<LinkState> {
-  const state = await readJson<LinkState>(linkStateFile(ctx));
-  if (state) return state;
-  // Migration: bookmarks used to live in the committed .envsync.json
-  const legacy = ctx.manifest as ProjectManifest & {
-    links?: ProjectLink[];
-    syncedLinks?: ProjectLink[];
-  };
-  return {
-    links: Array.isArray(legacy.links) ? legacy.links : [],
-    base: Array.isArray(legacy.syncedLinks) ? legacy.syncedLinks : null,
-  };
+  return (await readJson<LinkState>(linkStateFile(ctx))) ?? { links: [], base: null };
 }
 
-/** Bookmarks from the server's portal.json (falling back to a legacy remote .envsync.json). */
+/** Bookmarks from the server's portal.json. */
 async function readRemoteLinks(ctx: ProjectContext): Promise<RemoteLinks> {
   await assertShareReachable(ctx.config);
   const portalFile = path.join(ctx.remoteProjectRoot, 'portal.json');
   const portal = await readOptional(portalFile);
   const data = portal
     ? parseJsonText<{ links?: ProjectLink[] }>(portal.data.toString('utf-8'), portalFile)
-    : await readJson<{ links?: ProjectLink[] }>(path.join(ctx.remoteProjectRoot, '.envsync.json'));
+    : null;
   return { links: Array.isArray(data?.links) ? data.links : [], mtimeMs: portal?.mtimeMs ?? null };
 }
 

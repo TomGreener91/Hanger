@@ -1,0 +1,5 @@
+{
+  "projectId": "hangar",
+  "remoteFolder": "hangar",
+  "files": [{ "pattern": ".env*", "description": "Local environment overrides" }]
+}

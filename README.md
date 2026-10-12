@@ -23,31 +23,34 @@ Electron desktop app (Vue 3, Vite, Tailwind 4, Pinia, TypeScript) for syncing pr
 - `src/views/` routed pages (hash router, so the packaged `file://` build works); `src/stores/*.store.ts` Pinia stores; `src/services/portal.service.ts` IPC access with the browser-preview mock
 - `src/utils/secretParser.ts`, `src/utils/linkMerge.ts` 3-way merge logic shared by main and renderer
 
-## Tracked files: `.envsync.json`
+## Tracked files: `.hangar.json`
 
-Commit this in each project's repo root. The app only writes it when you register a project and the settings changed.
+Commit this in each project's repo root. The app only writes it when you register a project and the settings changed. A repo without one tracks `**/.env*` in a share folder named after the project.
 
 ```json
 {
   "projectId": "billing-service",
   "remoteFolder": "billing-service",
-  "files": [{ "pattern": ".env*" }, { "pattern": "apps/**/.env*" }],
-  "exclude": ["**/.env.example"]
+  "files": [
+    { "pattern": ".env*" },
+    { "pattern": "apps/**/.env*", "description": "Service configs" }
+  ],
+  "exclude": ["apps/legacy/**"]
 }
 ```
+
+`exclude` is only for the repo's own extras: `.env.example`, `.hangar.json`, `node_modules`, `.git`, `.history` and the app's temp files are always skipped.
 
 ## Where things are stored
 
 | What                                                   | Where                                                          |
 | ------------------------------------------------------ | -------------------------------------------------------------- |
-| Settings (share root, project list)                    | `%APPDATA%\Hangar\env-sync-config.json`                        |
+| Settings (share root, project list)                    | `%APPDATA%\Hangar\config.json`                                 |
 | Per-machine sync state, local bookmarks, local backups | `%APPDATA%\Hangar\project-state\<projectId>\`                  |
 | Shared secrets / server backups                        | `<share root>\<remoteFolder>\secrets\` and `secrets\.history\` |
 | Shared bookmarks                                       | `<share root>\<remoteFolder>\portal.json`                      |
 
-The share root is per machine and never in git: set it in **Settings** (sidebar) on each PC, typing a path or using Browse, so a work machine on `O:\...` and a dev machine on `\\server\share\...` can each point at their own folder. A machine with no config opens Settings on first launch. Only `remoteFolder` (the subfolder name under the root) comes from the committed `.envsync.json`, so it's the same for everyone.
-
-Older versions kept bookmarks as `links`/`syncedLinks` in `.envsync.json`; they're picked up once, after which those fields can be deleted.
+The share root is per machine and never in git: set it in **Settings** (sidebar) on each PC, typing a path or using Browse, so a work machine on `O:\...` and a dev machine on `\\server\share\...` can each point at their own folder. A machine with no config opens Settings on first launch. Only `remoteFolder` (the subfolder name under the root) comes from the committed `.hangar.json`, so it's the same for everyone.
 
 ## Security notes
 

@@ -4,13 +4,15 @@ import { app } from 'electron';
 import type { AppConfig, ProjectEntry, ProjectManifest } from '../../src/types';
 import { isMissing, readJson, resolveInside, writeJson } from './files';
 
-const CONFIG_FILE = path.join(app.getPath('userData'), 'env-sync-config.json');
+const CONFIG_FILE = path.join(app.getPath('userData'), 'config.json');
+/** The manifest each repo commits to say which files Hangar tracks and where they live on the share. */
+export const MANIFEST_FILE = '.hangar.json';
 // Per-machine sync state (merge bases, local bookmarks, local backups). Kept out of the repo on purpose.
 const STATE_DIR = path.join(app.getPath('userData'), 'project-state');
 
 export const DEFAULT_EXCLUDE = [
   '**/.env.example',
-  '**/.envsync.json',
+  `**/${MANIFEST_FILE}`,
   '**/node_modules/**',
   '**/.git/**',
   '**/.history/**',
@@ -26,33 +28,10 @@ export interface ProjectContext {
   stateDir: string;
 }
 
-/** Load the app config, migrating from the app's former AppData folders on first run. */
+/** Load the app config. */
 export async function loadConfig(): Promise<AppConfig> {
-  const config = await readJson<AppConfig>(CONFIG_FILE);
-  if (config) return config;
-
-  // Newest former name first: "CD Dev Project Management" became "Hangar"
-  const legacyFolders = [
-    'CD Dev Project Management',
-    'cd-dev-project-management',
-    'env-sync-desktop',
-  ];
-  for (const folder of legacyFolders) {
-    const legacyDir = path.join(app.getPath('appData'), folder);
-    const legacy = await readJson<AppConfig>(path.join(legacyDir, 'env-sync-config.json')).catch(
-      () => null,
-    );
-    if (!legacy) continue;
-    // Bring the per-machine sync state along so merge bases and backups survive the rename
-    await fs.promises
-      .cp(path.join(legacyDir, 'project-state'), STATE_DIR, { recursive: true, force: false })
-      .catch(() => undefined);
-    await saveConfig(legacy);
-    return legacy;
-  }
-
   // No default share: each machine picks its own folder in Settings (it's stored only in this file)
-  return { globalNetworkRoot: '', projects: [] };
+  return (await readJson<AppConfig>(CONFIG_FILE)) ?? { globalNetworkRoot: '', projects: [] };
 }
 
 /** Persist the app config after a minimal shape check. */
@@ -82,7 +61,7 @@ export async function getProject(
 export async function getProjectContext(projectId: string): Promise<ProjectContext> {
   const { config, project } = await getProject(projectId);
   const manifest: ProjectManifest = (await readJson<ProjectManifest>(
-    path.join(project.localPath, '.envsync.json'),
+    path.join(project.localPath, MANIFEST_FILE),
   )) ?? {
     projectId: project.id,
     remoteFolder: project.remoteFolder || project.id,

@@ -32,7 +32,7 @@
       >
         <CheckCircle2 class="text-success mt-0.5 size-4 shrink-0" />
         <p class="text-text-main text-xs">
-          <span class="text-text-strong font-semibold">.envsync.json detected!</span>
+          <span class="text-text-strong font-semibold">.hangar.json detected!</span>
           Settings pre-filled from the repository manifest.
         </p>
       </div>
@@ -106,13 +106,6 @@
   import { useUiStore } from '@/stores/ui.store';
   import type { ProjectManifest } from '@/types';
 
-  const DEFAULT_EXCLUDE = [
-    '**/.env.example',
-    '**/.envsync.json',
-    '**/node_modules/**',
-    '**/.git/**',
-  ];
-
   const configStore = useConfigStore();
   const noticeStore = useNoticeStore();
   const uiStore = useUiStore();
@@ -150,7 +143,7 @@
     await handlePathChange();
   }
 
-  /** Pre-fill the form from the repo's .envsync.json, or from the folder name when it has none. */
+  /** Pre-fill the form from the repo's .hangar.json, or from the folder name when it has none. */
   async function handlePathChange() {
     if (!localPath.value) return;
     isChecking.value = true;
@@ -167,7 +160,7 @@
         remoteFolder.value = folderName;
       }
     } catch (err) {
-      noticeStore.showError(err, 'Could not read .envsync.json');
+      noticeStore.showError(err, 'Could not read .hangar.json');
     } finally {
       isChecking.value = false;
     }
@@ -189,7 +182,7 @@
           const description = descriptions.get(pattern);
           return description ? { pattern, description } : { pattern };
         }),
-      exclude: existing?.exclude ?? DEFAULT_EXCLUDE,
+      exclude: existing?.exclude,
     };
   }
 

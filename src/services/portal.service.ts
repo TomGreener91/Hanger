@@ -94,12 +94,12 @@ export const portalService = {
     return ipc ? ipc.selectDirectory() : Promise.resolve('C:\\projects\\new-service');
   },
 
-  /** Read a repo's .envsync.json, or null when it has none. */
+  /** Read a repo's .hangar.json, or null when it has none. */
   detectProjectConfig(localPath: string): Promise<ProjectManifest | null> {
     return ipc ? ipc.detectProjectConfig(localPath) : Promise.resolve(null);
   },
 
-  /** Write a repo's .envsync.json. */
+  /** Write a repo's .hangar.json. */
   saveProjectManifest(localPath: string, manifest: ProjectManifest): Promise<boolean> {
     return ipc ? ipc.saveProjectManifest(localPath, plain(manifest)) : Promise.resolve(true);
   },

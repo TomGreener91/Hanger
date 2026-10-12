@@ -22,7 +22,7 @@ Success means secrets never travel over chat, a new machine or teammate is set u
 
 - **No backend.** Hangar reads and writes a Windows drive or UNC share directly with the developer's own OS permissions. There is no server, SaaS secret store or account to run.
 - **Three-way sync.** Each machine remembers the last version it synced, so concurrent edits to different keys merge automatically, deletions propagate, and only keys changed on both sides need a decision, made in a side-by-side diff.
-- **In-repo manifest.** Each repository commits a `.envsync.json` that defines which files are tracked and which share subfolder they live in.
+- **In-repo manifest.** Each repository commits a `.hangar.json` that defines which files are tracked and which share subfolder they live in.
 
 ## Operating Context
 

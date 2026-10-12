@@ -12,7 +12,7 @@ import type {
   SyncDirection,
 } from '../src/types';
 import { openExternalSafe, readJson, requireDirectory, writeJson } from './lib/files';
-import { loadConfig, saveConfig } from './lib/projects';
+import { loadConfig, MANIFEST_FILE, saveConfig } from './lib/projects';
 import {
   getFileDiff,
   saveLocalFile,
@@ -111,14 +111,14 @@ export function registerIpcHandlers(getWindow: () => BrowserWindow | null): void
   });
 
   ipcMain.handle('project:detect-config', (_, localPath: string) =>
-    readJson<ProjectManifest>(path.join(localPath, '.envsync.json')),
+    readJson<ProjectManifest>(path.join(localPath, MANIFEST_FILE)),
   );
   ipcMain.handle(
     'project:save-manifest',
     async (_, localPath: string, manifest: ProjectManifest) => {
       const dir = await requireDirectory(localPath);
       if (!manifest || !Array.isArray(manifest.files)) throw new Error('Invalid manifest');
-      await writeJson(path.join(dir, '.envsync.json'), manifest);
+      await writeJson(path.join(dir, MANIFEST_FILE), manifest);
       return true;
     },
   );
