@@ -24,6 +24,9 @@ function killTree(child: ChildProcess): void {
 /** Start `npm run <script>` for a project, streaming output to the renderer. Replaces any running script. */
 export async function runScript(projectId: string, scriptName: string, send: Send): Promise<void> {
   const { project } = await getProject(projectId);
+  if (!project.localPath || !path.isAbsolute(project.localPath)) {
+    throw new Error('Cannot run scripts: project is not cloned locally.');
+  }
   const pkg = await readJson<{ scripts?: Record<string, string> }>(
     path.join(project.localPath, 'package.json'),
   );

@@ -1,6 +1,6 @@
 <template>
   <aside class="border-border bg-bg-base flex w-56 shrink-0 flex-col border-e text-xs select-none">
-    <div v-if="project" class="border-border border-b p-3">
+    <div v-if="project" class="border-border border-b p-3 flex items-center justify-between">
       <RouterLink
         :to="{ name: 'projects' }"
         class="text-text-main hover:text-text-strong flex items-center gap-1.5 text-[11px] font-medium transition"
@@ -8,6 +8,12 @@
         <ChevronLeft class="text-primary-fg size-3.5" />
         <span>All Projects</span>
       </RouterLink>
+      <span
+        v-if="!project.localPath || project.isRemoteOnly"
+        class="badge border-accent/40 bg-accent/10 text-accent-fg text-[10px]"
+      >
+        Remote
+      </span>
     </div>
 
     <nav
@@ -17,7 +23,7 @@
       <div class="space-y-1">
         <template v-if="project">
           <RouterLink
-            v-for="tab in TABS"
+            v-for="tab in visibleTabs"
             :key="tab.routeName"
             :to="{ name: tab.routeName, params: { projectId: project.id } }"
             class="nav-item"
@@ -68,6 +74,7 @@
 </template>
 
 <script setup lang="ts">
+  import { computed } from 'vue';
   import { useRoute } from 'vue-router';
   import {
     BookOpen,
@@ -97,4 +104,12 @@
   const hubStore = useHubStore();
   const uiStore = useUiStore();
   const { project } = useCurrentProject();
+
+  /** Only show local repository tabs (Secrets, Scripts, Docs) when project is cloned locally. */
+  const visibleTabs = computed(() => {
+    if (!project.value?.localPath || project.value.isRemoteOnly) {
+      return TABS.filter((tab) => tab.routeName === 'project-overview');
+    }
+    return TABS;
+  });
 </script>

@@ -32,7 +32,11 @@
       </template>
     </nav>
 
-    <button class="btn-primary" @click="uiStore.isAddProjectOpen = true">
+    <button
+      v-if="route.name !== 'projects'"
+      class="btn-primary"
+      @click="uiStore.isAddProjectOpen = true"
+    >
       <FolderPlus class="size-3.5" />
       <span>New Project</span>
     </button>
@@ -40,10 +44,12 @@
 </template>
 
 <script setup lang="ts">
+  import { useRoute } from 'vue-router';
   import { FolderPlus } from '@lucide/vue';
   import { useCurrentProject } from '@/composables/useCurrentProject';
   import { useUiStore } from '@/stores/ui.store';
 
+  const route = useRoute();
   const uiStore = useUiStore();
   const { project } = useCurrentProject();
 </script>

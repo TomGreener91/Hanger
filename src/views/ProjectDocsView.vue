@@ -10,7 +10,7 @@
           In-repo README preview for onboarding and reference.
         </p>
       </div>
-      <div class="flex items-center gap-2">
+      <div v-if="project.localPath" class="flex items-center gap-2">
         <button class="btn-secondary" @click="openInWebStorm">
           <Code class="text-primary-fg size-3.5" />
           <span>Edit in WebStorm</span>
@@ -22,7 +22,13 @@
       </div>
     </header>
 
-    <div class="mx-auto w-full max-w-4xl flex-1 overflow-y-auto p-8">
+    <LocalRepoRequired
+      v-if="!project.localPath"
+      :project-id="project.id"
+      :project-name="project.name"
+    />
+
+    <div v-else class="mx-auto w-full max-w-4xl flex-1 overflow-y-auto p-8">
       <p v-if="isLoading" class="text-text-subtle flex items-center justify-center py-20 text-xs">
         <RefreshCw class="text-primary-fg me-2 size-4 animate-spin" />
         Loading project README...
@@ -55,6 +61,7 @@
   import { computed, onMounted, ref } from 'vue';
   import { marked } from 'marked';
   import { BookOpen, Code, FileQuestion, RefreshCw } from '@lucide/vue';
+  import LocalRepoRequired from '@/components/LocalRepoRequired.vue';
   import { portalService } from '@/services/portal.service';
   import { useNoticeStore } from '@/stores/notice.store';
   import type { ProjectEntry } from '@/types';
@@ -71,6 +78,10 @@
 
   /** Read the project's README.md. */
   async function loadReadme() {
+    if (!project.localPath) {
+      rawMarkdown.value = '';
+      return;
+    }
     isLoading.value = true;
     try {
       rawMarkdown.value = await portalService.getReadme(project.localPath);

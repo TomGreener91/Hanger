@@ -12,13 +12,14 @@ import type {
   SyncDirection,
 } from '../src/types';
 import { openExternalSafe, readJson, requireDirectory, writeJson } from './lib/files';
-import { loadConfig, MANIFEST_FILE, saveConfig } from './lib/projects';
+import { loadConfig, MANIFEST_FILE, removeCentralProject, saveConfig } from './lib/projects';
 import {
   getFileDiff,
   saveLocalFile,
   scanProject,
   syncAllFiles,
   syncProjectFile,
+  trackSecretFile,
 } from './lib/secretsSync';
 import { getLinks, saveLinks, syncPortal } from './lib/hubLinks';
 import { runScript, stopScript } from './lib/scriptRunner';
@@ -59,17 +60,24 @@ async function openTerminal(localPath: unknown): Promise<boolean> {
   return true;
 }
 
-/** Current branch and uncommitted file count for a repo folder. */
+/** Current branch, remote URL and uncommitted file count for a repo folder. */
 async function getGitStatus(localPath: string): Promise<GitStatus> {
+  if (!localPath || typeof localPath !== 'string' || !path.isAbsolute(localPath)) {
+    return { branch: 'No local clone', isClean: true, modifiedCount: 0, remoteUrl: null };
+  }
   const branch = await gitOutput('rev-parse --abbrev-ref HEAD', localPath);
-  if (branch === null) return { branch: 'Not a Git Repo', isClean: true, modifiedCount: 0 };
+  if (branch === null) return { branch: 'Not a Git Repo', isClean: true, modifiedCount: 0, remoteUrl: null };
   const status = await gitOutput('status --porcelain', localPath);
   const modifiedCount = status ? status.split('\n').filter((l) => l.trim()).length : 0;
-  return { branch, isClean: modifiedCount === 0, modifiedCount };
+  const remoteUrl = await gitOutput('config --get remote.origin.url', localPath);
+  return { branch, isClean: modifiedCount === 0, modifiedCount, remoteUrl };
 }
 
 /** npm scripts declared in a project's package.json. */
 async function getScripts(localPath: string): Promise<ProjectScript[]> {
+  if (!localPath || typeof localPath !== 'string' || !path.isAbsolute(localPath) || !fs.existsSync(localPath)) {
+    return [];
+  }
   const pkg = await readJson<{ scripts?: Record<string, unknown> }>(
     path.join(localPath, 'package.json'),
   ).catch(() => null);
@@ -81,6 +89,9 @@ async function getScripts(localPath: string): Promise<ProjectScript[]> {
 
 /** The project's README, or an empty string when there isn't one. */
 async function getReadme(localPath: string): Promise<string> {
+  if (!localPath || typeof localPath !== 'string' || !path.isAbsolute(localPath) || !fs.existsSync(localPath)) {
+    return '';
+  }
   for (const name of ['README.md', 'readme.md', 'Readme.md', 'README.MD']) {
     try {
       return await fs.promises.readFile(path.join(localPath, name), 'utf-8');
@@ -107,6 +118,15 @@ export function registerIpcHandlers(getWindow: () => BrowserWindow | null): void
     const win = getWindow();
     if (!win) return null;
     const res = await dialog.showOpenDialog(win, { properties: ['openDirectory'] });
+    return res.canceled ? null : res.filePaths[0];
+  });
+  ipcMain.handle('dialog:select-file', async (_, options?: { defaultPath?: string }) => {
+    const win = getWindow();
+    if (!win) return null;
+    const res = await dialog.showOpenDialog(win, {
+      defaultPath: options?.defaultPath,
+      properties: ['openFile', 'showHiddenFiles'],
+    });
     return res.canceled ? null : res.filePaths[0];
   });
 
@@ -142,6 +162,12 @@ export function registerIpcHandlers(getWindow: () => BrowserWindow | null): void
       return true;
     },
   );
+  ipcMain.handle(
+    'project:track-secret-file',
+    async (_, projectId: string, relativePath: string, initialContent?: string) => {
+      return trackSecretFile(projectId, relativePath, initialContent);
+    },
+  );
 
   ipcMain.handle('project:open-webstorm', (_, localPath: string) => openInWebStorm(localPath));
   ipcMain.handle('project:open-terminal', (_, localPath: string) => openTerminal(localPath));
@@ -174,4 +200,64 @@ export function registerIpcHandlers(getWindow: () => BrowserWindow | null): void
     return true;
   });
   ipcMain.handle('project:stop-script', (_, projectId: string) => stopScript(projectId));
+
+  ipcMain.handle(
+    'project:clone-remote',
+    async (
+      _,
+      payload: { gitRemote: string; destinationParentDir: string; customFolderName?: string },
+    ) => {
+      const { gitRemote, destinationParentDir, customFolderName } = payload;
+      if (!gitRemote || !gitRemote.trim()) throw new Error('Git remote URL is required');
+      const parentDir = await requireDirectory(destinationParentDir);
+
+      let folderName = (customFolderName && customFolderName.trim()) || '';
+      if (!folderName) {
+        try {
+          const parts = gitRemote.trim().replace(/[/\\]+$/, '').split(/[/\\]/).filter(Boolean);
+          const last = parts.pop() || '';
+          folderName = last.replace(/\.git$/i, '').trim();
+        } catch {
+          // Ignore parse failure and fallback
+        }
+      }
+      folderName = folderName.replace(/[/\\?%*:|"<>]/g, '-').trim() || 'project';
+      const targetLocalPath = path.join(parentDir, folderName);
+
+      if (fs.existsSync(targetLocalPath)) {
+        const files = await fs.promises.readdir(targetLocalPath);
+        if (files.length > 0) {
+          throw new Error(`Folder "${targetLocalPath}" already exists and is not empty.`);
+        }
+      }
+
+      await new Promise<void>((resolve, reject) => {
+        exec(`git clone "${gitRemote}" "${targetLocalPath}"`, { cwd: parentDir }, (err, stdout, stderr) => {
+          if (err) return reject(new Error(`Git clone failed: ${stderr || stdout || err.message}`));
+          resolve();
+        });
+      });
+
+      return { localPath: targetLocalPath, folderName };
+    },
+  );
+
+  ipcMain.handle('project:delete-remote', async (_, projectId: string) => {
+    const config = await loadConfig();
+    const project = config.projects.find((p) => p.id === projectId);
+    if (!project) throw new Error(`Project "${projectId}" not found`);
+
+    if (config.globalNetworkRoot) {
+      const remoteFolder = project.remoteFolder || project.id;
+      const remoteDir = path.join(config.globalNetworkRoot, remoteFolder);
+      if (fs.existsSync(remoteDir)) {
+        await fs.promises.rm(remoteDir, { recursive: true, force: true });
+      }
+      await removeCentralProject(config.globalNetworkRoot, projectId);
+    }
+
+    config.projects = config.projects.filter((p) => p.id !== projectId);
+    await saveConfig(config);
+    return true;
+  });
 }

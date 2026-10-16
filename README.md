@@ -1,6 +1,6 @@
 # Hangar
 
-Electron desktop app (Vue 3, Vite, Tailwind 4, Pinia, TypeScript) for syncing project `.env`/config files with an on-prem network share, plus a per-project hub: bookmarks, git status, npm script runner and README viewer. Built on the Vue_Template_Project standards (see `gemini.md` and `.supporting_docs/RELEASE_PROCESS.md`).
+Electron desktop app (Vue 3, Vite, Tailwind 4, Pinia, TypeScript) for syncing project `.env`/config files with an on-prem network share, plus a per-project hub: bookmarks, git status, repository cloning/pulling, npm script runner and README viewer. Built on the Vue_Template_Project standards (see `gemini.md` and `.supporting_docs/RELEASE_PROCESS.md`).
 
 ## Commands
 
@@ -18,7 +18,7 @@ Electron desktop app (Vue 3, Vite, Tailwind 4, Pinia, TypeScript) for syncing pr
 
 ## Layout
 
-- `electron/main.ts` window and lifecycle; `electron/ipc.ts` IPC handlers; `electron/lib/` sync, bookmarks, script runner, file helpers
+- `electron/main.ts` window and lifecycle; `electron/ipc.ts` IPC handlers; `electron/lib/` sync, bookmarks, git operations, script runner, file helpers
 - `electron/preload.ts` typed `window.api` (the renderer imports its `Api` type)
 - `src/views/` routed pages (hash router, so the packaged `file://` build works); `src/stores/*.store.ts` Pinia stores; `src/services/portal.service.ts` IPC access with the browser-preview mock
 - `src/utils/secretParser.ts`, `src/utils/linkMerge.ts` 3-way merge logic shared by main and renderer

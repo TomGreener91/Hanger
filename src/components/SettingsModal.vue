@@ -14,7 +14,7 @@
             id="network-root"
             v-model="rootInput"
             type="text"
-            placeholder="e.g. O:\Shared\Development_Envs or \\server\share\Development_Envs"
+            placeholder="e.g. S:\Shared\Development_Envs or \\server\share\Development_Envs"
             class="input flex-1 font-mono"
           />
           <button type="button" class="btn-secondary" @click="handleBrowse">
@@ -25,17 +25,6 @@
         <p class="text-text-subtle mt-1.5 text-[11px] leading-normal">
           Root folder where team secret files and automatic snapshots are mirrored. Saved on this
           machine only, so each PC can point at its own drive letter or path.
-        </p>
-      </div>
-
-      <div class="border-border bg-bg-base text-text-muted space-y-1 rounded-lg border p-3 text-xs">
-        <p class="text-text-strong flex items-center gap-1.5 font-medium">
-          <CheckCircle2 class="text-success size-3.5" />
-          <span>Automatic Snapshot Protection</span>
-        </p>
-        <p class="text-text-subtle text-[11px]">
-          Before overwriting any secret file on the share, a timestamped snapshot is archived in
-          <code class="text-primary-fg">.history/</code>.
         </p>
       </div>
     </form>
@@ -56,7 +45,7 @@
 
 <script setup lang="ts">
   import { ref } from 'vue';
-  import { CheckCircle2, Folder, HardDrive } from '@lucide/vue';
+  import { Folder, HardDrive } from '@lucide/vue';
   import BaseModal from '@/components/base/BaseModal.vue';
   import { portalService } from '@/services/portal.service';
   import { useConfigStore } from '@/stores/config.store';

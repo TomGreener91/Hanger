@@ -57,31 +57,53 @@
 
             <button
               class="icon-btn hover:bg-danger/10 hover:text-danger relative z-10 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
-              :aria-label="`Remove ${project.name} from the app`"
-              title="Remove project from the app (no files are deleted)"
-              @click="handleRemove(project)"
+              :aria-label="`Manage or delete ${project.name}`"
+              title="Unlink or delete project"
+              @click.stop="projectToDelete = project"
             >
               <Trash2 class="size-4" />
             </button>
           </div>
 
           <p class="text-text-muted mt-3 truncate font-mono text-xs" :title="project.localPath">
-            {{ project.localPath }}
+            {{ project.localPath || 'Remote team project (click to clone/view)' }}
           </p>
         </div>
 
-        <div class="border-border text-text-main flex items-center gap-1.5 border-t pt-3 text-xs">
-          <Layers class="text-accent-fg size-3.5" />
-          <span class="font-mono text-[11px]">\{{ project.remoteFolder || project.id }}</span>
+        <div class="border-border text-text-main flex items-center justify-between border-t pt-3 text-xs">
+          <div class="flex items-center gap-1.5">
+            <Layers class="text-accent-fg size-3.5" />
+            <span class="font-mono text-[11px]">\{{ project.remoteFolder || project.id }}</span>
+          </div>
+          <span
+            v-if="!project.localPath || project.isRemoteOnly"
+            class="badge border-accent/40 bg-accent/10 text-accent-fg"
+          >
+            Remote
+          </span>
+          <span
+            v-else
+            class="badge border-success/30 bg-success/10 text-success"
+          >
+            Linked
+          </span>
         </div>
       </article>
     </div>
+
+    <DeleteProjectModal
+      v-if="projectToDelete"
+      :project="projectToDelete"
+      @close="projectToDelete = null"
+      @deleted="projectToDelete = null"
+    />
   </main>
 </template>
 
 <script setup lang="ts">
   import { computed, ref } from 'vue';
   import { FolderGit2, FolderPlus, Layers, Search, Trash2 } from '@lucide/vue';
+  import DeleteProjectModal from '@/components/DeleteProjectModal.vue';
   import { useConfigStore } from '@/stores/config.store';
   import { useUiStore } from '@/stores/ui.store';
   import type { ProjectEntry } from '@/types';
@@ -90,6 +112,7 @@
   const uiStore = useUiStore();
 
   const searchQuery = ref('');
+  const projectToDelete = ref<ProjectEntry | null>(null);
 
   /** Projects matching the search box by name or local path. */
   const filteredProjects = computed(() => {
@@ -99,12 +122,4 @@
       (p) => p.name.toLowerCase().includes(query) || p.localPath.toLowerCase().includes(query),
     );
   });
-
-  /** Unregister a project after confirmation (nothing on disk or the share is deleted). */
-  function handleRemove(project: ProjectEntry) {
-    const confirmed = confirm(
-      `Remove "${project.name}" from the app? Files on disk and on the network share are not touched.`,
-    );
-    if (confirmed) void configStore.removeProject(project.id);
-  }
 </script>

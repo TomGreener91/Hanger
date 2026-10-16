@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import fs from 'fs';
 import path from 'path';
 import { glob as findFiles } from 'tinyglobby';
 import type {
@@ -10,12 +11,13 @@ import type {
   SyncStatus,
 } from '../../src/types';
 import { mergeSecretContent } from '../../src/utils/secretParser';
-import { errorMessage, readOptional, resolveInside, writeFileAtomic } from './files';
+import { errorMessage, readJson, readOptional, resolveInside, writeFileAtomic, writeJson } from './files';
 import {
   assertShareReachable,
   assertUnchanged,
   DEFAULT_EXCLUDE,
   getProjectContext,
+  MANIFEST_FILE,
   type ProjectContext,
 } from './projects';
 
@@ -31,8 +33,13 @@ async function listTrackedFiles(ctx: ProjectContext): Promise<string[]> {
   const glob = (cwd: string) =>
     findFiles(patterns, { cwd, dot: true, ignore, expandDirectories: false });
   const [local, remote] = await Promise.all([
-    glob(ctx.project.localPath),
-    glob(ctx.remoteSecretsRoot),
+    ctx.project.localPath ? glob(ctx.project.localPath) : Promise.resolve([]),
+    findFiles('**/*', {
+      cwd: ctx.remoteSecretsRoot,
+      dot: true,
+      ignore: ['**/.history/**', ...DEFAULT_EXCLUDE],
+      expandDirectories: false,
+    }).catch(() => []),
   ]);
   // Manifests come from the repo: drop anything a `../` pattern reached outside the roots
   return Array.from(new Set([...local, ...remote].map((p) => p.replace(/\\/g, '/')))).filter(
@@ -47,7 +54,9 @@ const baseFile = (ctx: ProjectContext, relPath: string) =>
 /** Compare local, server and last-synced copies to label one tracked file. */
 async function fileStatus(ctx: ProjectContext, relPath: string): Promise<FileSyncItem> {
   const [local, remote, base] = await Promise.all([
-    readOptional(resolveInside(ctx.project.localPath, relPath)),
+    ctx.project.localPath
+      ? readOptional(resolveInside(ctx.project.localPath, relPath))
+      : Promise.resolve(null),
     readOptional(resolveInside(ctx.remoteSecretsRoot, relPath)),
     readOptional(baseFile(ctx, relPath)),
   ]);
@@ -108,10 +117,13 @@ async function syncFile(
   relPath: string,
   direction: SyncDirection,
 ): Promise<FileSyncResult> {
-  const localFile = resolveInside(ctx.project.localPath, relPath);
+  if (!ctx.project.localPath && direction !== 'pull') {
+    return { success: false, error: 'Cannot push or sync without a local project folder linked.' };
+  }
+  const localFile = ctx.project.localPath ? resolveInside(ctx.project.localPath, relPath) : null;
   const remoteFile = resolveInside(ctx.remoteSecretsRoot, relPath);
   const [local, remote, base] = await Promise.all([
-    readOptional(localFile),
+    localFile ? readOptional(localFile) : Promise.resolve(null),
     readOptional(remoteFile),
     readOptional(baseFile(ctx, relPath)),
   ]);
@@ -180,7 +192,9 @@ export async function getFileDiff(
   await assertShareReachable(ctx.config);
   const read = async (file: string) => (await readOptional(file))?.data.toString('utf-8') ?? '';
   const [localContent, remoteContent] = await Promise.all([
-    read(resolveInside(ctx.project.localPath, relativePath)),
+    ctx.project.localPath
+      ? read(resolveInside(ctx.project.localPath, relativePath))
+      : Promise.resolve(''),
     read(resolveInside(ctx.remoteSecretsRoot, relativePath)),
   ]);
   return { localContent, remoteContent };
@@ -235,4 +249,73 @@ export async function saveLocalFile(
   const existing = await readOptional(localFile);
   if (existing) await backupLocal(ctx, relativePath, existing.data);
   await writeFileAtomic(localFile, content);
+}
+
+/** Manually track a file by relative path, creating it if missing and updating the project manifest. */
+export async function trackSecretFile(
+  projectId: string,
+  relativePath: string,
+  initialContent?: string,
+): Promise<boolean> {
+  const ctx = await getProjectContext(projectId);
+  const cleanPath = relativePath.replace(/\\/g, '/').replace(/^\/+/, '');
+  if (!cleanPath || cleanPath.split('/').includes('..')) {
+    throw new Error(`Invalid secret file path: "${relativePath}"`);
+  }
+
+  // 1. If local path exists, ensure the file and .hangar.json manifest are updated
+  if (ctx.project.localPath && fs.existsSync(ctx.project.localPath)) {
+    const fullLocalPath = resolveInside(ctx.project.localPath, cleanPath);
+    const existing = await readOptional(fullLocalPath);
+    if (!existing) {
+      await fs.promises.mkdir(path.dirname(fullLocalPath), { recursive: true });
+      await writeFileAtomic(fullLocalPath, Buffer.from(initialContent ?? '', 'utf-8'));
+    }
+
+    const manifestPath = path.join(ctx.project.localPath, MANIFEST_FILE);
+    const manifest = (await readJson<{ projectId?: string; remoteFolder?: string; files?: Array<{ pattern: string }> }>(manifestPath)) ?? {
+      projectId: ctx.project.id,
+      remoteFolder: ctx.project.remoteFolder || ctx.project.id,
+      files: [{ pattern: '**/.env*' }],
+      exclude: DEFAULT_EXCLUDE,
+    };
+    if (!Array.isArray(manifest.files)) manifest.files = [{ pattern: '**/.env*' }];
+    const existsInManifest = manifest.files.some((f) => f.pattern === cleanPath);
+    if (!existsInManifest) {
+      manifest.files.push({ pattern: cleanPath });
+      await writeJson(manifestPath, manifest);
+    }
+  }
+
+  // 2. If network share is reachable, ensure file is seeded into remoteSecretsRoot
+  if (ctx.config.globalNetworkRoot) {
+    try {
+      const serverFile = resolveInside(ctx.remoteSecretsRoot, cleanPath);
+      const existingServer = await readOptional(serverFile);
+      if (!existingServer) {
+        let contentToWrite = initialContent ?? '';
+        if (ctx.project.localPath) {
+          const local = await readOptional(resolveInside(ctx.project.localPath, cleanPath));
+          if (local) contentToWrite = local.data.toString('utf-8');
+        }
+        await fs.promises.mkdir(path.dirname(serverFile), { recursive: true });
+        await writeFileAtomic(serverFile, Buffer.from(contentToWrite, 'utf-8'));
+      }
+
+      // Also update remote project.json trackedProjectSecrets
+      const projectJsonPath = path.join(ctx.remoteProjectRoot, 'project.json');
+      const projectData = (await readJson<Record<string, unknown>>(projectJsonPath)) ?? {};
+      const currentTracked = Array.isArray(projectData.trackedProjectSecrets)
+        ? (projectData.trackedProjectSecrets as string[])
+        : [];
+      if (!currentTracked.includes(cleanPath)) {
+        projectData.trackedProjectSecrets = [...currentTracked, cleanPath].sort();
+        await writeJson(projectJsonPath, projectData);
+      }
+    } catch {
+      // Don't fail if server is temporarily unreachable
+    }
+  }
+
+  return true;
 }

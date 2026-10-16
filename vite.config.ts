@@ -12,22 +12,24 @@ import pkg from './package.json' with { type: 'json' };
 
 export default defineConfig(({ command, mode }) => {
   const isElectron = mode === 'electron';
+  const isProduction = command === 'build';
 
   return {
     // Relative asset URLs so the built index.html also loads from file:// inside Electron
-    base: isElectron && command === 'build' ? './' : '/',
+    base: isElectron && isProduction ? './' : '/',
     define: {
       'import.meta.env.APP_VERSION': JSON.stringify(pkg.version),
     },
     plugins: [
       vue(),
       tailwindcss(),
-      // Inside Electron every page gets window.api and project READMEs render as HTML, so no inline
-      // script there. Browser preview has no window.api, so the dev overlays' inline scripts may run.
+      // In production builds, CSP strictly disallows inline scripts.
+      // During development (both browser and electron:dev), allow 'unsafe-inline' so checker warning
+      // overlays, vue devtools, and screen-size badges can render properly.
       csp({
         policy: {
           'default-src': ["'self'"],
-          'script-src': isElectron ? ["'self'"] : ["'self'", "'unsafe-inline'"],
+          'script-src': isProduction ? ["'self'"] : ["'self'", "'unsafe-inline'"],
           'style-src': ["'self'", "'unsafe-inline'"],
           'img-src': ["'self'", 'data:', 'https:'],
           'font-src': ["'self'", 'data:'],
@@ -37,8 +39,6 @@ export default defineConfig(({ command, mode }) => {
           'form-action': ["'none'"],
         },
       }),
-      // In electron:dev the checker's injected overlay script is blocked by the CSP (one expected console
-      // line); type/lint errors still print in the terminal. Browser preview shows the overlay as normal.
       checker({
         enableBuild: false,
         typescript: true,
@@ -51,8 +51,8 @@ export default defineConfig(({ command, mode }) => {
       }),
       vueDevTools(),
       deterministicPort(),
-      // Breakpoint badge is for responsive web work and injects an inline script; skip it in the desktop app
-      !isElectron && screenSize(),
+      // Breakpoint badge enabled during development for responsive window testing
+      !isProduction && screenSize(),
       isElectron &&
         electron({
           main: {

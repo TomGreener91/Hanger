@@ -15,7 +15,7 @@
             id="project-path"
             v-model="localPath"
             type="text"
-            placeholder="e.g. D:\Web\10636014417_DARTEngagement"
+            placeholder="e.g. C:\Projects\my-service"
             class="input flex-1 font-mono"
             @change="handlePathChange"
           />
@@ -45,44 +45,14 @@
           id="project-name"
           v-model="projectName"
           type="text"
-          placeholder="DARTEngagement"
+          placeholder="e.g. My Service"
           class="input"
         />
         <p v-if="isDuplicateId" class="text-danger mt-1 text-[11px]">
-          A project with id "{{ projectId }}" is already registered. Choose a different name.
+          A project with this identifier is already registered. Choose a different name.
         </p>
       </div>
 
-      <div>
-        <label for="project-remote" class="text-text-main mb-1 block text-xs font-medium">
-          Network Subfolder Name
-        </label>
-        <div
-          class="border-border bg-bg-base flex items-center gap-2 rounded-lg border px-3 py-2 font-mono text-xs"
-        >
-          <span class="text-text-subtle truncate">{{ configStore.networkRoot }}\</span>
-          <input
-            id="project-remote"
-            v-model="remoteFolder"
-            type="text"
-            placeholder="10636014417_DARTEngagement"
-            class="text-success flex-1 border-0 bg-transparent p-0 text-xs focus:ring-0 focus:outline-none"
-          />
-        </div>
-      </div>
-
-      <div>
-        <label for="project-patterns" class="text-text-main mb-1 block text-xs font-medium">
-          Tracked File Patterns (.env, .json)
-        </label>
-        <textarea
-          id="project-patterns"
-          v-model="patterns"
-          rows="3"
-          class="input font-mono"
-          placeholder="**/.env*"
-        />
-      </div>
     </form>
 
     <template #footer>
@@ -106,20 +76,27 @@
   import { useUiStore } from '@/stores/ui.store';
   import type { ProjectManifest } from '@/types';
 
+  const DEFAULT_TRACKED_FILES = [
+    { pattern: '**/.env*', description: 'Environment variables' },
+    { pattern: 'api/local.settings.json', description: 'Local settings' },
+    { pattern: 'config/serversettings*', description: 'Server configuration' },
+  ];
+
   const configStore = useConfigStore();
   const noticeStore = useNoticeStore();
   const uiStore = useUiStore();
   const router = useRouter();
 
+  const projectGuid = ref(crypto.randomUUID());
   const localPath = ref('');
   const projectName = ref('');
   const remoteFolder = ref('');
-  const patterns = ref('**/.env*\napi/local.settings.json\nconfig/serversettings*');
+  const detectedGitRemote = ref<string | null>(null);
   const detectedManifest = ref<ProjectManifest | null>(null);
   const isChecking = ref(false);
   const isSaving = ref(false);
 
-  const projectId = computed(() => projectName.value.trim().toLowerCase().replace(/\s+/g, '-'));
+  const projectId = computed(() => projectGuid.value);
   const isDuplicateId = computed(() => !!configStore.findProject(projectId.value));
   const canSave = computed(
     () =>
@@ -148,40 +125,39 @@
     if (!localPath.value) return;
     isChecking.value = true;
     try {
-      const manifest = await portalService.detectProjectConfig(localPath.value);
+      const [manifest, gitStatus] = await Promise.all([
+        portalService.detectProjectConfig(localPath.value),
+        portalService.getGitStatus(localPath.value).catch(() => null),
+      ]);
       detectedManifest.value = manifest;
+      detectedGitRemote.value = gitStatus?.remoteUrl || null;
+
       if (manifest) {
+        if (manifest.projectId) {
+          projectGuid.value = manifest.projectId;
+        }
         projectName.value = manifest.projectId;
-        remoteFolder.value = manifest.remoteFolder;
-        patterns.value = (manifest.files ?? []).map((f) => f.pattern).join('\n');
+        remoteFolder.value = manifest.remoteFolder || manifest.projectId;
       } else {
         const folderName = localPath.value.split(/[\\/]/).filter(Boolean).pop() || 'new-project';
         projectName.value = folderName;
-        remoteFolder.value = folderName;
+        remoteFolder.value = projectGuid.value;
       }
     } catch (err) {
-      noticeStore.showError(err, 'Could not read .hangar.json');
+      noticeStore.showError(err, 'Could not read project directory');
     } finally {
       isChecking.value = false;
     }
   }
 
-  /** The manifest to write: form values layered over the detected one, keeping its other fields. */
+  /** The manifest to write: default tracked patterns layered under the detected one. */
   function buildManifest(): ProjectManifest {
     const existing = detectedManifest.value;
-    const descriptions = new Map((existing?.files ?? []).map((f) => [f.pattern, f.description]));
     return {
       ...existing,
-      projectId: projectId.value,
-      remoteFolder: remoteFolder.value.trim() || projectId.value,
-      files: patterns.value
-        .split('\n')
-        .map((p) => p.trim())
-        .filter(Boolean)
-        .map((pattern) => {
-          const description = descriptions.get(pattern);
-          return description ? { pattern, description } : { pattern };
-        }),
+      projectId: projectGuid.value,
+      remoteFolder: projectGuid.value,
+      files: existing?.files?.length ? existing.files : DEFAULT_TRACKED_FILES,
       exclude: existing?.exclude,
     };
   }
@@ -200,6 +176,7 @@
         name: projectName.value.trim(),
         localPath: localPath.value,
         remoteFolder: manifest.remoteFolder,
+        gitRemote: detectedGitRemote.value || undefined,
       });
       if (!added) return;
       close();

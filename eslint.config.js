@@ -79,7 +79,9 @@ export default [
       parser: vueParser, // ensure SFCs use vue parser
       parserOptions: {
         parser: tseslint.parser, // TS for <script lang="ts">
-        projectService: true, // typed-linting (flat config)
+        projectService: {
+          defaultProject: 'tsconfig.json',
+        },
         tsconfigRootDir: import.meta.dirname,
         extraFileExtensions: ['.vue'],
         ecmaVersion: 2020,
@@ -95,7 +97,9 @@ export default [
     languageOptions: {
       parser: tseslint.parser,
       parserOptions: {
-        projectService: true,
+        projectService: {
+          defaultProject: 'tsconfig.json',
+        },
         tsconfigRootDir: import.meta.dirname,
         ecmaVersion: 2020,
         sourceType: 'module',

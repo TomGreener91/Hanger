@@ -14,7 +14,7 @@ import type {
   SyncDirection,
 } from '@/types';
 import { logger } from '@/utils/logger';
-import { markMockSynced, mockState } from './mockPortal.service';
+import { markMockSynced, mockState, mockTrackSecretFile } from './mockPortal.service';
 
 declare global {
   interface Window {
@@ -92,6 +92,21 @@ export const portalService = {
   /** Native folder picker. */
   selectDirectory(): Promise<string | null> {
     return ipc ? ipc.selectDirectory() : Promise.resolve('C:\\projects\\new-service');
+  },
+
+  /** Native file picker (supports dot-files and hidden secret files). */
+  selectFile(options?: { defaultPath?: string }): Promise<string | null> {
+    return ipc ? ipc.selectFile(options) : Promise.resolve(null);
+  },
+
+  /** Manually track a file by relative path, creating it if missing and updating the project manifest. */
+  trackSecretFile(
+    projectId: string,
+    relativePath: string,
+    initialContent?: string,
+  ): Promise<boolean> {
+    if (ipc) return ipc.trackSecretFile(projectId, relativePath, initialContent);
+    return Promise.resolve(mockTrackSecretFile(projectId, relativePath, initialContent));
   },
 
   /** Read a repo's .hangar.json, or null when it has none. */
@@ -218,4 +233,28 @@ export const portalService = {
   onScriptExit(callback: (data: ScriptExitEvent) => void): () => void {
     return ipc ? ipc.onScriptExit(callback) : () => undefined;
   },
+
+  /** Clone a git remote repository into a local destination folder. */
+  cloneRemoteProject(payload: {
+    gitRemote: string;
+    destinationParentDir: string;
+    customFolderName?: string;
+  }): Promise<{ localPath: string; folderName: string }> {
+    if (ipc) return ipc.cloneRemoteProject(payload);
+    logger.info('[Mock] Clone remote project:', payload);
+    const folder = payload.customFolderName || 'cloned-repo';
+    return Promise.resolve({
+      localPath: `${payload.destinationParentDir}\\${folder}`,
+      folderName: folder,
+    });
+  },
+
+  /** Delete project share folder from server and unregister. */
+  deleteRemoteProject(projectId: string): Promise<boolean> {
+    if (ipc) return ipc.deleteRemoteProject(projectId);
+    logger.info('[Mock] Delete remote project:', projectId);
+    mockState.config.projects = mockState.config.projects.filter((p) => p.id !== projectId);
+    return Promise.resolve(true);
+  },
 };
+

@@ -50,12 +50,20 @@ export const api = {
   syncAll: (projectId: string, direction: SyncDirection): Promise<SyncAllResult> =>
     ipcRenderer.invoke('project:sync-all', projectId, direction),
   selectDirectory: (): Promise<string | null> => ipcRenderer.invoke('dialog:select-directory'),
+  selectFile: (options?: { defaultPath?: string }): Promise<string | null> =>
+    ipcRenderer.invoke('dialog:select-file', options),
   detectProjectConfig: (localPath: string): Promise<ProjectManifest | null> =>
     ipcRenderer.invoke('project:detect-config', localPath),
   saveProjectManifest: (localPath: string, manifest: ProjectManifest): Promise<boolean> =>
     ipcRenderer.invoke('project:save-manifest', localPath, manifest),
   saveFileContent: (projectId: string, relativePath: string, content: string): Promise<boolean> =>
     ipcRenderer.invoke('project:save-file-content', projectId, relativePath, content),
+  trackSecretFile: (
+    projectId: string,
+    relativePath: string,
+    initialContent?: string,
+  ): Promise<boolean> =>
+    ipcRenderer.invoke('project:track-secret-file', projectId, relativePath, initialContent),
   openWebStorm: (localPath: string): Promise<boolean> =>
     ipcRenderer.invoke('project:open-webstorm', localPath),
   openTerminal: (localPath: string): Promise<boolean> =>
@@ -84,6 +92,14 @@ export const api = {
     ipcRenderer.invoke('project:run-script', projectId, scriptName),
   stopScript: (projectId: string): Promise<boolean> =>
     ipcRenderer.invoke('project:stop-script', projectId),
+  cloneRemoteProject: (payload: {
+    gitRemote: string;
+    destinationParentDir: string;
+    customFolderName?: string;
+  }): Promise<{ localPath: string; folderName: string }> =>
+    ipcRenderer.invoke('project:clone-remote', payload),
+  deleteRemoteProject: (projectId: string): Promise<boolean> =>
+    ipcRenderer.invoke('project:delete-remote', projectId),
   onScriptOutput: (callback: (data: ScriptOutputEvent) => void) =>
     subscribe('project:script-output', callback),
   onScriptExit: (callback: (data: ScriptExitEvent) => void) =>

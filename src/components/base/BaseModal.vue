@@ -54,11 +54,17 @@
   } = defineProps<{
     title?: string;
     subtitle?: string;
-    size?: 'md' | 'lg' | '2xl' | '4xl';
+    size?: 'md' | 'lg' | '2xl' | '3xl' | '4xl';
   }>();
   const emit = defineEmits<{ (e: 'close'): void }>();
 
-  const WIDTHS = { md: 'max-w-md', lg: 'max-w-lg', '2xl': 'max-w-2xl', '4xl': 'max-w-4xl' };
+  const WIDTHS = {
+    md: 'max-w-md',
+    lg: 'max-w-lg',
+    '2xl': 'max-w-2xl',
+    '3xl': 'max-w-3xl',
+    '4xl': 'max-w-4xl',
+  };
   const titleId = useId();
   const dialog = useTemplateRef<HTMLDialogElement>('dialog');
   const panel = useTemplateRef<HTMLDivElement>('panel');

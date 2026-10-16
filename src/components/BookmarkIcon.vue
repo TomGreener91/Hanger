@@ -140,44 +140,24 @@
 <script setup lang="ts">
   import { computed } from 'vue';
   import { Globe } from '@lucide/vue';
+  import { detectBookmarkService, type ServiceType } from '@/utils/bookmarkIcons';
 
-  type ServiceType =
-    | 'figma'
-    | 'azure-devops'
-    | 'github'
-    | 'jira'
-    | 'confluence'
-    | 'storybook'
-    | 'notion'
-    | 'slack'
-    | 'default';
+  const props = withDefaults(
+    defineProps<{
+      url?: string;
+      title?: string;
+      service?: ServiceType;
+    }>(),
+    {
+      url: '',
+      title: '',
+      service: undefined,
+    },
+  );
 
-  const { url, title = '' } = defineProps<{
-    url: string;
-    title?: string;
-  }>();
-
-  /** Guess the linked service from the URL or title so bookmarks get a recognisable logo. */
+  /** Guess the linked service from the URL or title, or use explicit service prop. */
   const serviceType = computed<ServiceType>(() => {
-    const u = url.toLowerCase();
-    const t = title.toLowerCase();
-    const has = (...needles: string[]) => needles.some((n) => u.includes(n) || t.includes(n));
-
-    if (has('figma.com', 'figma')) return 'figma';
-    if (
-      u.includes('dev.azure.com') ||
-      u.includes('visualstudio.com') ||
-      t.includes('devops') ||
-      t.includes('boards')
-    ) {
-      return 'azure-devops';
-    }
-    if (has('github.com', 'github')) return 'github';
-    if (has('jira') || (u.includes('atlassian.net') && !u.includes('wiki'))) return 'jira';
-    if (has('confluence', 'wiki') || u.includes('atlassian.net/wiki')) return 'confluence';
-    if (has('storybook') || u.includes('chromatic.com')) return 'storybook';
-    if (has('notion.so', 'notion.site', 'notion')) return 'notion';
-    if (has('slack.com', 'slack')) return 'slack';
-    return 'default';
+    if (props.service) return props.service;
+    return detectBookmarkService(props.url, props.title);
   });
 </script>

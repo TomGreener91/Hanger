@@ -132,3 +132,31 @@ export function markMockSynced(item: FileSyncItem): void {
     remoteMtime: now,
   });
 }
+
+/** Track a mock file in memory for preview. */
+export function mockTrackSecretFile(
+  projectId: string,
+  relativePath: string,
+  initialContent?: string,
+): boolean {
+  if (!mockState.files[projectId]) mockState.files[projectId] = [];
+  const existing = mockState.files[projectId].find((f) => f.relativePath === relativePath);
+  if (!existing) {
+    const now = new Date().toISOString();
+    mockState.files[projectId].push({
+      relativePath,
+      localExists: true,
+      remoteExists: true,
+      status: 'IN_SYNC',
+      localMtime: now,
+      remoteMtime: now,
+      localSize: (initialContent ?? '').length,
+      remoteSize: (initialContent ?? '').length,
+    });
+    mockState.fileContents[relativePath] = {
+      local: initialContent ?? `# ${relativePath}\n`,
+      remote: initialContent ?? `# ${relativePath}\n`,
+    };
+  }
+  return true;
+}

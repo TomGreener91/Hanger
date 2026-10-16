@@ -63,6 +63,7 @@ export interface GitStatus {
   branch: string;
   isClean: boolean;
   modifiedCount: number;
+  remoteUrl?: string | null;
 }
 
 export interface ProjectScript {
@@ -82,6 +83,10 @@ export interface ProjectEntry {
   name: string;
   localPath: string;
   remoteFolder?: string;
+  gitRemote?: string;
+  gitFingerprint?: string;
+  lastSynced?: string;
+  isRemoteOnly?: boolean;
 }
 
 export interface AppConfig {

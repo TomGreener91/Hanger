@@ -60,6 +60,14 @@ export const useConfigStore = defineStore('config', () => {
     });
   }
 
+  /** Update an existing registered project. */
+  function updateProject(project: ProjectEntry): Promise<boolean> {
+    return persist({
+      ...config.value,
+      projects: config.value.projects.map((p) => (p.id === project.id ? { ...p, ...project } : p)),
+    });
+  }
+
   /** Change the network share root folder. */
   function setNetworkRoot(globalNetworkRoot: string): Promise<boolean> {
     return persist({ ...config.value, globalNetworkRoot });
@@ -73,6 +81,7 @@ export const useConfigStore = defineStore('config', () => {
     findProject,
     load,
     addProject,
+    updateProject,
     removeProject,
     setNetworkRoot,
   };

@@ -10,13 +10,24 @@
           Runs the project's npm scripts. Your tools load the project's .env files themselves.
         </p>
       </div>
-      <button class="btn-secondary" title="Reload package.json scripts" @click="loadScripts">
+      <button
+        v-if="project.localPath"
+        class="btn-secondary"
+        title="Reload package.json scripts"
+        @click="loadScripts"
+      >
         <RefreshCw class="text-primary-fg size-3.5" :class="{ 'animate-spin': isLoadingScripts }" />
         <span>Refresh</span>
       </button>
     </header>
 
-    <div class="flex flex-1 flex-col overflow-hidden md:flex-row">
+    <LocalRepoRequired
+      v-if="!project.localPath"
+      :project-id="project.id"
+      :project-name="project.name"
+    />
+
+    <div v-else class="flex flex-1 flex-col overflow-hidden md:flex-row">
       <section
         class="border-border w-full space-y-2.5 overflow-y-auto border-b p-4 md:w-72 md:border-e md:border-b-0 lg:w-96"
         aria-labelledby="scripts-heading"
@@ -160,6 +171,7 @@
     Terminal,
     Trash2,
   } from '@lucide/vue';
+  import LocalRepoRequired from '@/components/LocalRepoRequired.vue';
   import { portalService } from '@/services/portal.service';
   import { useNoticeStore } from '@/stores/notice.store';
   import { useScriptsStore } from '@/stores/scripts.store';
@@ -180,6 +192,10 @@
 
   /** Read npm scripts from the project's package.json. */
   async function loadScripts() {
+    if (!project.localPath) {
+      scripts.value = [];
+      return;
+    }
     isLoadingScripts.value = true;
     try {
       scripts.value = await portalService.getScripts(project.localPath);
