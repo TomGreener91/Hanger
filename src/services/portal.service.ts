@@ -1,0 +1,260 @@
+import type { Api, ScriptExitEvent, ScriptOutputEvent } from '../../electron/preload';
+import type {
+  AppConfig,
+  ConflictResolution,
+  DiffResult,
+  FileSyncResult,
+  GitStatus,
+  LinkSyncResult,
+  ProjectLink,
+  ProjectManifest,
+  ProjectScanResult,
+  ProjectScript,
+  SyncAllResult,
+  SyncDirection,
+} from '@/types';
+import { logger } from '@/utils/logger';
+import { markMockSynced, mockState, mockTrackSecretFile } from './mockPortal.service';
+
+declare global {
+  interface Window {
+    api?: Api;
+  }
+}
+
+const ipc = window.api;
+
+/** Strip Vue reactive proxies, which can't cross the IPC structured-clone boundary. */
+const plain = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
+
+/**
+ * Renderer access to the Electron main process. In browser preview (`npm run dev`) there is no
+ * preload, so every call falls back to the in-memory mock.
+ */
+export const portalService = {
+  /** Load app settings and the registered project list. */
+  getAppConfig(): Promise<AppConfig> {
+    return ipc ? ipc.getAppConfig() : Promise.resolve(plain(mockState.config));
+  },
+
+  /** Save app settings and the registered project list. */
+  saveAppConfig(config: AppConfig): Promise<boolean> {
+    if (ipc) return ipc.saveAppConfig(plain(config));
+    mockState.config = plain(config);
+    return Promise.resolve(true);
+  },
+
+  /** Sync status of every tracked file in a project. */
+  scanProject(projectId: string): Promise<ProjectScanResult> {
+    if (ipc) return ipc.scanProject(projectId);
+    const project = mockState.config.projects.find((p) => p.id === projectId);
+    return Promise.resolve({
+      projectId,
+      localRoot: project?.localPath ?? `C:\\projects\\${projectId}`,
+      remoteRoot: `${mockState.config.globalNetworkRoot}\\${project?.remoteFolder ?? projectId}\\secrets`,
+      files: plain(mockState.files[projectId] ?? []),
+    });
+  },
+
+  /** Local and server content of one tracked file. */
+  getFileDiff(projectId: string, relativePath: string): Promise<DiffResult> {
+    if (ipc) return ipc.getFileDiff(projectId, relativePath);
+    const contents = mockState.fileContents[relativePath];
+    return Promise.resolve(
+      contents
+        ? { localContent: contents.local, remoteContent: contents.remote }
+        : {
+            localContent: `# Local ${relativePath}\nSAMPLE_KEY=local_value\n`,
+            remoteContent: `# Remote ${relativePath}\nSAMPLE_KEY=remote_value_updated\n`,
+          },
+    );
+  },
+
+  /** Push, pull or merge one tracked file. */
+  syncFile(
+    projectId: string,
+    relativePath: string,
+    direction: SyncDirection,
+  ): Promise<FileSyncResult> {
+    if (ipc) return ipc.syncFile(projectId, relativePath, direction);
+    const item = mockState.files[projectId]?.find((f) => f.relativePath === relativePath);
+    if (item) markMockSynced(item);
+    return Promise.resolve({ success: true, action: 'merged' });
+  },
+
+  /** Sync every tracked file in a project. */
+  syncAll(projectId: string, direction: SyncDirection): Promise<SyncAllResult> {
+    if (ipc) return ipc.syncAll(projectId, direction);
+    (mockState.files[projectId] ?? []).forEach(markMockSynced);
+    return Promise.resolve({ success: true, conflicts: [], errors: [] });
+  },
+
+  /** Native folder picker. */
+  selectDirectory(): Promise<string | null> {
+    return ipc ? ipc.selectDirectory() : Promise.resolve('C:\\projects\\new-service');
+  },
+
+  /** Native file picker (supports dot-files and hidden secret files). */
+  selectFile(options?: { defaultPath?: string }): Promise<string | null> {
+    return ipc ? ipc.selectFile(options) : Promise.resolve(null);
+  },
+
+  /** Manually track a file by relative path, creating it if missing and updating the project manifest. */
+  trackSecretFile(
+    projectId: string,
+    relativePath: string,
+    initialContent?: string,
+  ): Promise<boolean> {
+    if (ipc) return ipc.trackSecretFile(projectId, relativePath, initialContent);
+    return Promise.resolve(mockTrackSecretFile(projectId, relativePath, initialContent));
+  },
+
+  /** Read a repo's .hangar.json, or null when it has none. */
+  detectProjectConfig(localPath: string): Promise<ProjectManifest | null> {
+    return ipc ? ipc.detectProjectConfig(localPath) : Promise.resolve(null);
+  },
+
+  /** Write a repo's .hangar.json. */
+  saveProjectManifest(localPath: string, manifest: ProjectManifest): Promise<boolean> {
+    return ipc ? ipc.saveProjectManifest(localPath, plain(manifest)) : Promise.resolve(true);
+  },
+
+  /** Save an edited local tracked file. */
+  saveFileContent(projectId: string, relativePath: string, content: string): Promise<boolean> {
+    if (ipc) return ipc.saveFileContent(projectId, relativePath, content);
+    const contents = mockState.fileContents[relativePath];
+    if (contents) contents.local = content;
+    return Promise.resolve(true);
+  },
+
+  /** Open a project folder in WebStorm. */
+  openWebStorm(localPath: string): Promise<boolean> {
+    if (ipc) return ipc.openWebStorm(localPath);
+    logger.info('[Mock] Open WebStorm at:', localPath);
+    return Promise.resolve(true);
+  },
+
+  /** Open a terminal in a project folder. */
+  openTerminal(localPath: string): Promise<boolean> {
+    if (ipc) return ipc.openTerminal(localPath);
+    logger.info('[Mock] Open Terminal at:', localPath);
+    return Promise.resolve(true);
+  },
+
+  /** Open a folder in Explorer. */
+  openPath(targetPath: string): Promise<string> {
+    if (ipc) return ipc.openPath(targetPath);
+    logger.info('[Mock] Open Explorer path:', targetPath);
+    return Promise.resolve('');
+  },
+
+  /** Open an http(s) link in the default browser. */
+  openUrl(url: string): Promise<boolean> {
+    if (ipc) return ipc.openUrl(url);
+    window.open(url, '_blank', 'noopener');
+    return Promise.resolve(true);
+  },
+
+  /** Current branch and uncommitted file count. */
+  getGitStatus(localPath: string): Promise<GitStatus> {
+    return ipc
+      ? ipc.getGitStatus(localPath)
+      : Promise.resolve({ branch: 'main', isClean: true, modifiedCount: 0 });
+  },
+
+  /** npm scripts from a project's package.json. */
+  getScripts(localPath: string): Promise<ProjectScript[]> {
+    if (ipc) return ipc.getScripts(localPath);
+    return Promise.resolve([
+      { name: 'dev', command: 'vite' },
+      { name: 'build', command: 'vue-tsc && vite build' },
+      { name: 'test', command: 'vitest run' },
+    ]);
+  },
+
+  /** A project's README markdown. */
+  getReadme(localPath: string): Promise<string> {
+    if (ipc) return ipc.getReadme(localPath);
+    return Promise.resolve(
+      '# Project Portal\n\nWelcome to the internal developer workspace.\n\n- Secrets are synced with the network share\n- [Project board](https://example.com)\n',
+    );
+  },
+
+  /** Hub bookmarks with any server changes folded in. */
+  getProjectLinks(projectId: string): Promise<{ links: ProjectLink[]; serverSynced: boolean }> {
+    return ipc
+      ? ipc.getLinks(projectId)
+      : Promise.resolve({ links: plain(mockState.links), serverSynced: true });
+  },
+
+  /** Save edited hub bookmarks and sync them to the server. */
+  saveLinks(projectId: string, links: ProjectLink[]): Promise<LinkSyncResult> {
+    if (ipc) return ipc.saveLinks(projectId, plain(links));
+    mockState.links = plain(links);
+    return Promise.resolve({ success: true, serverSynced: true, links: plain(links) });
+  },
+
+  /** Sync hub bookmarks with the server. */
+  syncPortal(projectId: string): Promise<LinkSyncResult> {
+    return ipc
+      ? ipc.syncPortal(projectId)
+      : Promise.resolve({ success: true, serverSynced: true, links: plain(mockState.links) });
+  },
+
+  /** Sync hub bookmarks, applying the user's conflict decisions. */
+  resolvePortalConflict(
+    projectId: string,
+    resolutions: Record<string, ConflictResolution>,
+  ): Promise<LinkSyncResult> {
+    if (ipc) return ipc.resolvePortalConflict(projectId, plain(resolutions));
+    return Promise.resolve({ success: true, serverSynced: true, links: plain(mockState.links) });
+  },
+
+  /** Start `npm run <script>` in a project. */
+  runScript(projectId: string, scriptName: string): Promise<boolean> {
+    if (ipc) return ipc.runScript(projectId, scriptName);
+    logger.info('[Mock] Run script:', scriptName);
+    return Promise.resolve(true);
+  },
+
+  /** Stop a project's running script. */
+  stopScript(projectId: string): Promise<boolean> {
+    if (ipc) return ipc.stopScript(projectId);
+    logger.info('[Mock] Stop script for project:', projectId);
+    return Promise.resolve(true);
+  },
+
+  /** Subscribe to script output; returns an unsubscribe function. */
+  onScriptOutput(callback: (data: ScriptOutputEvent) => void): () => void {
+    return ipc ? ipc.onScriptOutput(callback) : () => undefined;
+  },
+
+  /** Subscribe to script exits; returns an unsubscribe function. */
+  onScriptExit(callback: (data: ScriptExitEvent) => void): () => void {
+    return ipc ? ipc.onScriptExit(callback) : () => undefined;
+  },
+
+  /** Clone a git remote repository into a local destination folder. */
+  cloneRemoteProject(payload: {
+    gitRemote: string;
+    destinationParentDir: string;
+    customFolderName?: string;
+  }): Promise<{ localPath: string; folderName: string }> {
+    if (ipc) return ipc.cloneRemoteProject(payload);
+    logger.info('[Mock] Clone remote project:', payload);
+    const folder = payload.customFolderName || 'cloned-repo';
+    return Promise.resolve({
+      localPath: `${payload.destinationParentDir}\\${folder}`,
+      folderName: folder,
+    });
+  },
+
+  /** Delete project share folder from server and unregister. */
+  deleteRemoteProject(projectId: string): Promise<boolean> {
+    if (ipc) return ipc.deleteRemoteProject(projectId);
+    logger.info('[Mock] Delete remote project:', projectId);
+    mockState.config.projects = mockState.config.projects.filter((p) => p.id !== projectId);
+    return Promise.resolve(true);
+  },
+};
+

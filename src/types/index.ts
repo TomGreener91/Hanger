@@ -1,104 +1,107 @@
 export type SyncStatus =
-  | 'IN_SYNC'
-  | 'LOCAL_AHEAD'
-  | 'REMOTE_AHEAD'
-  | 'LOCAL_ONLY'
-  | 'REMOTE_ONLY'
-  | 'CONFLICT'
+  'IN_SYNC' | 'LOCAL_AHEAD' | 'REMOTE_AHEAD' | 'LOCAL_ONLY' | 'REMOTE_ONLY' | 'CONFLICT';
 
 export interface FileSyncItem {
-  relativePath: string
-  localExists: boolean
-  remoteExists: boolean
-  localHash?: string
-  remoteHash?: string
-  localMtime?: string
-  remoteMtime?: string
-  localSize?: number
-  remoteSize?: number
-  status: SyncStatus
+  relativePath: string;
+  localExists: boolean;
+  remoteExists: boolean;
+  localHash?: string;
+  remoteHash?: string;
+  localMtime?: string;
+  remoteMtime?: string;
+  localSize?: number;
+  remoteSize?: number;
+  status: SyncStatus;
 }
 
-export type SyncDirection = 'push' | 'pull' | 'sync'
+export type SyncDirection = 'push' | 'pull' | 'sync';
 
 export interface FileSyncResult {
-  success: boolean
-  conflict?: boolean
-  conflictingKeys?: string[]
-  action?: 'pushed' | 'pulled' | 'merged' | 'already-synced'
-  error?: string
+  success: boolean;
+  conflict?: boolean;
+  conflictingKeys?: string[];
+  action?: 'pushed' | 'pulled' | 'merged' | 'already-synced';
+  error?: string;
 }
 
 export interface SyncAllResult {
-  success: boolean
-  conflicts: string[]
-  errors: Array<{ path: string; error: string }>
+  success: boolean;
+  conflicts: string[];
+  errors: Array<{ path: string; error: string }>;
 }
 
 export interface ProjectLink {
-  id: string
-  title: string
-  url: string
-  category?: string
-  updatedAt?: string
-  updatedBy?: string
+  id: string;
+  title: string;
+  url: string;
+  category?: string;
+  updatedAt?: string;
+  updatedBy?: string;
 }
 
-export type ConflictResolution = 'local' | 'remote' | 'both'
+/** The editable fields of a bookmark (what the editor dialog returns). */
+export type BookmarkFields = Pick<ProjectLink, 'title' | 'url' | 'category'>;
+
+export type ConflictResolution = 'local' | 'remote' | 'both';
 
 export interface LinkConflict {
-  id: string
-  local?: ProjectLink
-  remote?: ProjectLink
+  id: string;
+  local?: ProjectLink;
+  remote?: ProjectLink;
 }
 
 export interface LinkSyncResult {
-  success: boolean
-  serverSynced: boolean
-  links: ProjectLink[]
-  conflict?: boolean
-  conflicts?: LinkConflict[]
-  error?: string
+  success: boolean;
+  serverSynced: boolean;
+  links: ProjectLink[];
+  conflict?: boolean;
+  conflicts?: LinkConflict[];
+  error?: string;
 }
 
 export interface GitStatus {
-  branch: string
-  isClean: boolean
-  modifiedCount: number
+  branch: string;
+  isClean: boolean;
+  modifiedCount: number;
+  remoteUrl?: string | null;
 }
 
 export interface ProjectScript {
-  name: string
-  command: string
+  name: string;
+  command: string;
 }
 
 export interface ProjectManifest {
-  projectId: string
-  remoteFolder: string
-  files: Array<{ pattern: string; description?: string }>
-  exclude?: string[]
+  projectId: string;
+  remoteFolder: string;
+  files: Array<{ pattern: string; description?: string }>;
+  exclude?: string[];
 }
 
 export interface ProjectEntry {
-  id: string
-  name: string
-  localPath: string
-  remoteFolder?: string
+  id: string;
+  name: string;
+  localPath: string;
+  remoteFolder?: string;
+  gitRemote?: string;
+  gitFingerprint?: string;
+  lastSynced?: string;
+  isRemoteOnly?: boolean;
 }
 
 export interface AppConfig {
-  globalNetworkRoot: string
-  projects: ProjectEntry[]
+  globalNetworkRoot: string;
+  projects: ProjectEntry[];
 }
 
 export interface ProjectScanResult {
-  projectId: string
-  localRoot: string
-  remoteRoot: string
-  files: FileSyncItem[]
+  projectId: string;
+  localRoot: string;
+  remoteRoot: string;
+  files: FileSyncItem[];
 }
 
 export interface DiffResult {
-  localContent: string
-  remoteContent: string
+  localContent: string;
+  remoteContent: string;
 }

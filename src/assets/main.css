@@ -1,0 +1,186 @@
+@import 'tailwindcss';
+
+@plugin '@tailwindcss/forms';
+@plugin '@tailwindcss/typography';
+@plugin 'tailwindcss-animate';
+
+/* Dark mode configuration (the app is dark-only; index.html sets .dark) */
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  /* Brand Colors */
+  --color-brand-navy-950: #081014;
+  --color-brand-navy-900: #0e1b22;
+  --color-brand-navy-850: #12222b;
+  --color-brand-navy-800: #182d38;
+  --color-brand-navy-750: #1f3947;
+  --color-brand-navy-700: #274758;
+  --color-brand-mist: #bedae5;
+  --color-brand-indigo: #3f32f1;
+  --color-brand-violet: #be02f8;
+  --color-brand-indigo-light: #9a92ff;
+  --color-brand-violet-light: #dc8cff;
+  --color-brand-green: #05e560;
+  --color-brand-amber: #fbbf24;
+  --color-brand-red: #f87171;
+
+  /* Semantic / Generic Colors */
+  --color-primary: var(--color-brand-indigo);
+  --color-accent: var(--color-brand-violet);
+
+  /* Fills use primary/accent; text, icons and focus rings use the -fg variants (WCAG AA on every surface) */
+  --color-primary-fg: var(--color-brand-indigo-light);
+  --color-accent-fg: var(--color-brand-violet-light);
+  --color-success: var(--color-brand-green);
+  --color-warning: var(--color-brand-amber);
+  --color-danger: var(--color-brand-red);
+
+  /* Layout Colors */
+  --color-bg-base: var(--color-brand-navy-900);
+  --color-bg-subtle: var(--color-brand-navy-850);
+  --color-bg-console: var(--color-brand-navy-950);
+  --color-surface: var(--color-brand-navy-800);
+  --color-surface-hover: var(--color-brand-navy-750);
+  --color-border: var(--color-brand-navy-700);
+
+  /* Form-control edges need 3:1 against their background (WCAG 1.4.11) */
+  --color-border-strong: #4a7388;
+  --color-text-strong: #fff;
+  --color-text-main: var(--color-brand-mist);
+  --color-text-muted: color-mix(in oklab, var(--color-brand-mist) 70%, transparent);
+  --color-text-subtle: color-mix(in oklab, var(--color-brand-mist) 68%, transparent);
+  --font-sans: -apple-system, blinkmacsystemfont, 'Segoe UI', roboto, helvetica, arial, sans-serif;
+}
+
+@layer base {
+  body {
+    @apply bg-bg-base text-text-main overflow-hidden font-sans antialiased;
+  }
+
+  h1 {
+    @apply text-text-strong text-xl font-bold tracking-tight;
+  }
+
+  h2 {
+    @apply text-text-strong text-lg font-bold tracking-wide;
+  }
+
+  h3 {
+    @apply text-text-strong text-sm font-semibold;
+  }
+
+  ::selection {
+    background-color: color-mix(in oklab, var(--color-primary) 60%, transparent);
+    color: var(--color-text-strong);
+  }
+
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: #254657;
+    border-radius: 3px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: #365f75;
+  }
+}
+
+/* A utility (not a component class) so the button variants below can @apply it */
+@utility btn {
+  @apply focus-visible:ring-primary-fg inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50;
+}
+
+@layer components {
+  .btn-primary {
+    @apply btn from-primary to-accent shadow-primary/30 bg-linear-to-r px-3.5 py-1.5 text-white shadow-md hover:opacity-95 motion-safe:active:scale-98;
+  }
+
+  .btn-solid {
+    @apply btn bg-primary hover:bg-primary/80 px-3 py-1.5 text-white;
+  }
+
+  .btn-secondary {
+    @apply btn border-border bg-surface text-text-main hover:bg-surface-hover hover:text-text-strong border px-3 py-1.5 font-medium;
+  }
+
+  .btn-danger {
+    @apply btn bg-danger/80 hover:bg-danger px-3 py-1 text-white;
+  }
+
+  .icon-btn {
+    @apply text-text-subtle hover:bg-surface-hover hover:text-text-strong focus-visible:ring-primary-fg cursor-pointer rounded-md p-1.5 transition focus-visible:ring-2 focus-visible:outline-none;
+  }
+
+  .nav-item {
+    @apply focus-visible:ring-primary-fg flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-3 py-2 font-medium transition focus-visible:ring-2 focus-visible:outline-none;
+  }
+
+  .nav-item-active {
+    @apply bg-surface text-text-strong font-semibold shadow-xs;
+  }
+
+  .nav-item-idle {
+    @apply text-text-main hover:bg-surface/50 hover:text-text-strong;
+  }
+
+  .card {
+    @apply border-border bg-surface rounded-xl border;
+  }
+
+  .input {
+    @apply border-border-strong bg-bg-base text-text-strong placeholder:text-text-subtle focus:border-primary focus:ring-primary-fg w-full rounded-lg border px-3 py-2 text-xs focus:ring-1 focus:outline-none;
+  }
+
+  .page-header {
+    @apply border-border flex shrink-0 items-center justify-between border-b p-6;
+  }
+
+  .page-subtitle {
+    @apply text-text-muted mt-1 font-mono text-xs;
+  }
+
+  .section-label {
+    @apply text-text-subtle text-xs font-semibold tracking-wider uppercase;
+  }
+
+  .badge {
+    @apply rounded border px-2 py-0.5 text-[10px] font-medium;
+  }
+
+  .muted {
+    @apply text-text-muted text-xs;
+  }
+}
+
+/*
+ * README rendering uses `prose prose-invert` (typography plugin), retinted to the app palette.
+ * Deliberately unlayered: the plugin's own defaults live in a later layer and would otherwise win.
+ */
+.markdown-body {
+  --tw-prose-invert-body: var(--color-text-main);
+  --tw-prose-invert-headings: var(--color-text-strong);
+  --tw-prose-invert-links: var(--color-primary-fg);
+  --tw-prose-invert-code: var(--color-text-main);
+  --tw-prose-invert-pre-bg: var(--color-bg-console);
+  --tw-prose-invert-bullets: var(--color-text-subtle);
+  --tw-prose-invert-hr: var(--color-border);
+  --tw-prose-invert-quote-borders: var(--color-primary);
+  --tw-prose-invert-th-borders: var(--color-border);
+  --tw-prose-invert-td-borders: var(--color-border);
+}
+
+/* Keep spinners (progress feedback) but drop decorative entrance and pulse motion */
+@media (prefers-reduced-motion: reduce) {
+  .animate-in,
+  .animate-pulse {
+    animation: none;
+  }
+}

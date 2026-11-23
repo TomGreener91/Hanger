@@ -1,68 +1,59 @@
-# CD Dev Project Management (Vue 3 + Vite + Tailwind CSS v4 + Electron)
+# Hangar
 
-Desktop utility for development teams to synchronize and share environment and configuration files across local workspaces and a secure on-prem network share.
+Electron desktop app (Vue 3, Vite, Tailwind 4, Pinia, TypeScript) for syncing project `.env`/config files with an on-prem network share, plus a per-project hub: bookmarks, git status, repository cloning/pulling, npm script runner and README viewer. Built on the Vue_Template_Project standards (see `gemini.md` and `.supporting_docs/RELEASE_PROCESS.md`).
 
-## Features
-- **Zero Backend Required**: Directly reads/writes to Windows/UNC network shares (`\\nas01\shared\env-store`) using native OS permissions.
-- **In-Repo Discovery**: Read-only `.envsync.json` files committed to Git allow automatic discovery when a project is imported. The app only writes this file when you register a project and the settings changed.
-- **3-Way Sync**: Each machine remembers the last version it synced, so a key deleted on one side and untouched on the other is deleted, and only keys changed on *both* sides need a decision. Files that aren't `.env` or JSON are merged as a whole file.
-- **Visual Diff Engine**: Side-by-side / line-by-line diff comparing local vs network share before confirming any sync.
-- **Snapshot Backups**: The previous server copy is snapshotted to `secrets/.history/` on the share before any overwrite; the previous local copy is snapshotted under the app's data folder.
-- **Project Hub**: Team bookmarks live in `portal.json` on the share. Local edits and sync state are kept per machine in the app's data folder, not in the repo.
-- **Tailwind CSS v4 & Vue 3**: Clean, modern dark mode UI built with Tailwind v4 `@import "tailwindcss"` and Vue 3 `<script setup>`.
-- **Dual Runtime**:
-  - Run in browser dev mode (`npm run dev`) with interactive mock storage.
-  - Run with native Node filesystem I/O in Electron (`npm run electron:dev`).
+## Commands
 
-## Getting Started
+| Command                    | What it does                                            |
+| -------------------------- | ------------------------------------------------------- |
+| `npm run electron:dev`     | Electron with HMR (the real app)                        |
+| `npm run dev`              | Browser preview against an in-memory mock (no Electron) |
+| `npm run build`            | Type-check, then build renderer + main + preload        |
+| `npm run electron:package` | Build and package for this platform (`out/`)            |
+| `npm run electron:make`    | Build installers (used by `publish_electron.yml`)       |
+| `npm test`                 | Merge-logic tests (Node's built-in runner; Node 22.18+) |
+| `npm run lint`             | ESLint, Stylelint, Prettier                             |
+| `npm run type-check`       | `vue-tsc`                                               |
+| `npm run doctor`           | Project health report                                   |
 
-### 1. Install Dependencies
-```bash
-npm install
-```
+## Layout
 
-### 2. Run in Web Preview Mode (Instant Browser Test)
-```bash
-npm run dev
-```
+- `electron/main.ts` window and lifecycle; `electron/ipc.ts` IPC handlers; `electron/lib/` sync, bookmarks, git operations, script runner, file helpers
+- `electron/preload.ts` typed `window.api` (the renderer imports its `Api` type)
+- `src/views/` routed pages (hash router, so the packaged `file://` build works); `src/stores/*.store.ts` Pinia stores; `src/services/portal.service.ts` IPC access with the browser-preview mock
+- `src/utils/secretParser.ts`, `src/utils/linkMerge.ts` 3-way merge logic shared by main and renderer
 
-### 3. Run in Native Electron Mode
-```bash
-npm run electron:dev
-```
+## Tracked files: `.hangar.json`
 
-### 4. Check Your Changes
-```bash
-npm run typecheck
-npm test
-```
+Commit this in each project's repo root. The app only writes it when you register a project and the settings changed. A repo without one tracks `**/.env*` in a share folder named after the project.
 
-## Where Things Are Stored
-| What | Where |
-| --- | --- |
-| App settings (share root, project list) | `%APPDATA%\CD Dev Project Management\env-sync-config.json` |
-| Per-machine sync state, local bookmarks, local backups | `%APPDATA%\CD Dev Project Management\project-state\<projectId>\` |
-| Shared secrets | `<share root>\<remoteFolder>\secrets\` |
-| Server backups | `<share root>\<remoteFolder>\secrets\.history\` |
-| Shared bookmarks | `<share root>\<remoteFolder>\portal.json` |
-
-Older versions stored bookmarks as `links` / `syncedLinks` inside `.envsync.json`. They are picked up once on first load; after that you can delete those two fields from the committed file.
-
-The Scripts tab runs `npm run <script>` without injecting any `.env` values. Vite, dotenv, Azure Functions Core Tools and similar tools load their own files with the correct per-mode precedence.
-
-## Tracked File Patterns
-Configure `.envsync.json` in your repository root:
 ```json
 {
   "projectId": "billing-service",
   "remoteFolder": "billing-service",
   "files": [
     { "pattern": ".env*" },
-    { "pattern": "apps/**/.env*" },
-    { "pattern": "config/serversettings*.json" }
+    { "pattern": "apps/**/.env*", "description": "Service configs" }
   ],
-  "exclude": [
-    "**/.env.example"
-  ]
+  "exclude": ["apps/legacy/**"]
 }
 ```
+
+`exclude` is only for the repo's own extras: `.env.example`, `.hangar.json`, `node_modules`, `.git`, `.history` and the app's temp files are always skipped.
+
+## Where things are stored
+
+| What                                                   | Where                                                          |
+| ------------------------------------------------------ | -------------------------------------------------------------- |
+| Settings (share root, project list)                    | `%APPDATA%\Hangar\config.json`                                 |
+| Per-machine sync state, local bookmarks, local backups | `%APPDATA%\Hangar\project-state\<projectId>\`                  |
+| Shared secrets / server backups                        | `<share root>\<remoteFolder>\secrets\` and `secrets\.history\` |
+| Shared bookmarks                                       | `<share root>\<remoteFolder>\portal.json`                      |
+
+The share root is per machine and never in git: set it in **Settings** (sidebar) on each PC, typing a path or using Browse, so a work machine on `O:\...` and a dev machine on `\\server\share\...` can each point at their own folder. A machine with no config opens Settings on first launch. Only `remoteFolder` (the subfolder name under the root) comes from the committed `.hangar.json`, so it's the same for everyone.
+
+## Security notes
+
+- Every page in the window gets `window.api`, so inside Electron the CSP allows no inline script (README HTML can't run code) and the window can't navigate away; links open in the browser.
+- All paths from the renderer or a repo's manifest are confined to the project folder / share root.
+- The Scripts tab runs `npm run <script>` without injecting `.env` values; tools load their own files.

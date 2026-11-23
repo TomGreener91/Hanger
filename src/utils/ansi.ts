@@ -1,19 +1,19 @@
 /**
- * ANSI Color & Terminal formatting utility
+ * ANSI colour & terminal formatting utility.
  * Converts ANSI escape sequences into styled HTML matching our brand palette
- * and linkifies URLs for 1-click opening in browser.
+ * and linkifies URLs for one-click opening in the browser.
  */
 
-export function escapeHtml(str: string): string {
-  return str
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#039;')
-}
+// Built from a char code so no raw ESC byte (or control-char regex literal) sits in the source
+const ESC = String.fromCharCode(27);
+const ANSI_SEQUENCE = new RegExp(`${ESC}\\[[0-9;]*[a-zA-Z]`, 'g');
+const BARE_COLOR_CODE = /\[[0-9;]+m/g; // "[32m" remnants whose ESC was lost by the tool
+const URL_WITH_ANSI = new RegExp(`https?://(?:[^\\s"'<>]|(?:${ESC})?\\[[0-9;]+m)+`, 'g');
+const TRAILING_ANSI = new RegExp(`(?:(?:${ESC})?\\[[0-9;]+m)+$`);
+const CONTROL_SEQUENCE = new RegExp(`${ESC}\\[[0-9;]*[A-HJKSTfhilnsu]`, 'g');
+const COLOR_SEQUENCE = new RegExp(`(?:${ESC})?\\[([0-9;]+)m`, 'g');
 
-// Map ANSI color codes to brand theme colors
+// ANSI colour codes mapped to brand-friendly colours
 const ANSI_COLORS: Record<number, string> = {
   // Standard foregrounds
   30: '#64748b', // black / dark slate
@@ -33,119 +33,99 @@ const ANSI_COLORS: Record<number, string> = {
   94: '#818cf8', // bright blue
   95: '#e879f9', // bright purple
   96: '#67e8f9', // bright cyan
-  97: '#ffffff'  // bright white
+  97: '#ffffff', // bright white
+};
+
+const STYLE_SPANS: Record<number, string> = {
+  1: '<span class="font-bold text-white">',
+  2: '<span class="opacity-60">',
+  4: '<span class="underline">',
+};
+
+/** Escape text for safe insertion into HTML. */
+export function escapeHtml(str: string): string {
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;');
 }
 
+/** Remove all ANSI sequences, including bare "[32m" remnants. */
 export function stripAnsi(text: string): string {
-  return text
-    .replace(/\x1b\[[0-9;]*[a-zA-Z]/g, '')
-    .replace(/\[[0-9;]+m/g, '') // match any unescaped remnant [32m
+  return text.replace(ANSI_SEQUENCE, '').replace(BARE_COLOR_CODE, '');
 }
 
+/** True for blank lines and prefix-only lines like "[VITE]" that carry no content. */
 export function isEffectivelyEmpty(rawLine: string): boolean {
-  const stripped = stripAnsi(rawLine).trim()
-  if (!stripped) return true
-  // Match prefix-only lines like "[VITE]", "[API]", "[10636014417_dartengagement]" with no content
-  if (/^\[[a-zA-Z0-9_\-:]+\]\s*$/.test(stripped)) return true
-  return false
+  const stripped = stripAnsi(rawLine).trim();
+  return !stripped || /^\[[a-zA-Z0-9_\-:]+\]\s*$/.test(stripped);
 }
 
+/** Convert one line of terminal output to escaped HTML with colours and clickable URLs. */
 export function ansiToHtml(text: string): string {
-  if (!text) return ''
+  if (!text) return '';
 
-  // 1. Extract URLs first, including URLs with internal ANSI formatting (e.g. Vite bolding ports: http://localhost:[1m41399[22m/)
-  const urlTokens: Array<{ token: string; cleanUrl: string }> = []
-  let tokenCounter = 0
+  // 1. Swap URLs (which may contain ANSI codes, e.g. Vite bolding the port) for placeholder tokens
+  const urlTokens: Array<{ token: string; cleanUrl: string }> = [];
+  const processed = text.replace(URL_WITH_ANSI, (fullMatch) => {
+    let trailingAnsi = '';
+    let urlPart = fullMatch.replace(TRAILING_ANSI, (match) => {
+      trailingAnsi = match;
+      return '';
+    });
 
-  // Matches http:// or https:// and continues through URL characters OR embedded ANSI codes
-  const urlWithAnsiRegex = /https?:\/\/(?:[^\s"'<>]|(?:\x1b|\u001b)?\[[0-9;]+m)+/g
-
-  const processed = text.replace(urlWithAnsiRegex, (fullMatch) => {
-    // Separate trailing ANSI codes (e.g. [39m or [0m closing color tags at the end of the URL)
-    let trailingAnsi = ''
-    let urlPart = fullMatch.replace(/(?:(?:\x1b|\u001b)?\[[0-9;]+m)+$/, (match) => {
-      trailingAnsi = match
-      return ''
-    })
-
-    // Separate trailing punctuation (like comma, dot, parenthesis, semicolon)
-    let trailingPunct = ''
+    let trailingPunct = '';
     urlPart = urlPart.replace(/[.,;)]+$/, (punct) => {
-      trailingPunct = punct
-      return ''
-    })
+      trailingPunct = punct;
+      return '';
+    });
 
-    const cleanUrl = stripAnsi(urlPart)
-    const token = `___URL_TOKEN_${tokenCounter++}___`
-    urlTokens.push({ token, cleanUrl })
+    const token = `___URL_TOKEN_${urlTokens.length}___`;
+    urlTokens.push({ token, cleanUrl: stripAnsi(urlPart) });
+    return token + trailingPunct + trailingAnsi;
+  });
 
-    return token + trailingPunct + trailingAnsi
-  })
+  // 2. Escape HTML before adding any markup of our own
+  let html = escapeHtml(processed).replace(CONTROL_SEQUENCE, '');
 
-  // 2. Escape HTML to prevent XSS
-  let str = escapeHtml(processed)
+  // 3. Turn colour/style codes into spans
+  let openSpans = 0;
+  const closeSpan = () => {
+    if (openSpans === 0) return '';
+    openSpans--;
+    return '</span>';
+  };
 
-  // 3. Strip non-color ANSI control sequences (e.g. cursor position, clear line)
-  str = str.replace(/(?:\x1b|\u001b)\[[0-9;]*[A-HJKSTfhilmnsu]/g, (match) => {
-    if (match.endsWith('m')) return match
-    return ''
-  })
-
-  // 4. Process color & style sequences
-  let openSpanCount = 0
-  const colorRegex = /(?:\x1b\[|\u001b\[|\[)([0-9;]+)m/g
-
-  str = str.replace(colorRegex, (_, codesStr) => {
-    const codes = codesStr.split(';').map((c: string) => parseInt(c, 10))
-    let replacement = ''
-
-    for (const code of codes) {
+  html = html.replace(COLOR_SEQUENCE, (_match: string, codeList: string) => {
+    let replacement = '';
+    for (const code of codeList.split(';').map((c) => parseInt(c, 10))) {
       if (code === 0) {
-        // Reset
-        while (openSpanCount > 0) {
-          replacement += '</span>'
-          openSpanCount--
-        }
-      } else if (code === 1) {
-        replacement += '<span class="font-bold text-white">'
-        openSpanCount++
-      } else if (code === 2) {
-        replacement += '<span class="opacity-60">'
-        openSpanCount++
-      } else if (code === 4) {
-        replacement += '<span class="underline">'
-        openSpanCount++
-      } else if (code === 22 || code === 24) {
-        if (openSpanCount > 0) {
-          replacement += '</span>'
-          openSpanCount--
-        }
-      } else if (code === 39) {
-        if (openSpanCount > 0) {
-          replacement += '</span>'
-          openSpanCount--
-        }
+        while (openSpans > 0) replacement += closeSpan();
+      } else if (STYLE_SPANS[code]) {
+        replacement += STYLE_SPANS[code];
+        openSpans++;
+      } else if (code === 22 || code === 24 || code === 39) {
+        replacement += closeSpan();
       } else if (ANSI_COLORS[code]) {
-        replacement += `<span style="color: ${ANSI_COLORS[code]}">`
-        openSpanCount++
+        replacement += `<span style="color: ${ANSI_COLORS[code]}">`;
+        openSpans++;
       }
     }
+    return replacement;
+  });
+  while (openSpans > 0) html += closeSpan();
 
-    return replacement
-  })
-
-  // Close any unclosed spans
-  while (openSpanCount > 0) {
-    str += '</span>'
-    openSpanCount--
-  }
-
-  // 5. Restore URL tokens as full, clickable links
+  // 4. Restore URL tokens as clickable links (function replacer so `$` in a URL is literal)
   for (const { token, cleanUrl } of urlTokens) {
-    const escapedCleanUrl = escapeHtml(cleanUrl)
-    const linkHtml = `<a href="${escapedCleanUrl}" data-url="${escapedCleanUrl}" class="console-url text-[#38bdf8] hover:text-white underline underline-offset-2 cursor-pointer font-semibold">${escapedCleanUrl}</a>`
-    str = str.replace(token, linkHtml)
+    const safeUrl = escapeHtml(cleanUrl);
+    html = html.replace(
+      token,
+      () =>
+        `<a href="${safeUrl}" data-url="${safeUrl}" class="console-url cursor-pointer font-semibold text-sky-400 underline underline-offset-2 hover:text-white">${safeUrl}</a>`,
+    );
   }
 
-  return str
+  return html;
 }

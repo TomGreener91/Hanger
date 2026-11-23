@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer } from 'electron';
 import type {
   AppConfig,
   ConflictResolution,
@@ -11,68 +11,101 @@ import type {
   ProjectScanResult,
   ProjectScript,
   SyncAllResult,
-  SyncDirection
-} from '../src/types'
+  SyncDirection,
+} from '../src/types';
 
 export interface ScriptOutputEvent {
-  projectId: string
-  scriptName: string
-  data: string
-  isError: boolean
+  projectId: string;
+  scriptName: string;
+  data: string;
+  isError: boolean;
 }
 
 export interface ScriptExitEvent {
-  projectId: string
-  scriptName: string
-  code: number | null
+  projectId: string;
+  scriptName: string;
+  code: number | null;
 }
 
 function subscribe<T>(channel: string, callback: (payload: T) => void): () => void {
-  const listener = (_: unknown, payload: T) => callback(payload)
-  ipcRenderer.on(channel, listener)
-  return () => ipcRenderer.removeListener(channel, listener)
+  const listener = (_: unknown, payload: T) => callback(payload);
+  ipcRenderer.on(channel, listener);
+  return () => ipcRenderer.removeListener(channel, listener);
 }
 
 export const api = {
   getAppConfig: (): Promise<AppConfig> => ipcRenderer.invoke('app:get-config'),
-  saveAppConfig: (config: AppConfig): Promise<boolean> => ipcRenderer.invoke('app:save-config', config),
-  scanProject: (projectId: string): Promise<ProjectScanResult> => ipcRenderer.invoke('project:scan', projectId),
+  saveAppConfig: (config: AppConfig): Promise<boolean> =>
+    ipcRenderer.invoke('app:save-config', config),
+  scanProject: (projectId: string): Promise<ProjectScanResult> =>
+    ipcRenderer.invoke('project:scan', projectId),
   getFileDiff: (projectId: string, relativePath: string): Promise<DiffResult> =>
     ipcRenderer.invoke('project:get-diff', projectId, relativePath),
-  syncFile: (projectId: string, relativePath: string, direction: SyncDirection): Promise<FileSyncResult> =>
+  syncFile: (
+    projectId: string,
+    relativePath: string,
+    direction: SyncDirection,
+  ): Promise<FileSyncResult> =>
     ipcRenderer.invoke('project:sync-file', projectId, relativePath, direction),
   syncAll: (projectId: string, direction: SyncDirection): Promise<SyncAllResult> =>
     ipcRenderer.invoke('project:sync-all', projectId, direction),
   selectDirectory: (): Promise<string | null> => ipcRenderer.invoke('dialog:select-directory'),
+  selectFile: (options?: { defaultPath?: string }): Promise<string | null> =>
+    ipcRenderer.invoke('dialog:select-file', options),
   detectProjectConfig: (localPath: string): Promise<ProjectManifest | null> =>
     ipcRenderer.invoke('project:detect-config', localPath),
   saveProjectManifest: (localPath: string, manifest: ProjectManifest): Promise<boolean> =>
     ipcRenderer.invoke('project:save-manifest', localPath, manifest),
   saveFileContent: (projectId: string, relativePath: string, content: string): Promise<boolean> =>
     ipcRenderer.invoke('project:save-file-content', projectId, relativePath, content),
-  openWebStorm: (localPath: string): Promise<boolean> => ipcRenderer.invoke('project:open-webstorm', localPath),
-  openTerminal: (localPath: string): Promise<boolean> => ipcRenderer.invoke('project:open-terminal', localPath),
-  openPath: (targetPath: string): Promise<string> => ipcRenderer.invoke('project:open-path', targetPath),
+  trackSecretFile: (
+    projectId: string,
+    relativePath: string,
+    initialContent?: string,
+  ): Promise<boolean> =>
+    ipcRenderer.invoke('project:track-secret-file', projectId, relativePath, initialContent),
+  openWebStorm: (localPath: string): Promise<boolean> =>
+    ipcRenderer.invoke('project:open-webstorm', localPath),
+  openTerminal: (localPath: string): Promise<boolean> =>
+    ipcRenderer.invoke('project:open-terminal', localPath),
+  openPath: (targetPath: string): Promise<string> =>
+    ipcRenderer.invoke('project:open-path', targetPath),
   openUrl: (url: string): Promise<boolean> => ipcRenderer.invoke('project:open-url', url),
-  getGitStatus: (localPath: string): Promise<GitStatus> => ipcRenderer.invoke('project:get-git-status', localPath),
-  getScripts: (localPath: string): Promise<ProjectScript[]> => ipcRenderer.invoke('project:get-scripts', localPath),
-  getReadme: (localPath: string): Promise<string> => ipcRenderer.invoke('project:get-readme', localPath),
+  getGitStatus: (localPath: string): Promise<GitStatus> =>
+    ipcRenderer.invoke('project:get-git-status', localPath),
+  getScripts: (localPath: string): Promise<ProjectScript[]> =>
+    ipcRenderer.invoke('project:get-scripts', localPath),
+  getReadme: (localPath: string): Promise<string> =>
+    ipcRenderer.invoke('project:get-readme', localPath),
   getLinks: (projectId: string): Promise<{ links: ProjectLink[]; serverSynced: boolean }> =>
     ipcRenderer.invoke('project:get-links', projectId),
   saveLinks: (projectId: string, links: ProjectLink[]): Promise<LinkSyncResult> =>
     ipcRenderer.invoke('project:save-links', projectId, links),
-  syncPortal: (projectId: string): Promise<LinkSyncResult> => ipcRenderer.invoke('project:sync-portal', projectId),
+  syncPortal: (projectId: string): Promise<LinkSyncResult> =>
+    ipcRenderer.invoke('project:sync-portal', projectId),
   resolvePortalConflict: (
     projectId: string,
-    resolutions: Record<string, ConflictResolution>
-  ): Promise<LinkSyncResult> => ipcRenderer.invoke('project:resolve-portal-conflict', projectId, resolutions),
+    resolutions: Record<string, ConflictResolution>,
+  ): Promise<LinkSyncResult> =>
+    ipcRenderer.invoke('project:resolve-portal-conflict', projectId, resolutions),
   runScript: (projectId: string, scriptName: string): Promise<boolean> =>
     ipcRenderer.invoke('project:run-script', projectId, scriptName),
-  stopScript: (projectId: string): Promise<boolean> => ipcRenderer.invoke('project:stop-script', projectId),
-  onScriptOutput: (callback: (data: ScriptOutputEvent) => void) => subscribe('project:script-output', callback),
-  onScriptExit: (callback: (data: ScriptExitEvent) => void) => subscribe('project:script-exit', callback)
-}
+  stopScript: (projectId: string): Promise<boolean> =>
+    ipcRenderer.invoke('project:stop-script', projectId),
+  cloneRemoteProject: (payload: {
+    gitRemote: string;
+    destinationParentDir: string;
+    customFolderName?: string;
+  }): Promise<{ localPath: string; folderName: string }> =>
+    ipcRenderer.invoke('project:clone-remote', payload),
+  deleteRemoteProject: (projectId: string): Promise<boolean> =>
+    ipcRenderer.invoke('project:delete-remote', projectId),
+  onScriptOutput: (callback: (data: ScriptOutputEvent) => void) =>
+    subscribe('project:script-output', callback),
+  onScriptExit: (callback: (data: ScriptExitEvent) => void) =>
+    subscribe('project:script-exit', callback),
+};
 
-export type Api = typeof api
+export type Api = typeof api;
 
-contextBridge.exposeInMainWorld('api', api)
+contextBridge.exposeInMainWorld('api', api);
