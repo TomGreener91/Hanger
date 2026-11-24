@@ -38,6 +38,9 @@ Thumbs.db
 # Local agent / assistant directories
 .antigravitycli/
 
+# Test coverage
+coverage
+
 # Health Check Report
 health-report.md
 health-report.json

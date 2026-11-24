@@ -2,13 +2,13 @@ name: CI
 
 on:
   push:
-    branches: ['master', 'main', 'dev', 'development']
+    branches: ['master', 'main', 'dev', 'development', 'feature/**']
   pull_request:
-    branches: ['master', 'main', 'dev', 'development']
+    branches: ['master', 'main', 'dev', 'development', 'feature/**']
 
 jobs:
   build-and-test:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     permissions:
       contents: read
     # Skip CI on automated release commits to prevent infinite loops.
@@ -17,9 +17,15 @@ jobs:
     if: "!startsWith(github.event.head_commit.message, 'chore(release):')"
 
     strategy:
-      fail-fast: true
+      # Let every leg finish so a Windows-only failure is visible next to the Linux result
+      fail-fast: false
       matrix:
+        os: [ubuntu-latest]
         node-version: [22.x, 24.x]
+        include:
+          # Hangar ships for Windows: drive/UNC paths, share writes and process handling differ there
+          - os: windows-latest
+            node-version: 22.x
 
     steps:
       - uses: actions/checkout@v4
@@ -31,7 +37,14 @@ jobs:
           build-command: 'npm run build'
 
       - name: Run Tests
-        run: npm run test --if-present
+        run: npm run test:coverage
+
+      - name: Upload Coverage Report
+        if: matrix.os == 'ubuntu-latest' && matrix.node-version == '22.x'
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: coverage/
 
       - name: Build Root App
         run: npm run build

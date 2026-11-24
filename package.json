@@ -15,7 +15,9 @@
     "electron:dev": "vite --mode electron",
     "build": "vue-tsc --noEmit && vite build --mode electron",
     "preview": "vite preview",
-    "test": "node --test src/utils/merge.test.ts",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
     "lint": "npm run lint:eslint && npm run lint:styles && npm run lint:prettier",
     "lint:eslint": "eslint .",
     "lint:eslint:fix": "eslint . --fix",
@@ -70,6 +72,7 @@
     "@tailwindcss/vite": "^4.3.0",
     "@types/node": "^25.9.0",
     "@vitejs/plugin-vue": "^6.0.7",
+    "@vitest/coverage-v8": "^5.1.1",
     "@vue/tsconfig": "^0.9.1",
     "depcheck": "^1.4.7",
     "electron": "^44.7.0",
@@ -97,6 +100,7 @@
     "vite-plugin-dts": "^5.0.0",
     "vite-plugin-electron": "^1.1.2",
     "vite-plugin-vue-devtools": "^8.1.2",
+    "vitest": "^5.1.1",
     "vue-eslint-parser": "^10.4.0",
     "vue-tsc": "^3.3.0"
   }

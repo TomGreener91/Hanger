@@ -11,7 +11,9 @@ Electron desktop app (Vue 3, Vite, Tailwind 4, Pinia, TypeScript) for syncing pr
 | `npm run build`            | Type-check, then build renderer + main + preload        |
 | `npm run electron:package` | Build and package for this platform (`out/`)            |
 | `npm run electron:make`    | Build installers (used by `publish_electron.yml`)       |
-| `npm test`                 | Merge-logic tests (Node's built-in runner; Node 22.18+) |
+| `npm test`                 | Vitest: merge logic, sync engine, IPC boundary          |
+| `npm run test:watch`       | Vitest in watch mode                                    |
+| `npm run test:coverage`    | Tests with a coverage report (`coverage/`)              |
 | `npm run lint`             | ESLint, Stylelint, Prettier                             |
 | `npm run type-check`       | `vue-tsc`                                               |
 | `npm run doctor`           | Project health report                                   |
@@ -22,6 +24,7 @@ Electron desktop app (Vue 3, Vite, Tailwind 4, Pinia, TypeScript) for syncing pr
 - `electron/preload.ts` typed `window.api` (the renderer imports its `Api` type)
 - `src/views/` routed pages (hash router, so the packaged `file://` build works); `src/stores/*.store.ts` Pinia stores; `src/services/portal.service.ts` IPC access with the browser-preview mock
 - `src/utils/secretParser.ts`, `src/utils/linkMerge.ts` 3-way merge logic shared by main and renderer
+- `*.test.ts` next to the code they cover. Main-process tests run against temp folders standing in for the repo, the share and AppData (`electron/test/sandbox.ts`); `electron/__mocks__/electron.ts` replaces the `electron` module
 
 ## Tracked files: `.hangar.json`
 

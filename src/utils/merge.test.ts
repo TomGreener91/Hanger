@@ -1,5 +1,5 @@
-// Run with `npm test` (Node's built-in runner; Node 22.18+ strips the TypeScript types).
-import test from 'node:test';
+// Run with `npm test` (Vitest).
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import {
   mergeSecretContent,
