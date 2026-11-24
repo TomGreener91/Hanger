@@ -26,7 +26,7 @@ Success means secrets never travel over chat, a new machine or teammate is set u
 
 ## Operating Context
 
-- Electron desktop app, Windows-first, rendered as a web UI. Minimum window 900×600.
+- Electron desktop app, Windows only (Squirrel installer; CI tests and builds on Windows), rendered as a web UI. Minimum window 900×600.
 - Used alongside WebStorm, Windows Terminal/PowerShell, git and npm.
 - The share root is set per machine in Settings (drive letter or UNC path) and can be offline or unmapped.
 - Share layout per project: `<root>\<remoteFolder>\secrets\` holds tracked files, `secrets\.history\` holds timestamped backups, and `portal.json` holds the team's bookmarks.
@@ -40,7 +40,7 @@ Success means secrets never travel over chat, a new machine or teammate is set u
 - **Scripts:** run the repo's npm scripts with a live ANSI console. Tools load their own `.env` files; Hangar injects nothing.
 - **Docs:** render the repo's README.
 - **Security constraints:** README HTML, manifests and package scripts come from repositories and are treated as untrusted. Strict CSP, no in-window navigation, isolated preload API, and every path confined to the project folder or share root.
-- **Undecided:** retention policy for `.history` backups on the share; macOS/Linux support (Windows is the target today); auto-update.
+- **Undecided:** retention policy for `.history` backups on the share; auto-update.
 
 ## Brand Commitments
 

@@ -15,12 +15,10 @@ on:
 
 jobs:
   build-and-release:
-    runs-on: ${{ matrix.os }}
+    # Hangar is Windows-only, so only the Squirrel installer is built
+    runs-on: windows-latest
     permissions:
       contents: write
-    strategy:
-      matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
 
     steps:
       - name: Checkout
@@ -36,6 +34,8 @@ jobs:
       - name: Determine Release Type
         if: github.event_name != 'pull_request'
         id: release_type
+        # Windows runners default to PowerShell; this script is bash
+        shell: bash
         run: |
           if [[ "${{ inputs.version }}" =~ -dev ]]; then
             echo "prerelease=true" >> $GITHUB_OUTPUT
@@ -51,10 +51,6 @@ jobs:
         with:
           tag_name: v${{ inputs.version }}
           files: |
-            out/make/**/*.zip
             out/make/**/*.exe
-            out/make/**/*.dmg
-            out/make/**/*.deb
-            out/make/**/*.rpm
           prerelease: ${{ steps.release_type.outputs.prerelease }}
           make_latest: ${{ steps.release_type.outputs.latest }}

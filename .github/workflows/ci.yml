@@ -7,8 +7,10 @@ on:
     branches: ['master', 'main', 'dev', 'development', 'feature/**']
 
 jobs:
+  # Hangar is Windows-only: drive/UNC paths, share writes and process handling are tested where they run.
+  # Electron bundles its own Node, so one Node version for the tooling is enough.
   build-and-test:
-    runs-on: ${{ matrix.os }}
+    runs-on: windows-latest
     permissions:
       contents: read
     # Skip CI on automated release commits to prevent infinite loops.
@@ -16,41 +18,26 @@ jobs:
     # provides an explicit, readable guard in addition to the [skip ci] convention.
     if: "!startsWith(github.event.head_commit.message, 'chore(release):')"
 
-    strategy:
-      # Let every leg finish so a Windows-only failure is visible next to the Linux result
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest]
-        node-version: [22.x, 24.x]
-        include:
-          # Hangar ships for Windows: drive/UNC paths, share writes and process handling differ there
-          - os: windows-latest
-            node-version: 22.x
-
     steps:
       - uses: actions/checkout@v4
 
-      - name: Setup Node and Build Packages (Workspaces)
+      - name: Setup Node and Build
         uses: ./.github/actions/setup-node-build
         with:
-          node-version: ${{ matrix.node-version }}
+          node-version: '22.x'
           build-command: 'npm run build'
 
       - name: Run Tests
         run: npm run test:coverage
 
       - name: Upload Coverage Report
-        if: matrix.os == 'ubuntu-latest' && matrix.node-version == '22.x'
         uses: actions/upload-artifact@v4
         with:
           name: coverage
           path: coverage/
 
-      - name: Build Root App
-        run: npm run build
-
-  # Format/lint/type-check/audit/outdated aren't Node-version-specific, so they run once
-  # here instead of once per matrix leg above. `npm run doctor` grades the result and
+  # Format/lint/type-check/audit/outdated don't depend on the OS, so they stay on Linux (cheaper,
+  # and an LF checkout keeps Prettier's line-ending check meaningful). `npm run doctor` grades the result and
   # fails this job when the grade drops below its minimum passing grade (see
   # MIN_PASSING_GRADE in scripts/health-check.js) - continue-on-error keeps the summary
   # and PR-comment steps running afterward so a failing grade still gets full detail

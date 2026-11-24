@@ -16,21 +16,10 @@ module.exports = {
     },
   },
   makers: [
+    // Windows-only app: the Squirrel installer is the only target
     {
       name: '@electron-forge/maker-squirrel',
       config: { setupIcon: 'public/icon.ico' },
-    },
-    {
-      name: '@electron-forge/maker-zip',
-      platforms: ['darwin'],
-    },
-    {
-      name: '@electron-forge/maker-deb',
-      config: {},
-    },
-    {
-      name: '@electron-forge/maker-rpm',
-      config: {},
     },
   ],
 };

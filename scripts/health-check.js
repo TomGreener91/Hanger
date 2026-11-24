@@ -418,11 +418,8 @@ const DEPCHECK_IGNORES = [
   '@commitlint/cli',
   '@commitlint/config-conventional',
   'lint-staged',
-  // Electron Forge makers, referenced by name only in forge.config.cjs
-  '@electron-forge/maker-deb',
-  '@electron-forge/maker-rpm',
+  // Electron Forge maker, referenced by name only in forge.config.cjs
   '@electron-forge/maker-squirrel',
-  '@electron-forge/maker-zip',
 ];
 
 /** Flags dependencies that are declared-but-unused or used-but-undeclared. */
