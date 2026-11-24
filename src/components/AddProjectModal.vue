@@ -52,7 +52,6 @@
           A project with this identifier is already registered. Choose a different name.
         </p>
       </div>
-
     </form>
 
     <template #footer>
@@ -87,7 +86,7 @@
   const uiStore = useUiStore();
   const router = useRouter();
 
-  const projectGuid = ref(crypto.randomUUID());
+  const projectGuid = ref<string>(crypto.randomUUID());
   const localPath = ref('');
   const projectName = ref('');
   const remoteFolder = ref('');

@@ -60,6 +60,7 @@
 <script setup lang="ts">
   import { computed, onMounted, ref } from 'vue';
   import { marked } from 'marked';
+  import DOMPurify from 'dompurify';
   import { BookOpen, Code, FileQuestion, RefreshCw } from '@lucide/vue';
   import LocalRepoRequired from '@/components/LocalRepoRequired.vue';
   import { portalService } from '@/services/portal.service';
@@ -72,8 +73,13 @@
   const rawMarkdown = ref('');
   const isLoading = ref(false);
 
+  // READMEs come from repositories: the CSP already blocks scripts, sanitising is the second layer
   const renderedHtml = computed(() =>
-    rawMarkdown.value ? marked.parse(rawMarkdown.value, { async: false }) : '',
+    rawMarkdown.value
+      ? DOMPurify.sanitize(marked.parse(rawMarkdown.value, { async: false }), {
+          FORBID_TAGS: ['style', 'form', 'input', 'button', 'textarea', 'select'],
+        })
+      : '',
   );
 
   /** Read the project's README.md. */

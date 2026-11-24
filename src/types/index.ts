@@ -92,6 +92,15 @@ export interface ProjectEntry {
 export interface AppConfig {
   globalNetworkRoot: string;
   projects: ProjectEntry[];
+  /** Set on load when the share's projects.json exists but couldn't be read; never saved. */
+  registryError?: string;
+}
+
+export interface SaveConfigResult {
+  /** The config as saved, after id and share-folder normalisation. */
+  config: AppConfig;
+  /** Saved on this machine, but updating the share failed. */
+  shareError?: string;
 }
 
 export interface ProjectScanResult {

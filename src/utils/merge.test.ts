@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   mergeSecretContent,
+  parseVariablesFromFile,
   setVariableInContent,
   removeVariableFromContent,
 } from './secretParser.ts';
@@ -57,6 +58,40 @@ test('editing invalid JSON throws instead of wiping the file', () => {
 
 test('env values with spaces or # are quoted and CRLF is kept', () => {
   assert.equal(setVariableInContent('A=1\r\n', '.env', 'B', 'x #y'), 'A=1\r\nB="x #y"\r\n');
+});
+
+const pemEnv = 'A=1\nKEY="-----BEGIN-----\nabc==\n-----END-----"\nB=2\n';
+
+test('env: multi-line quoted values parse as one value, not stray keys', () => {
+  assert.deepEqual(parseVariablesFromFile(pemEnv, '.env'), {
+    A: '1',
+    KEY: '-----BEGIN-----\nabc==\n-----END-----',
+    B: '2',
+  });
+});
+
+test('env: replacing or removing a multi-line value leaves no orphan lines', () => {
+  assert.equal(setVariableInContent(pemEnv, '.env', 'KEY', 'x\ny'), 'A=1\nKEY="x\ny"\nB=2\n');
+  assert.equal(removeVariableFromContent(pemEnv, '.env', 'KEY'), 'A=1\nB=2\n');
+  assert.equal(setVariableInContent('A=1\r\n', '.env', 'K', 'x\ny'), 'A=1\r\nK="x\r\ny"\r\n');
+});
+
+test('env: merging other keys keeps a multi-line value intact', () => {
+  const local = pemEnv.replace('B=2', 'B=3');
+  const remote = pemEnv.replace('A=1', 'A=9');
+  assert.equal(
+    content(mergeSecretContent(pemEnv, local, remote, '.env')),
+    'A=9\nKEY="-----BEGIN-----\nabc==\n-----END-----"\nB=3\n',
+  );
+});
+
+test('env: export prefix survives an edit', () => {
+  assert.equal(setVariableInContent('export A=1\n', '.env', 'A', '2'), 'export A=2\n');
+});
+
+test('env: a value with every quote character is refused instead of written broken', () => {
+  assert.throws(() => setVariableInContent('', '.env', 'K', 'a"b\'c`d'));
+  assert.equal(setVariableInContent('', '.env', 'K', 'a"b\'c'), 'K=`a"b\'c`\n');
 });
 
 const link = (id: string, title = id) => ({ id, title, url: `https://${id}.example` });

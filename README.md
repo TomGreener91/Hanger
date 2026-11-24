@@ -50,10 +50,14 @@ Commit this in each project's repo root. The app only writes it when you registe
 | Shared secrets / server backups                        | `<share root>\<remoteFolder>\secrets\` and `secrets\.history\` |
 | Shared bookmarks                                       | `<share root>\<remoteFolder>\portal.json`                      |
 
-The share root is per machine and never in git: set it in **Settings** (sidebar) on each PC, typing a path or using Browse, so a work machine on `O:\...` and a dev machine on `\\server\share\...` can each point at their own folder. A machine with no config opens Settings on first launch. Only `remoteFolder` (the subfolder name under the root) comes from the committed `.hangar.json`, so it's the same for everyone.
+The share root is per machine and never in git: set it in **Settings** (sidebar) on each PC, typing a path or using Browse, so a work machine on `O:\...` and a dev machine on `\\server\share\...` can each point at their own folder. A machine with no config opens Settings on first launch. Only `remoteFolder` (the subfolder name under the root) comes from the committed `.hangar.json`, so it's the same for everyone. It must be a single folder name (no `\`, `/` or leading `.`), and when the manifest sets it, it replaces the project's registered folder on every machine.
 
 ## Security notes
 
-- Every page in the window gets `window.api`, so inside Electron the CSP allows no inline script (README HTML can't run code) and the window can't navigate away; links open in the browser.
-- All paths from the renderer or a repo's manifest are confined to the project folder / share root.
-- The Scripts tab runs `npm run <script>` without injecting `.env` values; tools load their own files.
+- Every page in the window gets `window.api`, so inside Electron the CSP allows no inline script and the window can't navigate away; links open in the browser. README HTML is also sanitised with DOMPurify.
+- Sync paths from the renderer or a repo's manifest are confined to the project folder / share root. README and script reads are limited to registered project folders; git status and manifest detection read any existing folder (Add Project needs that).
+- git and Windows Terminal run without a shell. Clone accepts only http(s)/ssh/git/file URLs, `user@host:path` or a local path, because the remote can come from the shared `projects.json`.
+- Deleting a project from the share moves its folder to `<share root>\.trash\`; nothing on the share is hard-deleted.
+- Local files reach the share only through an explicit push or Track file, never as a side effect of saving settings.
+- The Scripts tab runs `npm run <script>` without injecting `.env` values; tools load their own files. Script names containing shell characters are refused.
+- Only one instance runs at a time; launching again focuses the open window.

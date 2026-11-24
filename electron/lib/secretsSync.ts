@@ -11,7 +11,15 @@ import type {
   SyncStatus,
 } from '../../src/types';
 import { mergeSecretContent } from '../../src/utils/secretParser';
-import { errorMessage, readJson, readOptional, resolveInside, writeFileAtomic, writeJson } from './files';
+import {
+  errorMessage,
+  readJson,
+  readOptional,
+  resolveInside,
+  updateJsonFile,
+  writeFileAtomic,
+  writeJson,
+} from './files';
 import {
   assertShareReachable,
   assertUnchanged,
@@ -150,7 +158,8 @@ async function syncFile(
     next = Buffer.from(merged.content, 'utf-8');
   }
 
-  const writeLocal = !local || !local.data.equals(next);
+  // A pull without a linked local folder only refreshes the merge base
+  const writeLocal = localFile !== null && (!local || !local.data.equals(next));
   const writeRemote = !remote || !remote.data.equals(next);
   if (writeRemote) await assertUnchanged(remoteFile, remote?.mtimeMs ?? null);
   if (writeLocal) {
@@ -273,7 +282,11 @@ export async function trackSecretFile(
     }
 
     const manifestPath = path.join(ctx.project.localPath, MANIFEST_FILE);
-    const manifest = (await readJson<{ projectId?: string; remoteFolder?: string; files?: Array<{ pattern: string }> }>(manifestPath)) ?? {
+    const manifest = (await readJson<{
+      projectId?: string;
+      remoteFolder?: string;
+      files?: Array<{ pattern: string }>;
+    }>(manifestPath)) ?? {
       projectId: ctx.project.id,
       remoteFolder: ctx.project.remoteFolder || ctx.project.id,
       files: [{ pattern: '**/.env*' }],
@@ -287,34 +300,36 @@ export async function trackSecretFile(
     }
   }
 
-  // 2. If network share is reachable, ensure file is seeded into remoteSecretsRoot
-  if (ctx.config.globalNetworkRoot) {
-    try {
-      const serverFile = resolveInside(ctx.remoteSecretsRoot, cleanPath);
-      const existingServer = await readOptional(serverFile);
-      if (!existingServer) {
-        let contentToWrite = initialContent ?? '';
-        if (ctx.project.localPath) {
-          const local = await readOptional(resolveInside(ctx.project.localPath, cleanPath));
-          if (local) contentToWrite = local.data.toString('utf-8');
-        }
-        await fs.promises.mkdir(path.dirname(serverFile), { recursive: true });
-        await writeFileAtomic(serverFile, Buffer.from(contentToWrite, 'utf-8'));
+  // 2. Seed the file on the share. An offline share is fine (the file shows as local-only and can be
+  // pushed later); any other failure (permissions, a corrupt project.json) is reported.
+  const shareReachable = await assertShareReachable(ctx.config).then(
+    () => true,
+    () => false,
+  );
+  if (shareReachable) {
+    const serverFile = resolveInside(ctx.remoteSecretsRoot, cleanPath);
+    const existingServer = await readOptional(serverFile);
+    if (!existingServer) {
+      let contentToWrite = initialContent ?? '';
+      if (ctx.project.localPath) {
+        const local = await readOptional(resolveInside(ctx.project.localPath, cleanPath));
+        if (local) contentToWrite = local.data.toString('utf-8');
       }
-
-      // Also update remote project.json trackedProjectSecrets
-      const projectJsonPath = path.join(ctx.remoteProjectRoot, 'project.json');
-      const projectData = (await readJson<Record<string, unknown>>(projectJsonPath)) ?? {};
-      const currentTracked = Array.isArray(projectData.trackedProjectSecrets)
-        ? (projectData.trackedProjectSecrets as string[])
-        : [];
-      if (!currentTracked.includes(cleanPath)) {
-        projectData.trackedProjectSecrets = [...currentTracked, cleanPath].sort();
-        await writeJson(projectJsonPath, projectData);
-      }
-    } catch {
-      // Don't fail if server is temporarily unreachable
+      await fs.promises.mkdir(path.dirname(serverFile), { recursive: true });
+      await writeFileAtomic(serverFile, Buffer.from(contentToWrite, 'utf-8'));
     }
+
+    await updateJsonFile<Record<string, unknown>>(
+      path.join(ctx.remoteProjectRoot, 'project.json'),
+      (projectData) => {
+        const data = projectData ?? {};
+        const currentTracked = Array.isArray(data.trackedProjectSecrets)
+          ? (data.trackedProjectSecrets as string[])
+          : [];
+        if (currentTracked.includes(cleanPath)) return null;
+        return { ...data, trackedProjectSecrets: [...currentTracked, cleanPath].sort() };
+      },
+    );
   }
 
   return true;

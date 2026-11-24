@@ -10,6 +10,7 @@ import type {
   ProjectManifest,
   ProjectScanResult,
   ProjectScript,
+  SaveConfigResult,
   SyncAllResult,
   SyncDirection,
 } from '@/types';
@@ -38,10 +39,10 @@ export const portalService = {
   },
 
   /** Save app settings and the registered project list. */
-  saveAppConfig(config: AppConfig): Promise<boolean> {
+  saveAppConfig(config: AppConfig): Promise<SaveConfigResult> {
     if (ipc) return ipc.saveAppConfig(plain(config));
     mockState.config = plain(config);
-    return Promise.resolve(true);
+    return Promise.resolve({ config: plain(config) });
   },
 
   /** Sync status of every tracked file in a project. */
@@ -257,4 +258,3 @@ export const portalService = {
     return Promise.resolve(true);
   },
 };
-

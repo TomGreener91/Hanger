@@ -41,6 +41,7 @@
   "dependencies": {
     "@lucide/vue": "^1.52.0",
     "diff": "^9.0.0",
+    "dompurify": "^3.4.17",
     "electron-squirrel-startup": "^1.0.0",
     "marked": "^18.0.14",
     "pinia": "^3.0.4",

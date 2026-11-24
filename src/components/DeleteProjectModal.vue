@@ -10,26 +10,29 @@
       <AlertTriangle v-else class="text-danger size-4" />
     </template>
 
-    <div class="space-y-4 p-5 text-xs text-text-main">
+    <div class="text-text-main space-y-4 p-5 text-xs">
       <!-- Option Selector Tabs -->
       <div class="grid grid-cols-2 gap-3" role="radiogroup" aria-label="Removal type">
         <button
           type="button"
           role="radio"
           :aria-checked="mode === 'unlink'"
-          class="flex flex-col items-start gap-1 rounded-lg border p-3 text-start transition cursor-pointer"
+          class="flex cursor-pointer flex-col items-start gap-1 rounded-lg border p-3 text-start transition"
           :class="
             mode === 'unlink'
-              ? 'border-primary bg-primary/10 text-text-strong ring-1 ring-primary/40'
+              ? 'border-primary bg-primary/10 text-text-strong ring-primary/40 ring-1'
               : 'border-border bg-bg-base text-text-muted hover:border-border/80'
           "
           @click="mode = 'unlink'"
         >
-          <div class="flex items-center gap-2 font-semibold text-xs">
-            <Link2Off class="size-4" :class="mode === 'unlink' ? 'text-primary-fg' : 'text-text-subtle'" />
+          <div class="flex items-center gap-2 text-xs font-semibold">
+            <Link2Off
+              class="size-4"
+              :class="mode === 'unlink' ? 'text-primary-fg' : 'text-text-subtle'"
+            />
             <span>Unlink (Safe)</span>
           </div>
-          <span class="text-[11px] text-text-muted leading-tight">
+          <span class="text-text-muted text-[11px] leading-tight">
             Remove from this computer only. Server share and team files remain untouched.
           </span>
         </button>
@@ -38,20 +41,23 @@
           type="button"
           role="radio"
           :aria-checked="mode === 'server'"
-          class="flex flex-col items-start gap-1 rounded-lg border p-3 text-start transition cursor-pointer"
+          class="flex cursor-pointer flex-col items-start gap-1 rounded-lg border p-3 text-start transition"
           :class="
             mode === 'server'
-              ? 'border-danger bg-danger/10 text-danger ring-1 ring-danger/40'
+              ? 'border-danger bg-danger/10 text-danger ring-danger/40 ring-1'
               : 'border-border bg-bg-base text-text-muted hover:border-border/80'
           "
           @click="mode = 'server'"
         >
-          <div class="flex items-center gap-2 font-semibold text-xs">
-            <Trash2 class="size-4" :class="mode === 'server' ? 'text-danger' : 'text-text-subtle'" />
+          <div class="flex items-center gap-2 text-xs font-semibold">
+            <Trash2
+              class="size-4"
+              :class="mode === 'server' ? 'text-danger' : 'text-text-subtle'"
+            />
             <span>Delete from Server</span>
           </div>
-          <span class="text-[11px] text-text-muted leading-tight">
-            Permanently erase project files and secrets from the network share.
+          <span class="text-text-muted text-[11px] leading-tight">
+            Remove the project from the network share for the whole team (moved to .trash).
           </span>
         </button>
       </div>
@@ -64,11 +70,19 @@
           from your local Hangar application list.
         </p>
 
-        <div class="border-border/60 bg-bg-base rounded-lg border p-3.5 space-y-1.5 text-[11px] text-text-muted">
-          <div class="font-medium text-text-strong">What happens when you unlink:</div>
-          <ul class="list-disc list-inside space-y-1 leading-relaxed">
-            <li>Your local Git repository on disk is <span class="text-success font-medium">not touched</span>.</li>
-            <li>All team files, secrets, and bookmarks on the network share remain <span class="text-success font-medium">intact</span>.</li>
+        <div
+          class="border-border/60 bg-bg-base text-text-muted space-y-1.5 rounded-lg border p-3.5 text-[11px]"
+        >
+          <div class="text-text-strong font-medium">What happens when you unlink:</div>
+          <ul class="list-inside list-disc space-y-1 leading-relaxed">
+            <li>
+              Your local Git repository on disk is
+              <span class="text-success font-medium">not touched</span>.
+            </li>
+            <li>
+              All team files, secrets, and bookmarks on the network share remain
+              <span class="text-success font-medium">intact</span>.
+            </li>
             <li>You or any teammate can re-link or clone this project again at any time.</li>
           </ul>
         </div>
@@ -76,20 +90,26 @@
 
       <!-- Mode 2: Delete from Server Details & Confirmation -->
       <div v-else class="space-y-3.5">
-        <div class="border-danger/30 bg-danger/10 text-danger rounded-lg border p-3.5 space-y-2">
-          <div class="font-semibold text-danger flex items-center gap-1.5">
+        <div class="border-danger/30 bg-danger/10 text-danger space-y-2 rounded-lg border p-3.5">
+          <div class="text-danger flex items-center gap-1.5 font-semibold">
             <AlertTriangle class="size-4 shrink-0" />
-            <span>Warning: Permanent Deletion</span>
+            <span>Warning: Removes the project for everyone</span>
           </div>
-          <ul class="list-disc list-inside space-y-1 text-[11px] leading-relaxed">
+          <ul class="list-inside list-disc space-y-1 text-[11px] leading-relaxed">
             <li>
-              Permanently deletes the server folder
+              Moves the server folder
               <code class="bg-bg-console text-text-strong rounded px-1.5 py-0.5 font-mono">
                 \{{ project.remoteFolder || project.id }}
               </code>
-              on the team network share.
+              into
+              <code class="bg-bg-console text-text-strong rounded px-1.5 py-0.5 font-mono"
+                >.trash</code
+              >
+              on the team network share. Move it back to restore it.
             </li>
-            <li>All encrypted secrets, sync templates, and hub bookmarks stored on the server will be deleted for everyone.</li>
+            <li>
+              Its secrets, history and hub bookmarks disappear from Hangar for the whole team.
+            </li>
             <li>Removes the project from this computer's registered list.</li>
           </ul>
         </div>
@@ -206,7 +226,9 @@
       if (mode.value === 'server') {
         await portalService.deleteRemoteProject(props.project.id);
         await configStore.removeProject(props.project.id);
-        noticeStore.showInfo(`Project "${props.project.name}" permanently deleted from server`);
+        noticeStore.showInfo(
+          `Project "${props.project.name}" removed from the server (moved to .trash)`,
+        );
       } else {
         await configStore.removeProject(props.project.id);
         noticeStore.showInfo(`Project "${props.project.name}" unlinked`);

@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { exec, spawn } from 'child_process';
+import { exec, execFile, spawn } from 'child_process';
 import { dialog, ipcMain, shell, type BrowserWindow } from 'electron';
 import type {
   AppConfig,
@@ -11,8 +11,22 @@ import type {
   ProjectScript,
   SyncDirection,
 } from '../src/types';
-import { openExternalSafe, readJson, requireDirectory, writeJson } from './lib/files';
-import { loadConfig, MANIFEST_FILE, removeCentralProject, saveConfig } from './lib/projects';
+import {
+  openExternalSafe,
+  readJson,
+  requireDirectory,
+  resolveInside,
+  writeJson,
+} from './lib/files';
+import {
+  assertShareReachable,
+  getProjectContext,
+  loadConfig,
+  loadConfigCached,
+  MANIFEST_FILE,
+  removeCentralProject,
+  saveConfig,
+} from './lib/projects';
 import {
   getFileDiff,
   saveLocalFile,
@@ -24,21 +38,62 @@ import {
 import { getLinks, saveLinks, syncPortal } from './lib/hubLinks';
 import { runScript, stopScript } from './lib/scriptRunner';
 
-/** Run a shell command and report only whether it succeeded. */
-const runCommand = (command: string, cwd?: string) =>
-  new Promise<boolean>((resolve) => exec(command, { cwd }, (err) => resolve(!err)));
+/** IPC arguments are only typed at compile time; check them at the boundary. */
+function requireString(value: unknown, name: string): string {
+  if (typeof value !== 'string' || !value) throw new Error(`Invalid ${name}`);
+  return value;
+}
+
+const SYNC_DIRECTIONS: readonly SyncDirection[] = ['push', 'pull', 'sync'];
+
+function requireDirection(value: unknown): SyncDirection {
+  if (!SYNC_DIRECTIONS.includes(value as SyncDirection)) {
+    throw new Error(`Invalid sync direction: ${String(value)}`);
+  }
+  return value as SyncDirection;
+}
+
+function requireObject<T extends object>(value: unknown, name: string): T {
+  if (typeof value !== 'object' || value === null) throw new Error(`Invalid ${name}`);
+  return value as T;
+}
+
+/** A folder that is some registered project's local clone. */
+async function requireProjectFolder(dir: unknown): Promise<string> {
+  const folder = await requireDirectory(dir);
+  const config = await loadConfigCached();
+  const target = path.resolve(folder).toLowerCase();
+  if (
+    !config.projects.some((p) => p.localPath && path.resolve(p.localPath).toLowerCase() === target)
+  ) {
+    throw new Error(`Not a registered project folder: ${folder}`);
+  }
+  return folder;
+}
+
+/** Run a program without a shell and report whether it succeeded, with its output. */
+const runFile = (file: string, args: string[], cwd?: string) =>
+  new Promise<{ ok: boolean; stdout: string; stderr: string; message: string }>((resolve) =>
+    execFile(file, args, { cwd, windowsHide: true }, (err, stdout, stderr) =>
+      resolve({ ok: !err, stdout, stderr, message: err?.message ?? '' }),
+    ),
+  );
 
 /** Run a git command in a folder and return trimmed stdout, or null on failure. */
-const gitOutput = (args: string, cwd: string) =>
-  new Promise<string | null>((resolve) =>
-    exec(`git ${args}`, { cwd }, (err, stdout) => resolve(err ? null : stdout.trim())),
-  );
+const gitOutput = async (args: string[], cwd: string) => {
+  const result = await runFile('git', args, cwd);
+  return result.ok ? result.stdout.trim() : null;
+};
+
+/** Run a `.cmd` launcher (needs cmd.exe) and report only whether it succeeded. */
+const runCmdLauncher = (command: string) =>
+  new Promise<boolean>((resolve) => exec(command, { windowsHide: true }, (err) => resolve(!err)));
 
 /** Open a folder in WebStorm, falling back to the Toolbox launcher and then Explorer. */
 async function openInWebStorm(localPath: unknown): Promise<boolean> {
-  // An existing Windows folder can't contain `"`, so quoting it below can't be broken out of
+  // `.cmd` launchers need cmd.exe. An existing Windows folder can't contain `"`, so quoting it can't be broken out of
   const dir = await requireDirectory(localPath);
-  if (await runCommand(`webstorm.cmd "${dir}"`)) return true;
+  if (await runCmdLauncher(`webstorm.cmd "${dir}"`)) return true;
   const toolboxCmd = path.join(
     process.env.LOCALAPPDATA || '',
     'JetBrains',
@@ -46,7 +101,7 @@ async function openInWebStorm(localPath: unknown): Promise<boolean> {
     'scripts',
     'webstorm.cmd',
   );
-  if (fs.existsSync(toolboxCmd) && (await runCommand(`"${toolboxCmd}" "${dir}"`))) return true;
+  if (fs.existsSync(toolboxCmd) && (await runCmdLauncher(`"${toolboxCmd}" "${dir}"`))) return true;
   await shell.openPath(dir);
   return false;
 }
@@ -54,32 +109,33 @@ async function openInWebStorm(localPath: unknown): Promise<boolean> {
 /** Open Windows Terminal in a folder, falling back to a PowerShell window. */
 async function openTerminal(localPath: unknown): Promise<boolean> {
   const dir = await requireDirectory(localPath);
-  if (!(await runCommand(`wt.exe -d "${dir}"`))) {
+  if (!(await runFile('wt.exe', ['-d', dir])).ok) {
     spawn('powershell.exe', ['-NoExit'], { cwd: dir, detached: true, stdio: 'ignore' }).unref();
   }
   return true;
 }
 
 /** Current branch, remote URL and uncommitted file count for a repo folder. */
-async function getGitStatus(localPath: string): Promise<GitStatus> {
+async function getGitStatus(localPath: unknown): Promise<GitStatus> {
   if (!localPath || typeof localPath !== 'string' || !path.isAbsolute(localPath)) {
     return { branch: 'No local clone', isClean: true, modifiedCount: 0, remoteUrl: null };
   }
-  const branch = await gitOutput('rev-parse --abbrev-ref HEAD', localPath);
-  if (branch === null) return { branch: 'Not a Git Repo', isClean: true, modifiedCount: 0, remoteUrl: null };
-  const status = await gitOutput('status --porcelain', localPath);
+  const branch = await gitOutput(['rev-parse', '--abbrev-ref', 'HEAD'], localPath);
+  if (branch === null) {
+    return { branch: 'Not a Git Repo', isClean: true, modifiedCount: 0, remoteUrl: null };
+  }
+  const status = await gitOutput(['status', '--porcelain'], localPath);
   const modifiedCount = status ? status.split('\n').filter((l) => l.trim()).length : 0;
-  const remoteUrl = await gitOutput('config --get remote.origin.url', localPath);
+  const remoteUrl = await gitOutput(['config', '--get', 'remote.origin.url'], localPath);
   return { branch, isClean: modifiedCount === 0, modifiedCount, remoteUrl };
 }
 
-/** npm scripts declared in a project's package.json. */
-async function getScripts(localPath: string): Promise<ProjectScript[]> {
-  if (!localPath || typeof localPath !== 'string' || !path.isAbsolute(localPath) || !fs.existsSync(localPath)) {
-    return [];
-  }
+/** npm scripts declared in a registered project's package.json. */
+async function getScripts(localPath: unknown): Promise<ProjectScript[]> {
+  const dir = await requireProjectFolder(localPath).catch(() => null);
+  if (!dir) return [];
   const pkg = await readJson<{ scripts?: Record<string, unknown> }>(
-    path.join(localPath, 'package.json'),
+    path.join(dir, 'package.json'),
   ).catch(() => null);
   return Object.entries(pkg?.scripts ?? {}).map(([name, command]) => ({
     name,
@@ -87,19 +143,105 @@ async function getScripts(localPath: string): Promise<ProjectScript[]> {
   }));
 }
 
-/** The project's README, or an empty string when there isn't one. */
-async function getReadme(localPath: string): Promise<string> {
-  if (!localPath || typeof localPath !== 'string' || !path.isAbsolute(localPath) || !fs.existsSync(localPath)) {
-    return '';
-  }
+/** A registered project's README, or an empty string when there isn't one. */
+async function getReadme(localPath: unknown): Promise<string> {
+  const dir = await requireProjectFolder(localPath).catch(() => null);
+  if (!dir) return '';
   for (const name of ['README.md', 'readme.md', 'Readme.md', 'README.MD']) {
     try {
-      return await fs.promises.readFile(path.join(localPath, name), 'utf-8');
+      return await fs.promises.readFile(path.join(dir, name), 'utf-8');
     } catch {
       // try the next casing
     }
   }
   return '';
+}
+
+/** URL schemes, scp-style `user@host:path`, or a local/UNC path. Anything else (`ext::`, `-…`) is refused. */
+function requireGitRemote(value: unknown): string {
+  const remote = typeof value === 'string' ? value.trim() : '';
+  const looksValid =
+    /^(https?|ssh|git|file):\/\/[^\s]+$/i.test(remote) ||
+    /^[\w.-]+@[\w.-]+:[^\s]+$/.test(remote) ||
+    path.isAbsolute(remote);
+  if (!remote || remote.startsWith('-') || /[\r\n\0]/.test(remote) || !looksValid) {
+    throw new Error(`Not a supported Git remote: ${remote || '(empty)'}`);
+  }
+  return remote;
+}
+
+/** Clone a remote into a new (or empty) folder under a chosen parent folder. */
+async function cloneRemote(payload: unknown) {
+  const { gitRemote, destinationParentDir, customFolderName } = requireObject<{
+    gitRemote?: unknown;
+    destinationParentDir?: unknown;
+    customFolderName?: unknown;
+  }>(payload, 'clone request');
+  const remote = requireGitRemote(gitRemote);
+  const parentDir = await requireDirectory(destinationParentDir);
+
+  let folderName = typeof customFolderName === 'string' ? customFolderName.trim() : '';
+  if (!folderName) {
+    const last =
+      remote
+        .replace(/[/\\]+$/, '')
+        .split(/[/\\:]/)
+        .filter(Boolean)
+        .pop() || '';
+    folderName = last.replace(/\.git$/i, '').trim();
+  }
+  folderName = folderName.replace(/[/\\?%*:|"<>]/g, '-').trim() || 'project';
+  const targetLocalPath = resolveInside(parentDir, folderName);
+
+  if (fs.existsSync(targetLocalPath)) {
+    const files = await fs.promises.readdir(targetLocalPath);
+    if (files.length > 0) {
+      throw new Error(`Folder "${targetLocalPath}" already exists and is not empty.`);
+    }
+  }
+
+  // No shell, `--` ends option parsing, and the ext:: transport (runs commands) stays off
+  const result = await runFile(
+    'git',
+    ['-c', 'protocol.ext.allow=never', 'clone', '--', remote, targetLocalPath],
+    parentDir,
+  );
+  if (!result.ok) {
+    throw new Error(`Git clone failed: ${result.stderr || result.stdout || result.message}`);
+  }
+  return { localPath: targetLocalPath, folderName };
+}
+
+/**
+ * Remove a project from the share for everyone. The folder is moved to `<share>\.trash`, never
+ * deleted, so a wrong click can be undone by moving it back.
+ */
+async function deleteRemoteProject(projectId: string): Promise<boolean> {
+  const config = await loadConfig();
+  if (!config.projects.some((p) => p.id === projectId)) {
+    throw new Error(`Project "${projectId}" not found`);
+  }
+
+  if (config.globalNetworkRoot) {
+    await assertShareReachable(config);
+    const { remoteProjectRoot } = await getProjectContext(projectId);
+    if (fs.existsSync(remoteProjectRoot)) {
+      const trashDir = path.join(config.globalNetworkRoot, '.trash');
+      await fs.promises.mkdir(trashDir, { recursive: true });
+      const user = process.env.USERNAME || process.env.USER || 'developer';
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+      await fs.promises.rename(
+        remoteProjectRoot,
+        path.join(trashDir, `${path.basename(remoteProjectRoot)}_${stamp}_${user}`),
+      );
+    }
+    await removeCentralProject(config.globalNetworkRoot, projectId);
+  }
+
+  // Re-read so the registry merge no longer includes the removed project
+  const latest = await loadConfig();
+  await saveConfig({ ...latest, projects: latest.projects.filter((p) => p.id !== projectId) });
+  return true;
 }
 
 /** Register every renderer → main IPC handler. */
@@ -110,154 +252,124 @@ export function registerIpcHandlers(getWindow: () => BrowserWindow | null): void
   };
 
   ipcMain.handle('app:get-config', () => loadConfig());
-  ipcMain.handle('app:save-config', async (_, config: AppConfig) => {
-    await saveConfig(config);
-    return true;
-  });
+  ipcMain.handle('app:save-config', (_, config: unknown) =>
+    saveConfig(requireObject<AppConfig>(config, 'config')),
+  );
   ipcMain.handle('dialog:select-directory', async () => {
     const win = getWindow();
     if (!win) return null;
     const res = await dialog.showOpenDialog(win, { properties: ['openDirectory'] });
     return res.canceled ? null : res.filePaths[0];
   });
-  ipcMain.handle('dialog:select-file', async (_, options?: { defaultPath?: string }) => {
+  ipcMain.handle('dialog:select-file', async (_, options?: { defaultPath?: unknown }) => {
     const win = getWindow();
     if (!win) return null;
     const res = await dialog.showOpenDialog(win, {
-      defaultPath: options?.defaultPath,
+      defaultPath: typeof options?.defaultPath === 'string' ? options.defaultPath : undefined,
       properties: ['openFile', 'showHiddenFiles'],
     });
     return res.canceled ? null : res.filePaths[0];
   });
 
-  ipcMain.handle('project:detect-config', (_, localPath: string) =>
-    readJson<ProjectManifest>(path.join(localPath, MANIFEST_FILE)),
+  ipcMain.handle('project:detect-config', async (_, localPath: unknown) =>
+    readJson<ProjectManifest>(path.join(await requireDirectory(localPath), MANIFEST_FILE)),
   );
-  ipcMain.handle(
-    'project:save-manifest',
-    async (_, localPath: string, manifest: ProjectManifest) => {
-      const dir = await requireDirectory(localPath);
-      if (!manifest || !Array.isArray(manifest.files)) throw new Error('Invalid manifest');
-      await writeJson(path.join(dir, MANIFEST_FILE), manifest);
-      return true;
-    },
-  );
+  ipcMain.handle('project:save-manifest', async (_, localPath: unknown, manifest: unknown) => {
+    const dir = await requireDirectory(localPath);
+    const parsed = requireObject<ProjectManifest>(manifest, 'manifest');
+    if (!Array.isArray(parsed.files)) throw new Error('Invalid manifest');
+    await writeJson(path.join(dir, MANIFEST_FILE), parsed);
+    return true;
+  });
 
-  ipcMain.handle('project:scan', (_, projectId: string) => scanProject(projectId));
-  ipcMain.handle('project:get-diff', (_, projectId: string, relativePath: string) =>
-    getFileDiff(projectId, relativePath),
+  ipcMain.handle('project:scan', (_, projectId: unknown) =>
+    scanProject(requireString(projectId, 'project id')),
+  );
+  ipcMain.handle('project:get-diff', (_, projectId: unknown, relativePath: unknown) =>
+    getFileDiff(requireString(projectId, 'project id'), requireString(relativePath, 'file path')),
   );
   ipcMain.handle(
     'project:sync-file',
-    (_, projectId: string, relativePath: string, direction: SyncDirection) =>
-      syncProjectFile(projectId, relativePath, direction),
+    (_, projectId: unknown, relativePath: unknown, direction: unknown) =>
+      syncProjectFile(
+        requireString(projectId, 'project id'),
+        requireString(relativePath, 'file path'),
+        requireDirection(direction),
+      ),
   );
-  ipcMain.handle('project:sync-all', (_, projectId: string, direction: SyncDirection) =>
-    syncAllFiles(projectId, direction),
+  ipcMain.handle('project:sync-all', (_, projectId: unknown, direction: unknown) =>
+    syncAllFiles(requireString(projectId, 'project id'), requireDirection(direction)),
   );
   ipcMain.handle(
     'project:save-file-content',
-    async (_, projectId: string, relativePath: string, content: string) => {
-      await saveLocalFile(projectId, relativePath, content);
+    async (_, projectId: unknown, relativePath: unknown, content: unknown) => {
+      if (typeof content !== 'string') throw new Error('Invalid file content');
+      await saveLocalFile(
+        requireString(projectId, 'project id'),
+        requireString(relativePath, 'file path'),
+        content,
+      );
       return true;
     },
   );
   ipcMain.handle(
     'project:track-secret-file',
-    async (_, projectId: string, relativePath: string, initialContent?: string) => {
-      return trackSecretFile(projectId, relativePath, initialContent);
-    },
+    (_, projectId: unknown, relativePath: unknown, initialContent: unknown) =>
+      trackSecretFile(
+        requireString(projectId, 'project id'),
+        requireString(relativePath, 'file path'),
+        typeof initialContent === 'string' ? initialContent : undefined,
+      ),
   );
 
-  ipcMain.handle('project:open-webstorm', (_, localPath: string) => openInWebStorm(localPath));
-  ipcMain.handle('project:open-terminal', (_, localPath: string) => openTerminal(localPath));
+  ipcMain.handle('project:open-webstorm', (_, localPath: unknown) => openInWebStorm(localPath));
+  ipcMain.handle('project:open-terminal', (_, localPath: unknown) => openTerminal(localPath));
   // Folders only: shell.openPath on a file would execute it
-  ipcMain.handle('project:open-path', async (_, targetPath: string) =>
+  ipcMain.handle('project:open-path', async (_, targetPath: unknown) =>
     shell.openPath(await requireDirectory(targetPath)),
   );
-  ipcMain.handle('project:open-url', (_, url: string) => {
-    if (!openExternalSafe(url)) throw new Error(`Only http(s) links can be opened: ${url}`);
-    return true;
-  });
-
-  ipcMain.handle('project:get-git-status', (_, localPath: string) => getGitStatus(localPath));
-  ipcMain.handle('project:get-scripts', (_, localPath: string) => getScripts(localPath));
-  ipcMain.handle('project:get-readme', (_, localPath: string) => getReadme(localPath));
-
-  ipcMain.handle('project:get-links', (_, projectId: string) => getLinks(projectId));
-  ipcMain.handle('project:save-links', (_, projectId: string, links: ProjectLink[]) =>
-    saveLinks(projectId, links),
-  );
-  ipcMain.handle('project:sync-portal', (_, projectId: string) => syncPortal(projectId));
-  ipcMain.handle(
-    'project:resolve-portal-conflict',
-    (_, projectId: string, resolutions: Record<string, ConflictResolution>) =>
-      syncPortal(projectId, resolutions),
-  );
-
-  ipcMain.handle('project:run-script', async (_, projectId: string, scriptName: string) => {
-    await runScript(projectId, scriptName, send);
-    return true;
-  });
-  ipcMain.handle('project:stop-script', (_, projectId: string) => stopScript(projectId));
-
-  ipcMain.handle(
-    'project:clone-remote',
-    async (
-      _,
-      payload: { gitRemote: string; destinationParentDir: string; customFolderName?: string },
-    ) => {
-      const { gitRemote, destinationParentDir, customFolderName } = payload;
-      if (!gitRemote || !gitRemote.trim()) throw new Error('Git remote URL is required');
-      const parentDir = await requireDirectory(destinationParentDir);
-
-      let folderName = (customFolderName && customFolderName.trim()) || '';
-      if (!folderName) {
-        try {
-          const parts = gitRemote.trim().replace(/[/\\]+$/, '').split(/[/\\]/).filter(Boolean);
-          const last = parts.pop() || '';
-          folderName = last.replace(/\.git$/i, '').trim();
-        } catch {
-          // Ignore parse failure and fallback
-        }
-      }
-      folderName = folderName.replace(/[/\\?%*:|"<>]/g, '-').trim() || 'project';
-      const targetLocalPath = path.join(parentDir, folderName);
-
-      if (fs.existsSync(targetLocalPath)) {
-        const files = await fs.promises.readdir(targetLocalPath);
-        if (files.length > 0) {
-          throw new Error(`Folder "${targetLocalPath}" already exists and is not empty.`);
-        }
-      }
-
-      await new Promise<void>((resolve, reject) => {
-        exec(`git clone "${gitRemote}" "${targetLocalPath}"`, { cwd: parentDir }, (err, stdout, stderr) => {
-          if (err) return reject(new Error(`Git clone failed: ${stderr || stdout || err.message}`));
-          resolve();
-        });
-      });
-
-      return { localPath: targetLocalPath, folderName };
-    },
-  );
-
-  ipcMain.handle('project:delete-remote', async (_, projectId: string) => {
-    const config = await loadConfig();
-    const project = config.projects.find((p) => p.id === projectId);
-    if (!project) throw new Error(`Project "${projectId}" not found`);
-
-    if (config.globalNetworkRoot) {
-      const remoteFolder = project.remoteFolder || project.id;
-      const remoteDir = path.join(config.globalNetworkRoot, remoteFolder);
-      if (fs.existsSync(remoteDir)) {
-        await fs.promises.rm(remoteDir, { recursive: true, force: true });
-      }
-      await removeCentralProject(config.globalNetworkRoot, projectId);
+  ipcMain.handle('project:open-url', (_, url: unknown) => {
+    if (typeof url !== 'string' || !openExternalSafe(url)) {
+      throw new Error(`Only http(s) links can be opened: ${String(url)}`);
     }
-
-    config.projects = config.projects.filter((p) => p.id !== projectId);
-    await saveConfig(config);
     return true;
   });
+
+  ipcMain.handle('project:get-git-status', (_, localPath: unknown) => getGitStatus(localPath));
+  ipcMain.handle('project:get-scripts', (_, localPath: unknown) => getScripts(localPath));
+  ipcMain.handle('project:get-readme', (_, localPath: unknown) => getReadme(localPath));
+
+  ipcMain.handle('project:get-links', (_, projectId: unknown) =>
+    getLinks(requireString(projectId, 'project id')),
+  );
+  ipcMain.handle('project:save-links', (_, projectId: unknown, links: unknown) => {
+    if (!Array.isArray(links)) throw new Error('Invalid bookmark list');
+    return saveLinks(requireString(projectId, 'project id'), links as ProjectLink[]);
+  });
+  ipcMain.handle('project:sync-portal', (_, projectId: unknown) =>
+    syncPortal(requireString(projectId, 'project id')),
+  );
+  ipcMain.handle('project:resolve-portal-conflict', (_, projectId: unknown, resolutions: unknown) =>
+    syncPortal(
+      requireString(projectId, 'project id'),
+      requireObject<Record<string, ConflictResolution>>(resolutions, 'resolutions'),
+    ),
+  );
+
+  ipcMain.handle('project:run-script', async (_, projectId: unknown, scriptName: unknown) => {
+    await runScript(
+      requireString(projectId, 'project id'),
+      requireString(scriptName, 'script name'),
+      send,
+    );
+    return true;
+  });
+  ipcMain.handle('project:stop-script', (_, projectId: unknown) =>
+    stopScript(requireString(projectId, 'project id')),
+  );
+
+  ipcMain.handle('project:clone-remote', (_, payload: unknown) => cloneRemote(payload));
+  ipcMain.handle('project:delete-remote', (_, projectId: unknown) =>
+    deleteRemoteProject(requireString(projectId, 'project id')),
+  );
 }

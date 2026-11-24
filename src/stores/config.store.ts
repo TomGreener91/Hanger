@@ -23,6 +23,7 @@ export const useConfigStore = defineStore('config', () => {
     try {
       config.value = await portalService.getAppConfig();
       isLoaded.value = true;
+      if (config.value.registryError) useNoticeStore().showError(config.value.registryError);
     } catch (err) {
       useNoticeStore().showError(err, 'Could not load settings');
     }
@@ -38,8 +39,12 @@ export const useConfigStore = defineStore('config', () => {
       return false;
     }
     try {
-      await portalService.saveAppConfig(next);
-      config.value = next;
+      const result = await portalService.saveAppConfig(next);
+      // Main may normalise ids and share folders, so adopt what was actually saved
+      config.value = result.config;
+      if (result.shareError) {
+        notice.showError(result.shareError, 'Saved on this machine, but the share was not updated');
+      }
       return true;
     } catch (err) {
       notice.showError(err, 'Could not save settings');

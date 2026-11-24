@@ -64,6 +64,35 @@ export async function readJson<T>(file: string): Promise<T | null> {
 export const writeJson = (file: string, data: unknown): Promise<void> =>
   writeFileAtomic(file, JSON.stringify(data, null, 2) + '\n');
 
+/**
+ * Read-modify-write a JSON file that other machines also write (the share's registry and project.json).
+ * `mutate` gets a fresh parse on every attempt and returns null to skip the write. When the file's mtime
+ * moved between our read and our write, the update is re-applied to the newer copy instead of clobbering it.
+ */
+export async function updateJsonFile<T>(
+  file: string,
+  mutate: (current: T | null) => T | null,
+  attempts = 3,
+): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    const found = await readOptional(file);
+    const next = mutate(found ? parseJsonText<T>(found.data.toString('utf-8'), file) : null);
+    if (next === null) return;
+    const stat = await fsp.stat(file).catch((err: unknown) => {
+      if (isMissing(err)) return null;
+      throw err;
+    });
+    // ponytail: a tiny window remains between this check and the rename; a share lock file closes it
+    if ((stat?.mtimeMs ?? null) === (found?.mtimeMs ?? null)) {
+      await writeJson(file, next);
+      return;
+    }
+    if (attempt >= attempts) {
+      throw new Error(`${path.basename(file)} kept changing on the share; try again in a moment`);
+    }
+  }
+}
+
 /** Resolve `relative` under `root`, refusing anything that escapes it (`..`, absolute paths, other drives). */
 export function resolveInside(root: string, relative: string): string {
   const full = path.resolve(root, relative);

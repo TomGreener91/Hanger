@@ -47,50 +47,86 @@ function envLineKey(line: string): string | null {
     .replace(/^export\s+/, '');
 }
 
+const ENV_QUOTES = ['"', "'", '`'];
+
+/** One variable (possibly a multi-line quoted value) or one comment/blank line. */
+interface EnvEntry {
+  key: string | null;
+  lines: string[];
+}
+
+const rawEnvValue = (text: string) => text.slice(text.indexOf('=') + 1).trim();
+
+/** Group lines so a quoted value spanning several lines (PEM keys, JSON) stays one entry. */
+function splitEnvEntries(content: string): EnvEntry[] {
+  const lines = (content || '').split(/\r?\n/);
+  const entries: EnvEntry[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const key = envLineKey(lines[i]);
+    const entry: EnvEntry = { key, lines: [lines[i]] };
+    entries.push(entry);
+    if (!key) continue;
+    const raw = rawEnvValue(lines[i]);
+    const quote = raw[0];
+    if (!ENV_QUOTES.includes(quote) || raw.indexOf(quote, 1) !== -1) continue;
+    // Opened but not closed on this line: the value runs to the next line containing that quote
+    const end = lines.findIndex((l, j) => j > i && l.includes(quote));
+    if (end === -1) continue;
+    entry.lines.push(...lines.slice(i + 1, end + 1));
+    i = end;
+  }
+  return entries;
+}
+
+function envEntryValue(entry: EnvEntry): string {
+  const raw = rawEnvValue(entry.lines.join('\n'));
+  const quote = raw[0];
+  if (raw.length >= 2 && ENV_QUOTES.includes(quote)) {
+    if (raw.endsWith(quote)) return raw.slice(1, -1);
+    // `KEY="value" # comment`
+    const close = raw.indexOf(quote, 1);
+    if (close !== -1) return raw.slice(1, close);
+  }
+  return raw;
+}
+
 function parseEnv(content: string): Record<string, string> {
   const result: Record<string, string> = {};
-  for (const line of content.split(/\r?\n/)) {
-    const key = envLineKey(line);
-    if (!key) continue;
-    const trimmed = line.trim();
-    let val = trimmed.slice(trimmed.indexOf('=') + 1).trim();
-    if (
-      val.length >= 2 &&
-      ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'")))
-    ) {
-      val = val.slice(1, -1);
-    }
-    result[key] = val;
+  for (const entry of splitEnvEntries(content)) {
+    if (entry.key) result[entry.key] = envEntryValue(entry);
   }
   return result;
 }
 
-function formatEnvValue(value: string): string {
-  if (!/[\s#"']/.test(value)) return value;
-  if (!value.includes('"')) return `"${value}"`;
-  if (!value.includes("'")) return `'${value}'`;
-  return value;
+function formatEnvValue(key: string, value: string): string {
+  if (!/[\s#"'`]/.test(value)) return value;
+  const quote = ENV_QUOTES.find((q) => !value.includes(q));
+  if (!quote) {
+    throw new Error(`${key} contains ", ' and \` together, which a .env file can't hold`);
+  }
+  return `${quote}${value}${quote}`;
 }
 
 function setEnvVar(content: string, key: string, value: string): string {
   const eol = eolOf(content);
-  const line = `${key}=${formatEnvValue(value)}`;
+  const assignment = `${key}=${formatEnvValue(key, value.replace(/\r\n/g, '\n'))}`.split('\n');
   let updated = false;
-  const lines = (content || '').split(/\r?\n/).map((l) => {
-    if (envLineKey(l) !== key) return l;
+  const lines = splitEnvEntries(content).flatMap((entry) => {
+    if (entry.key !== key) return entry.lines;
     updated = true;
-    return line;
+    const exported = /^\s*export\s/.test(entry.lines[0]);
+    return exported ? [`export ${assignment[0]}`, ...assignment.slice(1)] : assignment;
   });
   if (!updated) {
     while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
-    lines.push(line);
+    lines.push(...assignment);
   }
   return lines.join(eol).trim() + eol;
 }
 
 function removeEnvVar(content: string, key: string): string {
   const eol = eolOf(content);
-  const lines = (content || '').split(/\r?\n/).filter((l) => envLineKey(l) !== key);
+  const lines = splitEnvEntries(content).flatMap((entry) => (entry.key === key ? [] : entry.lines));
   return lines.join(eol).trim() + eol;
 }
 

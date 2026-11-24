@@ -6,6 +6,7 @@ import { getProject } from './projects';
 type Send = (channel: string, payload: unknown) => void;
 
 const runningScripts = new Map<string, ChildProcess>();
+const SAFE_SCRIPT_NAME = /^[\w.:@/+-]+$/;
 
 /** Kill a script and everything it spawned (dev servers, watchers). */
 function killTree(child: ChildProcess): void {
@@ -32,6 +33,13 @@ export async function runScript(projectId: string, scriptName: string, send: Sen
   );
   if (!pkg?.scripts || !Object.hasOwn(pkg.scripts, scriptName)) {
     throw new Error(`No script "${scriptName}" in package.json`);
+  }
+
+  // The name reaches cmd.exe, and package.json comes from the repo, so only plain names are passed through
+  if (!SAFE_SCRIPT_NAME.test(scriptName)) {
+    throw new Error(
+      `Script "${scriptName}" has characters Hangar won't pass to a shell; run it from a terminal`,
+    );
   }
 
   const existing = runningScripts.get(projectId);

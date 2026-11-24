@@ -6,9 +6,6 @@ import { openExternalSafe } from './lib/files';
 import { stopAllScripts } from './lib/scriptRunner';
 import { registerIpcHandlers } from './ipc';
 
-// The Squirrel installer launches the app to create/remove shortcuts; nothing else should run then
-if (handledSquirrelEvent) app.quit();
-
 const DIST_DIR = path.join(import.meta.dirname, '../dist');
 
 let mainWindow: BrowserWindow | null = null;
@@ -55,19 +52,31 @@ function createWindow(): void {
   }
 }
 
-void app.whenReady().then(() => {
-  app.setName('Hangar');
-  registerIpcHandlers(() => mainWindow);
-  createWindow();
-});
+// The Squirrel installer launches the app to create/remove shortcuts; nothing else should run then.
+// A second instance would race this one on config.json and sync state, so it hands over and exits.
+if (handledSquirrelEvent || !app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (!mainWindow) return;
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.focus();
+  });
 
-// Don't leave dev servers running (and holding ports) after the app closes
-app.on('before-quit', stopAllScripts);
+  void app.whenReady().then(() => {
+    app.setName('Hangar');
+    registerIpcHandlers(() => mainWindow);
+    createWindow();
+  });
 
-app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit();
-});
+  // Don't leave dev servers running (and holding ports) after the app closes
+  app.on('before-quit', stopAllScripts);
 
-app.on('activate', () => {
-  if (BrowserWindow.getAllWindows().length === 0) createWindow();
-});
+  app.on('window-all-closed', () => {
+    if (process.platform !== 'darwin') app.quit();
+  });
+
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+  });
+}

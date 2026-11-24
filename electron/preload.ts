@@ -10,6 +10,7 @@ import type {
   ProjectManifest,
   ProjectScanResult,
   ProjectScript,
+  SaveConfigResult,
   SyncAllResult,
   SyncDirection,
 } from '../src/types';
@@ -35,7 +36,7 @@ function subscribe<T>(channel: string, callback: (payload: T) => void): () => vo
 
 export const api = {
   getAppConfig: (): Promise<AppConfig> => ipcRenderer.invoke('app:get-config'),
-  saveAppConfig: (config: AppConfig): Promise<boolean> =>
+  saveAppConfig: (config: AppConfig): Promise<SaveConfigResult> =>
     ipcRenderer.invoke('app:save-config', config),
   scanProject: (projectId: string): Promise<ProjectScanResult> =>
     ipcRenderer.invoke('project:scan', projectId),
