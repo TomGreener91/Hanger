@@ -33,7 +33,7 @@
             <span>Unlink (Safe)</span>
           </div>
           <span class="text-text-muted text-[11px] leading-tight">
-            Remove from this computer only. Server share and team files remain untouched.
+            Disconnect your local folder. The project stays in the team list as Remote.
           </span>
         </button>
 
@@ -65,9 +65,9 @@
       <!-- Mode 1: Unlink Details -->
       <div v-if="mode === 'unlink'" class="space-y-3">
         <p class="leading-relaxed">
-          Unlinking removes
-          <strong class="text-text-strong font-semibold">{{ project.name }}</strong>
-          from your local Hangar application list.
+          Unlinking disconnects your local folder from
+          <strong class="text-text-strong font-semibold">{{ project.name }}</strong
+          >. It stays in your project list as Remote, ready to clone or re-link.
         </p>
 
         <div
@@ -230,7 +230,8 @@
           `Project "${props.project.name}" removed from the server (moved to .trash)`,
         );
       } else {
-        await configStore.removeProject(props.project.id);
+        // The team list on the share would bring a removed entry straight back, so keep it as Remote
+        await configStore.updateProject({ ...props.project, localPath: '', isRemoteOnly: true });
         noticeStore.showInfo(`Project "${props.project.name}" unlinked`);
       }
 

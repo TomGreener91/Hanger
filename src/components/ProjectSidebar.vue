@@ -1,6 +1,6 @@
 <template>
   <aside class="border-border bg-bg-base flex w-56 shrink-0 flex-col border-e text-xs select-none">
-    <div v-if="project" class="border-border border-b p-3 flex items-center justify-between">
+    <div v-if="project" class="border-border flex items-center justify-between border-b p-3">
       <RouterLink
         :to="{ name: 'projects' }"
         class="text-text-main hover:text-text-strong flex items-center gap-1.5 text-[11px] font-medium transition"
@@ -23,7 +23,7 @@
       <div class="space-y-1">
         <template v-if="project">
           <RouterLink
-            v-for="tab in visibleTabs"
+            v-for="tab in TABS"
             :key="tab.routeName"
             :to="{ name: tab.routeName, params: { projectId: project.id } }"
             class="nav-item"
@@ -34,7 +34,12 @@
               class="size-4"
               :class="route.name === tab.routeName ? 'text-primary-fg' : 'text-text-subtle'"
             />
-            <span>{{ tab.label }}</span>
+            <span class="flex-1">{{ tab.label }}</span>
+            <AlertTriangle
+              v-if="tab.needsClone && !isLinked"
+              class="text-warning size-3"
+              aria-label="Needs a local clone"
+            />
           </RouterLink>
         </template>
         <RouterLink v-else :to="{ name: 'projects' }" class="nav-item nav-item-active">
@@ -77,6 +82,7 @@
   import { computed } from 'vue';
   import { useRoute } from 'vue-router';
   import {
+    AlertTriangle,
     BookOpen,
     Boxes,
     ChevronLeft,
@@ -91,11 +97,12 @@
   import { useHubStore } from '@/stores/hub.store';
   import { useUiStore } from '@/stores/ui.store';
 
+  // Every tab is always shown; ones that need a clone explain how to get one
   const TABS = [
-    { routeName: 'project-overview', label: 'Overview', icon: LayoutDashboard },
-    { routeName: 'project-secrets', label: 'Secrets', icon: Boxes },
-    { routeName: 'project-scripts', label: 'Scripts', icon: Terminal },
-    { routeName: 'project-docs', label: 'Docs', icon: BookOpen },
+    { routeName: 'project-overview', label: 'Overview', icon: LayoutDashboard, needsClone: false },
+    { routeName: 'project-secrets', label: 'Secrets', icon: Boxes, needsClone: true },
+    { routeName: 'project-scripts', label: 'Scripts', icon: Terminal, needsClone: true },
+    { routeName: 'project-docs', label: 'Docs', icon: BookOpen, needsClone: true },
   ];
   const APP_VERSION = import.meta.env.APP_VERSION;
 
@@ -105,11 +112,5 @@
   const uiStore = useUiStore();
   const { project } = useCurrentProject();
 
-  /** Only show local repository tabs (Secrets, Scripts, Docs) when project is cloned locally. */
-  const visibleTabs = computed(() => {
-    if (!project.value?.localPath || project.value.isRemoteOnly) {
-      return TABS.filter((tab) => tab.routeName === 'project-overview');
-    }
-    return TABS;
-  });
+  const isLinked = computed(() => !!project.value?.localPath && !project.value.isRemoteOnly);
 </script>

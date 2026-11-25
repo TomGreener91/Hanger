@@ -1,6 +1,6 @@
 import { ref } from 'vue';
 import { defineStore } from 'pinia';
-import type { FileSyncItem, SyncDirection } from '@/types';
+import type { FileSyncItem, SecretConflict, SecretResolution, SyncDirection } from '@/types';
 import { portalService } from '@/services/portal.service';
 import { useNoticeStore } from './notice.store';
 
@@ -8,6 +8,8 @@ export interface OpenDiff {
   filePath: string;
   localContent: string;
   remoteContent: string;
+  /** Variables both sides changed, when the diff was opened by a sync conflict. */
+  conflicts?: SecretConflict[];
 }
 
 /** Tracked secret files for the open project, plus sync actions and the diff dialog. */
@@ -17,6 +19,8 @@ export const useSecretsStore = defineStore('secrets', () => {
   const isLoading = ref(false);
   const isSyncing = ref(false);
   const diff = ref<OpenDiff | null>(null);
+  // Further conflicting files from Sync All, opened one after another as each is resolved
+  const conflictQueue = ref<string[]>([]);
 
   /** Rescan a project's tracked files (switching project clears the previous list first). */
   async function refresh(targetProjectId = projectId.value) {
@@ -37,13 +41,13 @@ export const useSecretsStore = defineStore('secrets', () => {
     }
   }
 
-  /** Load local vs server content for the diff dialog. */
-  async function openDiff(filePath: string) {
+  /** Load local vs server content for the diff dialog, with the conflicting variables if any. */
+  async function openDiff(filePath: string, conflicts?: SecretConflict[]) {
     if (!projectId.value) return;
     isLoading.value = true;
     try {
       const res = await portalService.getFileDiff(projectId.value, filePath);
-      diff.value = { filePath, ...res };
+      diff.value = { filePath, ...res, conflicts };
     } catch (err) {
       useNoticeStore().showError(err, `Could not load diff for ${filePath}`);
     } finally {
@@ -51,28 +55,42 @@ export const useSecretsStore = defineStore('secrets', () => {
     }
   }
 
-  /** Close the diff dialog. */
+  /** Close the diff dialog, abandoning any remaining Sync All conflicts. */
   function closeDiff() {
     diff.value = null;
+    conflictQueue.value = [];
   }
 
-  /** Sync one file; a merge conflict opens its diff so the user can pick Pull or Push. */
-  async function syncFile(filePath: string, direction: SyncDirection) {
+  /**
+   * Sync one file. A conflict opens its diff to pick a value per variable (`resolutions`) or a whole
+   * side; once settled, the next conflicting file from Sync All opens.
+   */
+  async function syncFile(
+    filePath: string,
+    direction: SyncDirection,
+    resolutions?: Record<string, SecretResolution>,
+  ) {
     if (!projectId.value) return;
     const notice = useNoticeStore();
     isSyncing.value = true;
     try {
-      const res = await portalService.syncFile(projectId.value, filePath, direction);
+      const res = await portalService.syncFile(projectId.value, filePath, direction, resolutions);
       if (res.conflict) {
         notice.showInfo(
-          `${filePath}: both sides changed ${res.conflictingKeys?.join(', ') || 'this file'}. Pick Pull or Push.`,
+          `${filePath}: both sides changed ${res.conflictingKeys?.join(', ') || 'this file'}. Choose which values to keep.`,
         );
-        await openDiff(filePath);
+        await openDiff(filePath, res.conflictDetails);
         return;
       }
-      if (res.success) closeDiff();
-      else notice.showError(res.error ?? 'Unknown error', `Could not sync ${filePath}`);
+      if (!res.success) {
+        notice.showError(res.error ?? 'Unknown error', `Could not sync ${filePath}`);
+        await refresh();
+        return;
+      }
+      const next = conflictQueue.value.shift();
+      diff.value = null;
       await refresh();
+      if (next) await syncFile(next, 'sync');
     } catch (err) {
       notice.showError(err, `Could not sync ${filePath}`);
     } finally {
@@ -80,7 +98,7 @@ export const useSecretsStore = defineStore('secrets', () => {
     }
   }
 
-  /** Sync every tracked file, reporting failures and opening the first conflict. */
+  /** Sync every tracked file, reporting failures and walking through conflicts one file at a time. */
   async function syncAll(direction: SyncDirection) {
     if (!projectId.value) return;
     const notice = useNoticeStore();
@@ -88,15 +106,15 @@ export const useSecretsStore = defineStore('secrets', () => {
     try {
       const res = await portalService.syncAll(projectId.value, direction);
       await refresh();
-      const problems = [
-        ...res.errors.map((e) => `${e.path}: ${e.error}`),
-        ...(res.conflicts.length ? [`both sides changed ${res.conflicts.join(', ')}`] : []),
-      ].join('; ');
-      if (res.errors.length) notice.showError(problems, 'Sync All');
-      else if (res.conflicts.length) {
-        notice.showInfo(`Sync All: ${problems}. Resolve each from its diff.`);
+      if (res.errors.length) {
+        notice.showError(res.errors.map((e) => `${e.path}: ${e.error}`).join('; '), 'Sync All');
       }
-      if (res.conflicts.length) await openDiff(res.conflicts[0]);
+      const [first, ...rest] = res.conflicts;
+      if (first) {
+        conflictQueue.value = rest;
+        // Re-running the sync on a conflicting file writes nothing and returns each side's values
+        await syncFile(first, 'sync');
+      }
     } catch (err) {
       notice.showError(err, 'Sync All failed');
     } finally {
@@ -110,6 +128,7 @@ export const useSecretsStore = defineStore('secrets', () => {
     isLoading,
     isSyncing,
     diff,
+    conflictQueue,
     refresh,
     openDiff,
     closeDiff,

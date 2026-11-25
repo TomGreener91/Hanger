@@ -11,6 +11,7 @@ import type {
   ProjectScanResult,
   ProjectScript,
   SaveConfigResult,
+  SecretResolution,
   SyncAllResult,
   SyncDirection,
 } from '../src/types';
@@ -46,8 +47,9 @@ export const api = {
     projectId: string,
     relativePath: string,
     direction: SyncDirection,
+    resolutions?: Record<string, SecretResolution>,
   ): Promise<FileSyncResult> =>
-    ipcRenderer.invoke('project:sync-file', projectId, relativePath, direction),
+    ipcRenderer.invoke('project:sync-file', projectId, relativePath, direction, resolutions),
   syncAll: (projectId: string, direction: SyncDirection): Promise<SyncAllResult> =>
     ipcRenderer.invoke('project:sync-all', projectId, direction),
   selectDirectory: (): Promise<string | null> => ipcRenderer.invoke('dialog:select-directory'),

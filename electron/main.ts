@@ -8,6 +8,13 @@ import { registerIpcHandlers } from './ipc';
 
 const DIST_DIR = path.join(import.meta.dirname, '../dist');
 
+// Test instances (npm run sandbox) get their own settings and sync state, and a label in the title bar.
+// Set before the single-instance lock, which is per userData folder, so they can run side by side.
+if (process.env.HANGAR_USER_DATA) {
+  app.setPath('userData', path.resolve(process.env.HANGAR_USER_DATA));
+}
+const instanceLabel = process.env.HANGAR_INSTANCE_LABEL;
+
 let mainWindow: BrowserWindow | null = null;
 
 /** Create the app window, locking navigation so no external page ever gets window.api. */
@@ -23,7 +30,7 @@ function createWindow(): void {
     height: 800,
     minWidth: 900,
     minHeight: 600,
-    title: 'Hangar',
+    title: instanceLabel ? `Hangar (${instanceLabel})` : 'Hangar',
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
     webPreferences: {
       preload: path.join(import.meta.dirname, 'preload.cjs'),
@@ -32,6 +39,9 @@ function createWindow(): void {
       sandbox: true,
     },
   });
+
+  // Keep the instance label instead of the page's <title>
+  if (instanceLabel) mainWindow.on('page-title-updated', (event) => event.preventDefault());
 
   // Links (README, console output, bookmarks) open in the default browser instead
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {

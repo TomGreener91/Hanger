@@ -66,7 +66,7 @@
               <component :is="action.icon" class="size-3.5" :class="action.iconClass" />
             </span>
             <span class="min-w-0 flex-1">
-              <span class="text-text-strong block truncate text-xs font-semibold leading-tight">
+              <span class="text-text-strong block truncate text-xs leading-tight font-semibold">
                 {{ action.label }}
               </span>
               <span
@@ -126,7 +126,7 @@
                 v-if="effectiveGitRemote"
                 class="border-border/50 bg-bg-base flex flex-col gap-2 rounded-lg border p-3"
               >
-                <div class="flex items-center justify-between gap-2 text-text-muted">
+                <div class="text-text-muted flex items-center justify-between gap-2">
                   <div class="flex items-center gap-1.5">
                     <GitBranch class="text-accent-fg size-3.5" />
                     <span class="text-xs font-medium">Origin Remote</span>
@@ -143,7 +143,7 @@
                   </button>
                 </div>
                 <div
-                  class="text-text-strong font-mono text-[11px] break-all select-all min-w-0"
+                  class="text-text-strong min-w-0 font-mono text-[11px] break-all select-all"
                   :title="effectiveGitRemote"
                 >
                   {{ effectiveGitRemote }}
@@ -156,13 +156,18 @@
                   class="border-border/50 bg-bg-base flex items-center justify-between rounded-lg border px-3 py-2"
                 >
                   <dt class="text-text-muted">Current Branch</dt>
-                  <dd class="text-text-strong font-mono font-medium truncate max-w-[180px]">{{ gitStatus.branch }}</dd>
+                  <dd class="text-text-strong max-w-[180px] truncate font-mono font-medium">
+                    {{ gitStatus.branch }}
+                  </dd>
                 </div>
                 <div
                   class="border-border/50 bg-bg-base flex items-center justify-between rounded-lg border px-3 py-2"
                 >
                   <dt class="text-text-muted">Local Path</dt>
-                  <dd class="text-text-main max-w-[180px] truncate font-mono text-[11px]" :title="project.localPath">
+                  <dd
+                    class="text-text-main max-w-[180px] truncate font-mono text-[11px]"
+                    :title="project.localPath"
+                  >
                     {{ project.localPath || 'Not set' }}
                   </dd>
                 </div>
@@ -253,9 +258,7 @@
   // Bumped by Refresh so the bookmarks panel remounts and reloads
   const refreshCount = ref(0);
 
-  const effectiveGitRemote = computed(
-    () => gitStatus.value.remoteUrl || project.gitRemote || '',
-  );
+  const effectiveGitRemote = computed(() => gitStatus.value.remoteUrl || project.gitRemote || '');
 
   const remoteSharePath = computed(
     () => `${configStore.networkRoot}\\${project.remoteFolder || project.id}`,
@@ -321,6 +324,8 @@
         detail: 'Attach an existing local clone',
         icon: Link2,
         iconClass: 'text-primary-fg',
+        // With no git URL to clone from, linking is the way in
+        isFeatured: !effectiveGitRemote.value,
         run: () => Promise.resolve((isEditModalOpen.value = true)),
       },
       configStore.networkRoot

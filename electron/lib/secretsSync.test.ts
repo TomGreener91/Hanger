@@ -71,16 +71,8 @@ describe('push and pull', () => {
     expect(await readText(path.join(sb.remote('.history'), backups[0]))).toBe('A=old\n');
   });
 
-  it('pull without a linked local folder refreshes the merge base instead of failing', async () => {
-    await registerProject(sb, { localPath: '' });
-    await writeText(sb.remote('.env'), 'A=1\n');
-
-    expect(await sync('.env', 'pull')).toMatchObject({ success: true });
-    expect(await readText(sb.state('secrets-base/.env'))).toBe('A=1\n');
-  });
-
-  it.each<SyncDirection>(['push', 'sync'])(
-    '%s without a linked local folder is refused',
+  it.each<SyncDirection>(['push', 'pull', 'sync'])(
+    '%s without a linked local folder is refused and records no merge base',
     async (direction) => {
       await registerProject(sb, { localPath: '' });
       await writeText(sb.remote('.env'), 'A=1\n');
@@ -88,7 +80,9 @@ describe('push and pull', () => {
       const result = await sync('.env', direction);
 
       expect(result.success).toBe(false);
-      expect(result.error).toMatch(/without a local project folder/);
+      expect(result.error).toMatch(/Clone or link the repository/);
+      // A base recorded here would later make a stale clone look newer than the team's copy
+      expect(await exists(sb.state('secrets-base/.env'))).toBe(false);
     },
   );
 });
@@ -125,13 +119,49 @@ describe('three-way sync', () => {
     await writeText(sb.local('.env'), 'A=2\n');
     await writeText(sb.remote('.env'), 'A=3\n');
 
-    expect(await sync('.env', 'sync')).toEqual({
+    expect(await sync('.env', 'sync')).toMatchObject({
       success: false,
       conflict: true,
       conflictingKeys: ['A'],
     });
     expect(await readText(sb.local('.env'))).toBe('A=2\n');
     expect(await readText(sb.remote('.env'))).toBe('A=3\n');
+  });
+
+  it("reports each side's value for conflicting keys", async () => {
+    await syncedBaseline('.env', 'A=1\nB=1\n');
+    await writeText(sb.local('.env'), 'A=2\n');
+    await writeText(sb.remote('.env'), 'A=3\n');
+
+    expect((await sync('.env', 'sync')).conflictDetails).toEqual([
+      { key: 'A', local: '2', remote: '3' },
+    ]);
+  });
+
+  it('settles conflicts per key and still merges every other change from both sides', async () => {
+    await syncedBaseline('.env', 'A=1\nB=1\nC=1\n');
+    await writeText(sb.local('.env'), 'A=2\nB=1\nC=1\nMINE=x\n');
+    await writeText(sb.remote('.env'), 'A=3\nB=2\nC=1\n');
+
+    expect(await syncProjectFile(PROJECT_ID, '.env', 'sync', { A: 'remote' })).toEqual({
+      success: true,
+      action: 'merged',
+    });
+
+    const expected = 'A=3\nB=2\nC=1\nMINE=x\n';
+    expect(await readText(sb.local('.env'))).toBe(expected);
+    expect(await readText(sb.remote('.env'))).toBe(expected);
+  });
+
+  it('keeps reporting conflicts the choices did not cover', async () => {
+    await syncedBaseline('.env', 'A=1\nB=1\n');
+    await writeText(sb.local('.env'), 'A=2\nB=2\n');
+    await writeText(sb.remote('.env'), 'A=3\nB=3\n');
+
+    const result = await syncProjectFile(PROJECT_ID, '.env', 'sync', { A: 'local' });
+
+    expect(result).toMatchObject({ success: false, conflict: true, conflictingKeys: ['B'] });
+    expect(await readText(sb.local('.env'))).toBe('A=2\nB=2\n');
   });
 
   it('sync all keeps going past a conflict and reports it per file', async () => {

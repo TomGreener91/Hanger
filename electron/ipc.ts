@@ -9,6 +9,7 @@ import type {
   ProjectLink,
   ProjectManifest,
   ProjectScript,
+  SecretResolution,
   SyncDirection,
 } from '../src/types';
 import {
@@ -56,6 +57,17 @@ function requireDirection(value: unknown): SyncDirection {
 function requireObject<T extends object>(value: unknown, name: string): T {
   if (typeof value !== 'object' || value === null) throw new Error(`Invalid ${name}`);
   return value as T;
+}
+
+/** Per-variable conflict choices: absent, or an object of key -> 'local' | 'remote'. */
+function optionalResolutions(value: unknown): Record<string, SecretResolution> | undefined {
+  if (value === undefined || value === null) return undefined;
+  const choices = requireObject<Record<string, unknown>>(value, 'conflict choices');
+  if (Array.isArray(choices)) throw new Error('Invalid conflict choices');
+  for (const choice of Object.values(choices)) {
+    if (choice !== 'local' && choice !== 'remote') throw new Error('Invalid conflict choice');
+  }
+  return choices as Record<string, SecretResolution>;
 }
 
 /** A folder that is some registered project's local clone. */
@@ -290,11 +302,12 @@ export function registerIpcHandlers(getWindow: () => BrowserWindow | null): void
   );
   ipcMain.handle(
     'project:sync-file',
-    (_, projectId: unknown, relativePath: unknown, direction: unknown) =>
+    (_, projectId: unknown, relativePath: unknown, direction: unknown, resolutions: unknown) =>
       syncProjectFile(
         requireString(projectId, 'project id'),
         requireString(relativePath, 'file path'),
         requireDirection(direction),
+        optionalResolutions(resolutions),
       ),
   );
   ipcMain.handle('project:sync-all', (_, projectId: unknown, direction: unknown) =>

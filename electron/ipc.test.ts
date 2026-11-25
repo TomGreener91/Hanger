@@ -43,6 +43,8 @@ describe('argument validation', () => {
     ['project:scan', [42], /Invalid project id/],
     ['project:sync-file', [PROJECT_ID, '.env', 'sideways'], /Invalid sync direction/],
     ['project:sync-all', [PROJECT_ID, undefined], /Invalid sync direction/],
+    ['project:sync-file', [PROJECT_ID, '.env', 'sync', { A: 'both' }], /Invalid conflict choice/],
+    ['project:sync-file', [PROJECT_ID, '.env', 'sync', ['local']], /Invalid conflict choices/],
     ['project:get-diff', [PROJECT_ID, ''], /Invalid file path/],
     ['project:save-file-content', [PROJECT_ID, '.env', { not: 'text' }], /Invalid file content/],
     ['app:save-config', ['not an object'], /Invalid config/],

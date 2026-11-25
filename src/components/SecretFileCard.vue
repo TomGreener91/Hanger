@@ -25,7 +25,7 @@
         </span>
       </button>
 
-      <div class="flex shrink-0 items-center gap-2">
+      <div v-if="!readOnly" class="flex shrink-0 items-center gap-2">
         <button
           v-if="file.status !== 'IN_SYNC'"
           class="icon-btn hover:text-accent-fg"
@@ -55,15 +55,18 @@
             <component :is="isRevealingAll ? EyeOff : Eye" class="text-primary-fg size-3.5" />
             <span>{{ isRevealingAll ? 'Hide All' : 'Reveal All' }}</span>
           </button>
-          <button class="btn-secondary py-1" @click="addForm.isOpen = true">
+          <button v-if="!readOnly" class="btn-secondary py-1" @click="addForm.isOpen = true">
             <Plus class="size-3.5" />
             <span>Add Variable</span>
           </button>
         </div>
       </div>
 
+      <p v-if="addForm.isOpen && keyError" class="text-danger mb-1.5 text-[11px]" role="alert">
+        {{ keyError }}
+      </p>
       <form
-        v-if="addForm.isOpen"
+        v-if="addForm.isOpen && !readOnly"
         class="border-primary/50 bg-surface animate-in fade-in mb-3 flex items-center gap-3 rounded-lg border p-3 duration-100"
         @submit.prevent="addVariable"
       >
@@ -81,7 +84,9 @@
           placeholder="Secret value"
           class="input flex-1 py-1.5 font-mono"
         />
-        <button type="submit" class="btn-primary" :disabled="!addForm.key.trim()">Save</button>
+        <button type="submit" class="btn-primary" :disabled="!addForm.key.trim() || !!keyError">
+          Save
+        </button>
         <button type="button" class="icon-btn" aria-label="Cancel" @click="resetAddForm">
           <X class="size-3.5" />
         </button>
@@ -93,8 +98,10 @@
             <tr class="border-border bg-bg-subtle text-text-muted border-b font-medium">
               <th scope="col" class="w-2/5 px-3 py-2 text-start">Name</th>
               <th scope="col" class="px-3 py-2 text-start">Value</th>
-              <th scope="col" class="w-28 px-3 py-2 text-center">Status</th>
-              <th scope="col" class="w-16 px-3 py-2 text-end">Delete</th>
+              <template v-if="!readOnly">
+                <th scope="col" class="w-28 px-3 py-2 text-center">Status</th>
+                <th scope="col" class="w-16 px-3 py-2 text-end">Delete</th>
+              </template>
             </tr>
           </thead>
           <tbody class="divide-border/50 divide-y">
@@ -151,7 +158,7 @@
                   </span>
                 </span>
               </td>
-              <td class="px-3 py-2 text-center">
+              <td v-if="!readOnly" class="px-3 py-2 text-center">
                 <span
                   class="inline-flex items-center gap-1 font-sans text-[10px] font-medium"
                   :class="SECRET_STATUS[secret.status].text"
@@ -161,7 +168,7 @@
                   {{ SECRET_STATUS[secret.status].label }}
                 </span>
               </td>
-              <td class="px-3 py-2 text-end">
+              <td v-if="!readOnly" class="px-3 py-2 text-end">
                 <button
                   class="icon-btn hover:bg-danger/10 hover:text-danger"
                   :aria-label="`Remove ${secret.key}`"
@@ -174,11 +181,16 @@
             </tr>
 
             <tr v-if="filteredSecrets.length === 0">
-              <td colspan="4" class="text-text-subtle py-4 text-center font-mono text-xs italic">
+              <td
+                :colspan="readOnly ? 2 : 4"
+                class="text-text-subtle py-4 text-center font-mono text-xs italic"
+              >
                 {{
                   search.trim()
                     ? 'No variables match the filter.'
-                    : 'No variables defined in this file. Use "Add Variable" to add one.'
+                    : readOnly
+                      ? 'No variables defined in this file.'
+                      : 'No variables defined in this file. Use "Add Variable" to add one.'
                 }}
               </td>
             </tr>
@@ -212,15 +224,24 @@
   import type { FileSyncItem, SyncStatus } from '@/types';
   import {
     buildSecretList,
+    fileKind,
+    isValidEnvKey,
     removeVariableFromContent,
     setVariableInContent,
     type ParsedSecret,
   } from '@/utils/secretParser';
 
-  const { projectId, file, search } = defineProps<{
+  const {
+    projectId,
+    file,
+    search,
+    readOnly = false,
+  } = defineProps<{
     projectId: string;
     file: FileSyncItem;
     search: string;
+    /** Server copy only (project not cloned here): view and copy, no editing or syncing. */
+    readOnly?: boolean;
   }>();
 
   const STATUS_BADGES: Record<SyncStatus, { label: string; class: string }> = {
@@ -280,14 +301,27 @@
   let loadSequence = 0;
 
   const isInSync = computed(() => file.status === 'IN_SYNC');
-  const statusBadge = computed(() => STATUS_BADGES[file.status]);
+  const statusBadge = computed(() =>
+    readOnly
+      ? { label: 'Server Copy', class: 'border-primary/40 bg-primary/20 text-text-main' }
+      : STATUS_BADGES[file.status],
+  );
 
-  /** Secrets matching the page-wide filter by name or local value. */
+  /** Why the typed variable name can't be saved, or '' when it can. */
+  const keyError = computed(() => {
+    const key = addForm.value.key.trim();
+    if (!key || fileKind(file.relativePath) === 'json' || isValidEnvKey(key)) return '';
+    return 'Use letters, digits, _ . or -, not starting with a digit (no spaces, = or #).';
+  });
+
+  /** Secrets matching the page-wide filter by name, or by value only where the value is revealed. */
   const filteredSecrets = computed(() => {
     const query = search.trim().toLowerCase();
     if (!query) return secrets.value;
     return secrets.value.filter(
-      (s) => s.key.toLowerCase().includes(query) || s.localValue?.toLowerCase().includes(query),
+      (s) =>
+        s.key.toLowerCase().includes(query) ||
+        (isRevealed(s.key) && valueOf(s).toLowerCase().includes(query)),
     );
   });
 

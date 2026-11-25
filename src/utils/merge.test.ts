@@ -2,6 +2,8 @@
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import {
+  describeSecretConflicts,
+  isValidEnvKey,
   mergeSecretContent,
   parseVariablesFromFile,
   setVariableInContent,
@@ -92,6 +94,50 @@ test('env: export prefix survives an edit', () => {
 test('env: a value with every quote character is refused instead of written broken', () => {
   assert.throws(() => setVariableInContent('', '.env', 'K', 'a"b\'c`d'));
   assert.equal(setVariableInContent('', '.env', 'K', 'a"b\'c'), 'K=`a"b\'c`\n');
+});
+
+test('env: a choice settles a conflicting key and other changes still merge', () => {
+  assert.equal(
+    content(mergeSecretContent('A=1\nB=1\n', 'A=2\nB=1\n', 'A=3\nB=2\n', '.env', { A: 'local' })),
+    'A=2\nB=2\n',
+  );
+  // Deleted on one side, changed on the other: choosing the deletion removes it
+  assert.equal(
+    content(mergeSecretContent('A=1\nB=1\n', 'B=1\n', 'A=3\nB=1\n', '.env', { A: 'local' })),
+    'B=1\n',
+  );
+});
+
+test('json: conflicts are reported and settled by key path', () => {
+  const base = JSON.stringify({ Values: { K: '1', X: '1' } });
+  const local = JSON.stringify({ Values: { K: '2', X: '1' } });
+  const remote = JSON.stringify({ Values: { K: '3', X: '2' } });
+  assert.deepEqual(mergeSecretContent(base, local, remote, 'local.settings.json'), {
+    conflicts: ['Values.K'],
+  });
+  assert.deepEqual(describeSecretConflicts(local, remote, 'local.settings.json', ['Values.K']), [
+    { key: 'Values.K', local: '2', remote: '3' },
+  ]);
+  const merged: unknown = JSON.parse(
+    content(
+      mergeSecretContent(base, local, remote, 'local.settings.json', { 'Values.K': 'remote' }),
+    ),
+  );
+  assert.deepEqual(merged, { Values: { K: '3', X: '2' } });
+});
+
+test('conflict details mark a deletion as undefined and skip whole-file conflicts', () => {
+  assert.deepEqual(describeSecretConflicts('B=1\n', 'A=3\n', '.env', ['A', '(whole file)']), [
+    { key: 'A', local: undefined, remote: '3' },
+  ]);
+});
+
+test('env: names that would be written as another key or a comment are refused', () => {
+  for (const key of ['A=B', '#A', 'A B', '1A', 'export A']) {
+    assert.throws(() => setVariableInContent('', '.env', key, 'v'), /isn't a valid variable name/);
+  }
+  assert.equal(setVariableInContent('', '.env', 'app.name-1_X', 'v'), 'app.name-1_X=v\n');
+  assert.ok(isValidEnvKey('_PRIVATE'));
 });
 
 const link = (id: string, title = id) => ({ id, title, url: `https://${id}.example` });

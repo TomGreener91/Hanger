@@ -217,6 +217,56 @@ describe('saveConfig', () => {
       registerProject(sb, { gitRemote: 'https://example.com/team/billing.git', name: 'Renamed' }),
     ).resolves.toBeDefined();
   });
+
+  it('registers a project without a repository, listed as remote until a folder is linked', async () => {
+    await registerProject(sb, { localPath: '', isRemoteOnly: true });
+
+    expect(await readJsonFile<Registry>(registryFile())).toMatchObject({
+      projects: [{ id: PROJECT_ID, remoteFolder: REMOTE_FOLDER }],
+    });
+    expect(fs.existsSync(path.join(sb.share, REMOTE_FOLDER, 'secrets'))).toBe(true);
+    expect((await loadConfig()).projects).toContainEqual(
+      expect.objectContaining({ id: PROJECT_ID, localPath: '', isRemoteOnly: true }),
+    );
+
+    // Linked later: a fresh repo with no origin is accepted while the project has no git URL
+    git(sb.repo, 'init', '-q');
+    await expect(registerProject(sb)).resolves.toBeDefined();
+  });
+
+  it("refuses to link a folder that is another project's clone", async () => {
+    const other = projectEntry(sb, {
+      id: OTHER_PROJECT_ID,
+      name: 'Payroll',
+      remoteFolder: 'payroll',
+    });
+
+    await expect(
+      saveConfig({ globalNetworkRoot: sb.share, projects: [other, projectEntry(sb)] }),
+    ).rejects.toThrow(/is already linked to the project/);
+  });
+
+  it('refuses to link a repo whose manifest names a different project', async () => {
+    await writeText(
+      sb.local('.hangar.json'),
+      JSON.stringify({ projectId: OTHER_PROJECT_ID, remoteFolder: 'payroll', files: [] }),
+    );
+
+    await expect(registerProject(sb)).rejects.toThrow(/belongs to a different Hangar project/);
+    // The share folder must not have been switched to the other project's
+    expect(fs.existsSync(path.join(sb.share, 'payroll'))).toBe(false);
+  });
+
+  it("accepts a manifest that still carries the project's legacy id", async () => {
+    const migrated: ProjectEntry = { ...projectEntry(sb), id: 'legacy-billing' };
+    ensureProjectUuid(migrated);
+    await writeText(
+      sb.local('.hangar.json'),
+      JSON.stringify({ projectId: 'legacy-billing', remoteFolder: REMOTE_FOLDER, files: [] }),
+    );
+
+    await expect(registerProject(sb, { id: migrated.id })).resolves.toBeDefined();
+  });
 });
 
 describe('loadConfig', () => {
@@ -235,6 +285,41 @@ describe('loadConfig', () => {
     expect(projects).toContainEqual(
       expect.objectContaining({ id: OTHER_PROJECT_ID, localPath: '', isRemoteOnly: true }),
     );
+  });
+
+  it("shows a teammate's rename, since the name is shared through the registry", async () => {
+    await registerProject(sb);
+    const registry = await readJsonFile<Registry>(registryFile());
+    registry.projects[0].name = 'Billing API (renamed)';
+    await writeText(registryFile(), JSON.stringify(registry));
+
+    const { projects } = await loadConfig();
+
+    expect(projects[0].name).toBe('Billing API (renamed)');
+  });
+
+  it("saves cleaned-up tags to the registry and shows a teammate's tag changes", async () => {
+    await registerProject(sb, { tags: [' Web ', 'web', 'C#'] });
+    const registry = await readJsonFile<Registry & { projects: Array<{ tags?: string[] }> }>(
+      registryFile(),
+    );
+    expect(registry.projects[0].tags).toEqual(['Web', 'C#']);
+
+    registry.projects[0].tags = ['Unity'];
+    await writeText(registryFile(), JSON.stringify(registry));
+
+    expect((await loadConfig()).projects[0].tags).toEqual(['Unity']);
+  });
+
+  it('keeps local tags when the registry entry predates tags', async () => {
+    await registerProject(sb, { tags: ['web'] });
+    const registry = await readJsonFile<Registry & { projects: Array<{ tags?: string[] }> }>(
+      registryFile(),
+    );
+    delete registry.projects[0].tags;
+    await writeText(registryFile(), JSON.stringify(registry));
+
+    expect((await loadConfig()).projects[0].tags).toEqual(['web']);
   });
 
   it('reports a corrupt registry instead of silently dropping the team list', async () => {

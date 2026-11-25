@@ -1,9 +1,5 @@
 <template>
-  <BaseModal
-    size="lg"
-    title="Edit Project Details"
-    @close="emit('close')"
-  >
+  <BaseModal size="lg" title="Edit Project Details" @close="emit('close')">
     <template #icon>
       <Pencil class="text-accent-fg size-4" />
     </template>
@@ -20,6 +16,16 @@
           type="text"
           placeholder="e.g. My Service"
           class="input"
+          :disabled="isSaving"
+        />
+      </div>
+
+      <div>
+        <label for="edit-project-tags" class="text-text-main mb-1 block font-medium">Tags</label>
+        <TagInput
+          v-model="tags"
+          input-id="edit-project-tags"
+          :suggestions="configStore.allTags"
           :disabled="isSaving"
         />
       </div>
@@ -72,12 +78,7 @@
             :disabled="isSaving"
             @change="validateLocalPath(localPath)"
           />
-          <button
-            type="button"
-            class="btn-secondary"
-            :disabled="isSaving"
-            @click="handleBrowse"
-          >
+          <button type="button" class="btn-secondary" :disabled="isSaving" @click="handleBrowse">
             <Folder class="text-primary-fg size-3.5" />
             <span>Browse</span>
           </button>
@@ -99,7 +100,8 @@
           <span class="leading-relaxed">{{ pathError }}</span>
         </div>
         <p v-else class="text-text-subtle mt-1 text-[11px]">
-          Path on this PC where the codebase is cloned. Must match the project's Git remote origin.
+          Path on this PC where the codebase is cloned. Must match the project's Git remote origin
+          when one is set. A repo without a .hangar.json gets one, naming this project.
         </p>
       </div>
 
@@ -166,11 +168,13 @@
     Unlink,
   } from '@lucide/vue';
   import BaseModal from '@/components/base/BaseModal.vue';
+  import TagInput from '@/components/TagInput.vue';
   import { portalService } from '@/services/portal.service';
   import { useConfigStore } from '@/stores/config.store';
   import { useNoticeStore } from '@/stores/notice.store';
-  import type { ProjectEntry } from '@/types';
+  import type { ProjectEntry, ProjectManifest } from '@/types';
   import { areGitRemotesMatching } from '@/utils/git';
+  import { defaultManifest } from '@/utils/manifest';
 
   const props = defineProps<{
     project: ProjectEntry;
@@ -185,6 +189,7 @@
   const noticeStore = useNoticeStore();
 
   const name = ref(props.project.name);
+  const tags = ref<string[]>([...(props.project.tags ?? [])]);
   const gitRemote = ref(props.project.gitRemote || '');
   const localPath = ref(props.project.localPath || '');
   const isSaving = ref(false);
@@ -192,6 +197,23 @@
   const isCheckingPath = ref(false);
   const pathError = ref('');
   const errorMessage = ref('');
+  const detectedManifest = ref<ProjectManifest | null>(null);
+
+  const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+  const samePath = (a: string, b: string) =>
+    a
+      .trim()
+      .replace(/[\\/]+$/, '')
+      .toLowerCase() ===
+    b
+      .trim()
+      .replace(/[\\/]+$/, '')
+      .toLowerCase();
+
+  /** The folder is being linked now, not the one this project already had. */
+  const isNewLink = (dir: string) =>
+    !!dir && !(props.project.localPath && samePath(props.project.localPath, dir));
 
   /** Copy Git URL to clipboard. */
   async function handleCopyGit() {
@@ -217,26 +239,46 @@
 
     isCheckingPath.value = true;
     pathError.value = '';
+    detectedManifest.value = null;
 
     try {
-      const status = await portalService.getGitStatus(clean);
-      if (!status.remoteUrl) {
-        pathError.value =
-          'Selected folder is not a Git repository or has no remote origin configured.';
+      const otherLink = configStore.projects.find(
+        (p) => p.id !== props.project.id && !!p.localPath && samePath(p.localPath, clean),
+      );
+      if (otherLink) {
+        pathError.value = `This folder is already linked to the project "${otherLink.name}".`;
         return false;
       }
 
+      // Throws for a folder that doesn't exist
+      const manifest = await portalService.detectProjectConfig(clean);
+      // A legacy (non-UUID) id is mapped by the main process, which re-checks ownership on save
+      if (
+        manifest?.projectId &&
+        UUID_PATTERN.test(manifest.projectId) &&
+        manifest.projectId.toLowerCase() !== props.project.id.toLowerCase()
+      ) {
+        pathError.value =
+          "This repository's .hangar.json belongs to a different Hangar project. Use New Project on it instead.";
+        return false;
+      }
+      detectedManifest.value = manifest;
+
+      const status = await portalService.getGitStatus(clean);
       const expectedRemote = gitRemote.value.trim() || props.project.gitRemote;
-      if (expectedRemote && !areGitRemotesMatching(status.remoteUrl, expectedRemote)) {
+      if (!expectedRemote) {
+        // Nothing to check against yet: a brand-new repo may not have an origin
+        if (status.remoteUrl) gitRemote.value = status.remoteUrl;
+        return true;
+      }
+      if (!status.remoteUrl) {
+        pathError.value = `Selected folder is not a Git repository with an origin, so it can't be checked against ${expectedRemote}.`;
+        return false;
+      }
+      if (!areGitRemotesMatching(status.remoteUrl, expectedRemote)) {
         pathError.value = `Git remote mismatch! Selected folder origin (${status.remoteUrl}) does not match this project (${expectedRemote}).`;
         return false;
       }
-
-      // If project has no remote URL configured yet, adopt it from the verified repository
-      if (!gitRemote.value.trim()) {
-        gitRemote.value = status.remoteUrl;
-      }
-
       return true;
     } catch (err: unknown) {
       pathError.value = err instanceof Error ? err.message : 'Failed to inspect local folder.';
@@ -288,12 +330,24 @@
       const updated: ProjectEntry = {
         ...props.project,
         name: name.value.trim(),
+        tags: tags.value,
         gitRemote: gitRemote.value.trim() || undefined,
         localPath: localPath.value.trim(),
         isRemoteOnly: !localPath.value.trim(),
       };
 
       const success = await configStore.updateProject(updated);
+      if (success && isNewLink(updated.localPath) && !detectedManifest.value) {
+        // Give the repo its project id so teammates' copies are recognised as this project
+        await portalService
+          .saveProjectManifest(
+            updated.localPath,
+            defaultManifest(updated.id, updated.remoteFolder || updated.id),
+          )
+          .catch((err: unknown) =>
+            noticeStore.showError(err, 'Linked, but .hangar.json could not be written'),
+          );
+      }
       if (success) {
         noticeStore.showInfo(`Project "${updated.name}" updated`);
         emit('updated', updated);

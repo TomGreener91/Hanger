@@ -16,10 +16,21 @@ export interface FileSyncItem {
 
 export type SyncDirection = 'push' | 'pull' | 'sync';
 
+/** Which side wins for one conflicting variable. */
+export type SecretResolution = 'local' | 'remote';
+
+/** One variable both sides changed, with each side's value (undefined = deleted on that side). */
+export interface SecretConflict {
+  key: string;
+  local?: string;
+  remote?: string;
+}
+
 export interface FileSyncResult {
   success: boolean;
   conflict?: boolean;
   conflictingKeys?: string[];
+  conflictDetails?: SecretConflict[];
   action?: 'pushed' | 'pulled' | 'merged' | 'already-synced';
   error?: string;
 }
@@ -87,6 +98,8 @@ export interface ProjectEntry {
   gitFingerprint?: string;
   lastSynced?: string;
   isRemoteOnly?: boolean;
+  /** Team-wide labels such as "web" or "unity", shared through the registry like the name. */
+  tags?: string[];
 }
 
 export interface AppConfig {

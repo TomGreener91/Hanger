@@ -1,7 +1,11 @@
 <template>
   <BaseModal
     size="4xl"
-    subtitle="Local workstation vs network share"
+    :subtitle="
+      keyConflicts.length
+        ? 'Both sides changed the same variables. Choose a value for each.'
+        : 'Local workstation vs network share'
+    "
     @close="secretsStore.closeDiff()"
   >
     <template #icon>
@@ -15,8 +19,58 @@
         <span class="badge border-primary/40 bg-primary/20 text-text-main font-mono">
           +{{ stats.added }} / -{{ stats.removed }} lines
         </span>
+        <span
+          v-if="secretsStore.conflictQueue.length"
+          class="badge border-warning/30 bg-warning/15 text-warning"
+        >
+          {{ secretsStore.conflictQueue.length }} more
+          {{ secretsStore.conflictQueue.length === 1 ? 'file' : 'files' }} after this
+        </span>
       </span>
     </template>
+
+    <section
+      v-if="keyConflicts.length"
+      class="border-border bg-bg-subtle space-y-3 border-b p-4"
+      aria-labelledby="conflict-heading"
+    >
+      <p id="conflict-heading" class="text-text-main text-xs">
+        Pick which value to keep for each variable. Every other change, on either side, is merged
+        automatically.
+      </p>
+      <div
+        v-for="conflict in keyConflicts"
+        :key="conflict.key"
+        class="card space-y-2 p-3"
+        role="group"
+        :aria-label="`Choose a value for ${conflict.key}`"
+      >
+        <span class="text-text-strong font-mono text-xs font-bold">{{ conflict.key }}</span>
+        <div class="grid grid-cols-2 gap-2">
+          <button
+            v-for="side in SIDES"
+            :key="side.choice"
+            type="button"
+            class="focus-visible:ring-primary-fg flex cursor-pointer flex-col gap-1 rounded-lg border p-2.5 text-start transition focus-visible:ring-2 focus-visible:outline-none"
+            :class="choices[conflict.key] === side.choice ? side.activeClass : IDLE_CLASS"
+            :aria-pressed="choices[conflict.key] === side.choice"
+            @click="choices[conflict.key] = side.choice"
+          >
+            <span class="flex items-center justify-between text-[11px] font-bold">
+              <span class="text-text-strong">{{ side.label }}</span>
+              <Check v-if="choices[conflict.key] === side.choice" class="size-3.5" />
+            </span>
+            <span
+              v-if="conflict[side.choice] !== undefined"
+              class="text-text-main font-mono text-[11px] break-all whitespace-pre-wrap"
+            >
+              {{ conflict[side.choice] || '(empty)' }}
+            </span>
+            <span v-else class="text-text-subtle text-[11px] italic">Deleted</span>
+          </button>
+        </div>
+      </div>
+    </section>
 
     <div
       class="border-border bg-bg-base text-text-muted flex items-center justify-between border-b px-5 py-2 text-xs"
@@ -56,8 +110,11 @@
 
     <template #footer>
       <span class="text-text-subtle me-auto text-xs">
-        Pushing snapshots the existing share file into
-        <code class="text-primary-fg">.history/</code>
+        {{
+          keyConflicts.length
+            ? "Pull or Push replaces the whole file, dropping the other side's other changes (a backup is kept)."
+            : 'Pushing snapshots the existing share file into .history/'
+        }}
       </span>
       <button class="btn-secondary" @click="secretsStore.closeDiff()">Cancel</button>
       <button
@@ -69,27 +126,65 @@
         <span>Pull to Local</span>
       </button>
       <button
-        class="btn-primary"
+        :class="keyConflicts.length ? 'btn-secondary' : 'btn-primary'"
         :disabled="secretsStore.isSyncing"
         @click="secretsStore.syncFile(diff.filePath, 'push')"
       >
         <ArrowUpCircle class="size-3.5" />
         <span>Push to Server</span>
       </button>
+      <button
+        v-if="keyConflicts.length"
+        class="btn-primary"
+        :disabled="secretsStore.isSyncing || !allChosen"
+        :title="allChosen ? '' : 'Choose a value for every variable first'"
+        @click="secretsStore.syncFile(diff.filePath, 'sync', { ...choices })"
+      >
+        <GitMerge class="size-3.5" />
+        <span>Merge with My Choices</span>
+      </button>
     </template>
   </BaseModal>
 </template>
 
 <script setup lang="ts">
-  import { computed } from 'vue';
+  import { computed, ref, watch } from 'vue';
   import { diffLines, type Change } from 'diff';
-  import { ArrowDownCircle, ArrowUpCircle, FileText } from '@lucide/vue';
+  import { ArrowDownCircle, ArrowUpCircle, Check, FileText, GitMerge } from '@lucide/vue';
   import BaseModal from '@/components/base/BaseModal.vue';
   import { useSecretsStore, type OpenDiff } from '@/stores/secrets.store';
+  import type { SecretResolution } from '@/types';
 
   const { diff } = defineProps<{ diff: OpenDiff }>();
 
+  const IDLE_CLASS = 'border-border bg-bg-base hover:border-text-subtle';
+  const SIDES = [
+    {
+      choice: 'local',
+      label: 'Mine (this computer)',
+      activeClass: 'border-primary bg-primary/15 text-primary-fg shadow-xs',
+    },
+    {
+      choice: 'remote',
+      label: 'Server (team copy)',
+      activeClass: 'border-success bg-success/15 text-success shadow-xs',
+    },
+  ] as const;
+
   const secretsStore = useSecretsStore();
+
+  // variable -> chosen side; reset whenever a different conflict opens
+  const choices = ref<Record<string, SecretResolution>>({});
+  watch(
+    () => diff,
+    () => (choices.value = {}),
+  );
+
+  /** Conflicting variables that can be settled one by one (not whole-file conflicts). */
+  const keyConflicts = computed(() => diff.conflicts ?? []);
+  const allChosen = computed(() =>
+    keyConflicts.value.every((c) => Object.hasOwn(choices.value, c.key)),
+  );
 
   /** Line diff with the server copy as the base, so additions are what Push would write. */
   const diffParts = computed<Change[]>(() => diffLines(diff.remoteContent, diff.localContent));

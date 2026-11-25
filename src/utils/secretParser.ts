@@ -1,4 +1,5 @@
 // Shared by the renderer (display/editing) and the Electron main process (sync merging).
+import type { SecretConflict, SecretResolution } from '../types';
 
 export interface ParsedSecret {
   key: string;
@@ -48,6 +49,11 @@ function envLineKey(line: string): string | null {
 }
 
 const ENV_QUOTES = ['"', "'", '`'];
+
+const ENV_KEY = /^[A-Za-z_][\w.-]*$/;
+
+/** A name dotenv tools accept: letters, digits, `_`, `.` or `-`, not starting with a digit. */
+export const isValidEnvKey = (key: string) => ENV_KEY.test(key);
 
 /** One variable (possibly a multi-line quoted value) or one comment/blank line. */
 interface EnvEntry {
@@ -204,7 +210,16 @@ export function setVariableInContent(
   key: string,
   value: string,
 ): string {
-  if (fileKind(filePath) !== 'json') return setEnvVar(content, key, value);
+  if (fileKind(filePath) !== 'json') {
+    // `A=B` or `#A` would be written as a different key or a comment
+    if (!isValidEnvKey(key)) {
+      throw new Error(
+        `"${key}" isn't a valid variable name: use letters, digits, _ . or -, not starting with a digit`,
+      );
+    }
+    return setEnvVar(content, key, value);
+  }
+  if (!key) throw new Error('Variable name is empty');
 
   const data = parseJsonObject(content, filePath);
   if (isPlainObject(data.Values)) {
@@ -231,12 +246,15 @@ export function removeVariableFromContent(content: string, filePath: string, key
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
+type Resolutions = Record<string, SecretResolution>;
+
 function merge3(
   base: unknown,
   local: unknown,
   remote: unknown,
   keyPath: string,
   conflicts: string[],
+  resolutions: Resolutions,
 ): unknown {
   if (same(local, remote) || same(remote, base)) return local;
   if (same(local, base)) return remote;
@@ -250,25 +268,31 @@ function merge3(
         remote[key],
         keyPath ? `${keyPath}.${key}` : key,
         conflicts,
+        resolutions,
       );
       if (value !== undefined) out[key] = value;
     }
     return out;
   }
-  conflicts.push(keyPath || '(whole file)');
+  const path = keyPath || '(whole file)';
+  // The user already picked a side for this key
+  if (Object.hasOwn(resolutions, path)) return resolutions[path] === 'local' ? local : remote;
+  conflicts.push(path);
   return local;
 }
 
 /**
  * 3-way merge of a tracked file. `base` is the content both sides last agreed on
  * (null when this machine has never synced the file, so additions win and changed values conflict).
- * Keys deleted on one side and untouched on the other are deleted.
+ * Keys deleted on one side and untouched on the other are deleted. `resolutions` settles conflicting
+ * keys (by the names this returns in `conflicts`); everything else still merges from both sides.
  */
 export function mergeSecretContent(
   base: string | null,
   local: string,
   remote: string,
   filePath: string,
+  resolutions: Resolutions = {},
 ): { content: string } | { conflicts: string[] } {
   if (local === remote) return { content: local };
   if (base !== null && local === base) return { content: remote };
@@ -281,7 +305,7 @@ export function mergeSecretContent(
     const l = parseJson(local);
     const r = parseJson(remote);
     if (!isPlainObject(l) || !isPlainObject(r)) return { conflicts: ['(file is not valid JSON)'] };
-    const merged = merge3(base === null ? {} : parseJson(base), l, r, '', conflicts);
+    const merged = merge3(base === null ? {} : parseJson(base), l, r, '', conflicts, resolutions);
     return conflicts.length
       ? { conflicts }
       : { content: JSON.stringify(merged, null, 2) + eolOf(local) };
@@ -295,6 +319,7 @@ export function mergeSecretContent(
       parseEnv(remote),
       '',
       conflicts,
+      resolutions,
     ) as Record<string, string>;
     if (conflicts.length) return { conflicts };
     let content = local;
@@ -309,4 +334,43 @@ export function mergeSecretContent(
 
   // Unknown format: can't merge by key, so both-sides-changed is a whole-file conflict
   return { conflicts: ['(whole file)'] };
+}
+
+/** A value inside parsed JSON at a merge key path (`Values.API_KEY`), as display text. */
+function valueAtPath(data: unknown, keyPath: string): string | undefined {
+  let current = data;
+  for (const part of keyPath.split('.')) {
+    if (!isPlainObject(current) || !Object.hasOwn(current, part)) return undefined;
+    current = current[part];
+  }
+  return displayValue(current);
+}
+
+/**
+ * Each side's value for the keys mergeSecretContent reported as conflicting, so the user can choose.
+ * Whole-file conflicts (`(whole file)`, invalid JSON) have no per-key values and are left out.
+ */
+export function describeSecretConflicts(
+  local: string,
+  remote: string,
+  filePath: string,
+  keys: string[],
+): SecretConflict[] {
+  const perKey = keys.filter((k) => !k.startsWith('('));
+  if (fileKind(filePath) === 'json') {
+    const l = parseJson(local);
+    const r = parseJson(remote);
+    return perKey.map((key) => ({
+      key,
+      local: valueAtPath(l, key),
+      remote: valueAtPath(r, key),
+    }));
+  }
+  const l = parseEnv(local);
+  const r = parseEnv(remote);
+  return perKey.map((key) => ({
+    key,
+    local: Object.hasOwn(l, key) ? l[key] : undefined,
+    remote: Object.hasOwn(r, key) ? r[key] : undefined,
+  }));
 }

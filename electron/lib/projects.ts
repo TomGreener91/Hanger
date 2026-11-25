@@ -5,6 +5,7 @@ import { execFile } from 'child_process';
 import { app } from 'electron';
 import type { AppConfig, ProjectEntry, ProjectManifest, SaveConfigResult } from '../../src/types';
 import { areGitRemotesMatching, normalizeGitRemote } from '../../src/utils/git';
+import { normalizeTags } from '../../src/utils/tags';
 import {
   errorMessage,
   isMissing,
@@ -14,11 +15,12 @@ import {
   writeJson,
 } from './files';
 
-const CONFIG_FILE = path.join(app.getPath('userData'), 'config.json');
+// Resolved on use, not at import, so main can redirect userData first (HANGAR_USER_DATA)
+const configFile = () => path.join(app.getPath('userData'), 'config.json');
 /** The manifest each repo commits to say which files Hangar tracks and where they live on the share. */
 export const MANIFEST_FILE = '.hangar.json';
 // Per-machine sync state (merge bases, local bookmarks, local backups). Kept out of the repo on purpose.
-const STATE_DIR = path.join(app.getPath('userData'), 'project-state');
+const stateDir = () => path.join(app.getPath('userData'), 'project-state');
 /** How long sync/script operations reuse a config read instead of hitting the share again. */
 const CONFIG_CACHE_MS = 5_000;
 
@@ -53,6 +55,7 @@ interface CentralRegistry {
     createdAt?: string;
     createdBy?: string;
     lastSynced?: string;
+    tags?: string[];
   }>;
 }
 
@@ -68,7 +71,7 @@ function remember(config: AppConfig): AppConfig {
 
 /** Load the app config and merge with the network share's projects.json registry if reachable. */
 export async function loadConfig(): Promise<AppConfig> {
-  const localConfig: AppConfig = (await readJson<AppConfig>(CONFIG_FILE)) ?? {
+  const localConfig: AppConfig = (await readJson<AppConfig>(configFile())) ?? {
     globalNetworkRoot: '',
     projects: [],
   };
@@ -116,11 +119,14 @@ export async function loadConfig(): Promise<AppConfig> {
       matchedLocalIds.add(localMatch.id);
       merged.push({
         id: cp.id,
-        name: localMatch.name || cp.name,
+        // The name is shared: a rename on any machine is saved to the registry for everyone
+        name: cp.name || localMatch.name,
         localPath: localMatch.localPath || '',
         remoteFolder: cp.remoteFolder || localMatch.remoteFolder || cp.id,
         gitRemote: cp.gitRemote || localMatch.gitRemote,
         isRemoteOnly: !localMatch.localPath,
+        // Shared like the name; an entry written before tags existed falls back to this machine's
+        tags: normalizeTags(Array.isArray(cp.tags) ? cp.tags : localMatch.tags),
       });
     } else {
       merged.push({
@@ -130,6 +136,7 @@ export async function loadConfig(): Promise<AppConfig> {
         remoteFolder: cp.remoteFolder || cp.id,
         gitRemote: cp.gitRemote,
         isRemoteOnly: true,
+        tags: normalizeTags(cp.tags),
       });
     }
   }
@@ -319,6 +326,7 @@ export async function syncCentralRegistry(
         remoteFolder: project.remoteFolder || project.id,
         gitRemote: project.gitRemote,
         gitFingerprint: project.gitRemote ? normalizeGitRemote(project.gitRemote) : undefined,
+        tags: normalizeTags(project.tags),
         lastSynced: new Date().toISOString(),
       };
 
@@ -363,7 +371,15 @@ function getGitRemoteOrigin(localPath: string): Promise<string | null> {
   });
 }
 
-/** Validate that a project's local path exists and matches the project's expected Git origin. */
+/** A manifest id names this project, directly or as the legacy id it was migrated from. */
+const isSameProjectId = (manifestId: string, projectId: string) =>
+  manifestId.toLowerCase() === projectId.toLowerCase() ||
+  (!UUID_REGEX.test(manifestId) && uuidFromName(manifestId) === projectId);
+
+/**
+ * Validate that a project's local path exists, isn't another project's folder or repo, and matches
+ * the project's expected Git origin.
+ */
 export async function validateProjectLocalPath(
   config: AppConfig,
   project: ProjectEntry,
@@ -371,6 +387,28 @@ export async function validateProjectLocalPath(
   const localDir = project.localPath.trim();
   if (!fs.existsSync(localDir)) {
     throw new Error(`Local directory "${localDir}" does not exist.`);
+  }
+
+  const target = path.resolve(localDir).toLowerCase();
+  const otherLink = config.projects.find(
+    (p) =>
+      p.id !== project.id &&
+      p.localPath?.trim() &&
+      path.resolve(p.localPath.trim()).toLowerCase() === target,
+  );
+  if (otherLink) {
+    throw new Error(`"${localDir}" is already linked to the project "${otherLink.name}".`);
+  }
+
+  // A committed manifest names the project the repo belongs to; linking it elsewhere would cross-wire share folders
+  const manifest = await readJson<ProjectManifest>(path.join(localDir, MANIFEST_FILE)).catch(
+    () => null,
+  );
+  const manifestId = manifest?.projectId?.trim();
+  if (manifestId && !isSameProjectId(manifestId, project.id)) {
+    throw new Error(
+      `${MANIFEST_FILE} in "${localDir}" belongs to a different Hangar project (${manifestId}).`,
+    );
   }
 
   // Find expected git remote: either in project itself or in central registry
@@ -439,9 +477,10 @@ export async function saveConfig(input: AppConfig): Promise<SaveConfigResult> {
 
   for (const project of config.projects) {
     ensureProjectUuid(project);
+    project.tags = normalizeTags(project.tags);
   }
 
-  const previous = (await readJson<AppConfig>(CONFIG_FILE).catch(() => null))?.projects ?? [];
+  const previous = (await readJson<AppConfig>(configFile()).catch(() => null))?.projects ?? [];
   const unchangedLinks = new Set(previous.filter((p) => p.localPath?.trim()).map(localLinkKey));
   for (const project of config.projects) {
     if (!project.localPath?.trim()) continue;
@@ -452,7 +491,7 @@ export async function saveConfig(input: AppConfig): Promise<SaveConfigResult> {
     await adoptManifestFolder(project);
   }
 
-  await writeJson(CONFIG_FILE, config);
+  await writeJson(configFile(), config);
   cachedConfig = null;
 
   if (!config.globalNetworkRoot) return { config };
@@ -501,7 +540,7 @@ export async function getProjectContext(projectId: string): Promise<ProjectConte
     manifest,
     remoteProjectRoot,
     remoteSecretsRoot: path.join(remoteProjectRoot, 'secrets'),
-    stateDir: resolveInside(STATE_DIR, project.id.replace(/[^\w.-]/g, '_')),
+    stateDir: resolveInside(stateDir(), project.id.replace(/[^\w.-]/g, '_')),
   };
 }
 

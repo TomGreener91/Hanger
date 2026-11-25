@@ -16,7 +16,7 @@
 </template>
 
 <script setup lang="ts">
-  import { defineAsyncComponent, onMounted } from 'vue';
+  import { defineAsyncComponent, onBeforeUnmount, onMounted } from 'vue';
   import { useRoute, useRouter } from 'vue-router';
   import AppNavbar from '@/components/AppNavbar.vue';
   import NoticeBanner from '@/components/NoticeBanner.vue';
@@ -52,7 +52,26 @@
     }
   }
 
+  const FOCUS_REFRESH_MS = 3_000;
+  let lastFocusRefresh = 0;
+
+  /**
+   * Coming back to the window picks up teammates' changes: renamed, added or deleted projects, and new
+   * server copies of the open project's files. Throttled so alt-tabbing doesn't hammer the share.
+   */
+  function refreshOnFocus() {
+    if (Date.now() - lastFocusRefresh < FOCUS_REFRESH_MS) return;
+    lastFocusRefresh = Date.now();
+    void configStore.refresh();
+    if (route.name === 'project-secrets' && !secretsStore.isSyncing && !secretsStore.isLoading) {
+      void secretsStore.refresh();
+    }
+  }
+
   onMounted(() => {
     void initialise();
+    window.addEventListener('focus', refreshOnFocus);
   });
+
+  onBeforeUnmount(() => window.removeEventListener('focus', refreshOnFocus));
 </script>

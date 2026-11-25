@@ -11,6 +11,7 @@ import type {
   ProjectScanResult,
   ProjectScript,
   SaveConfigResult,
+  SecretResolution,
   SyncAllResult,
   SyncDirection,
 } from '@/types';
@@ -71,13 +72,21 @@ export const portalService = {
     );
   },
 
-  /** Push, pull or merge one tracked file. */
+  /** Push, pull or merge one tracked file, optionally choosing a side for conflicting keys. */
   syncFile(
     projectId: string,
     relativePath: string,
     direction: SyncDirection,
+    resolutions?: Record<string, SecretResolution>,
   ): Promise<FileSyncResult> {
-    if (ipc) return ipc.syncFile(projectId, relativePath, direction);
+    if (ipc) {
+      return ipc.syncFile(
+        projectId,
+        relativePath,
+        direction,
+        resolutions ? plain(resolutions) : undefined,
+      );
+    }
     const item = mockState.files[projectId]?.find((f) => f.relativePath === relativePath);
     if (item) markMockSynced(item);
     return Promise.resolve({ success: true, action: 'merged' });

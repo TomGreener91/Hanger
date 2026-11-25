@@ -4,19 +4,20 @@ Electron desktop app (Vue 3, Vite, Tailwind 4, Pinia, TypeScript) for syncing pr
 
 ## Commands
 
-| Command                    | What it does                                            |
-| -------------------------- | ------------------------------------------------------- |
-| `npm run electron:dev`     | Electron with HMR (the real app)                        |
-| `npm run dev`              | Browser preview against an in-memory mock (no Electron) |
-| `npm run build`            | Type-check, then build renderer + main + preload        |
-| `npm run electron:package` | Build and package for this platform (`out/`)            |
-| `npm run electron:make`    | Build installers (used by `publish_electron.yml`)       |
-| `npm test`                 | Vitest: merge logic, sync engine, IPC boundary          |
-| `npm run test:watch`       | Vitest in watch mode                                    |
-| `npm run test:coverage`    | Tests with a coverage report (`coverage/`)              |
-| `npm run lint`             | ESLint, Stylelint, Prettier                             |
-| `npm run type-check`       | `vue-tsc`                                               |
-| `npm run doctor`           | Project health report                                   |
+| Command                    | What it does                                                          |
+| -------------------------- | --------------------------------------------------------------------- |
+| `npm run electron:dev`     | Electron with HMR (the real app)                                      |
+| `npm run dev`              | Browser preview against an in-memory mock (no Electron)               |
+| `npm run build`            | Type-check, then build renderer + main + preload                      |
+| `npm run electron:package` | Build and package for this platform (`out/`)                          |
+| `npm run electron:make`    | Build installers (used by `publish_electron.yml`)                     |
+| `npm test`                 | Vitest: merge logic, sync engine, IPC boundary                        |
+| `npm run test:watch`       | Vitest in watch mode                                                  |
+| `npm run test:coverage`    | Tests with a coverage report (`coverage/`)                            |
+| `npm run sandbox`          | Throwaway share + two teammates for manual testing (see `TESTING.md`) |
+| `npm run lint`             | ESLint, Stylelint, Prettier                                           |
+| `npm run type-check`       | `vue-tsc`                                                             |
+| `npm run doctor`           | Project health report                                                 |
 
 ## Layout
 

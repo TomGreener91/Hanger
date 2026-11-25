@@ -6,11 +6,12 @@ import type {
   FileSyncItem,
   FileSyncResult,
   ProjectScanResult,
+  SecretResolution,
   SyncAllResult,
   SyncDirection,
   SyncStatus,
 } from '../../src/types';
-import { mergeSecretContent } from '../../src/utils/secretParser';
+import { describeSecretConflicts, mergeSecretContent } from '../../src/utils/secretParser';
 import {
   errorMessage,
   readJson,
@@ -119,19 +120,28 @@ export async function backupLocal(
   await writeFileAtomic(path.join(dir, `${path.basename(relPath)}_${timestamp()}`), data);
 }
 
-/** Push, pull or 3-way merge one file, backing up whatever gets overwritten. */
+/**
+ * Push, pull or 3-way merge one file, backing up whatever gets overwritten. `resolutions` picks a
+ * side for keys an earlier sync reported as conflicting; every other key still merges.
+ */
 async function syncFile(
   ctx: ProjectContext,
   relPath: string,
   direction: SyncDirection,
+  resolutions: Record<string, SecretResolution> = {},
 ): Promise<FileSyncResult> {
-  if (!ctx.project.localPath && direction !== 'pull') {
-    return { success: false, error: 'Cannot push or sync without a local project folder linked.' };
+  // Without a clone there is nothing to write locally, and recording a merge base anyway would later
+  // make a stale clone look newer than the team's copy
+  if (!ctx.project.localPath) {
+    return {
+      success: false,
+      error: 'Clone or link the repository on this computer before syncing its files.',
+    };
   }
-  const localFile = ctx.project.localPath ? resolveInside(ctx.project.localPath, relPath) : null;
+  const localFile = resolveInside(ctx.project.localPath, relPath);
   const remoteFile = resolveInside(ctx.remoteSecretsRoot, relPath);
   const [local, remote, base] = await Promise.all([
-    localFile ? readOptional(localFile) : Promise.resolve(null),
+    readOptional(localFile),
     readOptional(remoteFile),
     readOptional(baseFile(ctx, relPath)),
   ]);
@@ -146,20 +156,27 @@ async function syncFile(
   } else if (!local || !remote) {
     return { success: false, error: 'File does not exist locally or on the server' };
   } else {
+    const localText = local.data.toString('utf-8');
+    const remoteText = remote.data.toString('utf-8');
     const merged = mergeSecretContent(
       base ? base.data.toString('utf-8') : null,
-      local.data.toString('utf-8'),
-      remote.data.toString('utf-8'),
+      localText,
+      remoteText,
       relPath,
+      resolutions,
     );
     if ('conflicts' in merged) {
-      return { success: false, conflict: true, conflictingKeys: merged.conflicts };
+      return {
+        success: false,
+        conflict: true,
+        conflictingKeys: merged.conflicts,
+        conflictDetails: describeSecretConflicts(localText, remoteText, relPath, merged.conflicts),
+      };
     }
     next = Buffer.from(merged.content, 'utf-8');
   }
 
-  // A pull without a linked local folder only refreshes the merge base
-  const writeLocal = localFile !== null && (!local || !local.data.equals(next));
+  const writeLocal = !local || !local.data.equals(next);
   const writeRemote = !remote || !remote.data.equals(next);
   if (writeRemote) await assertUnchanged(remoteFile, remote?.mtimeMs ?? null);
   if (writeLocal) {
@@ -209,15 +226,16 @@ export async function getFileDiff(
   return { localContent, remoteContent };
 }
 
-/** Sync one tracked file in the given direction. */
+/** Sync one tracked file in the given direction, with optional per-key conflict choices. */
 export async function syncProjectFile(
   projectId: string,
   relativePath: string,
   direction: SyncDirection,
+  resolutions?: Record<string, SecretResolution>,
 ): Promise<FileSyncResult> {
   const ctx = await getProjectContext(projectId);
   await assertShareReachable(ctx.config);
-  return syncFile(ctx, relativePath, direction);
+  return syncFile(ctx, relativePath, direction, resolutions);
 }
 
 /** Sync every tracked file, collecting conflicts and per-file errors instead of stopping at the first. */
