@@ -14,6 +14,7 @@ import type {
   SecretResolution,
   SyncAllResult,
   SyncDirection,
+  UpdateState,
 } from '@/types';
 import { logger } from '@/utils/logger';
 import { markMockSynced, mockState, mockTrackSecretFile } from './mockPortal.service';
@@ -266,4 +267,35 @@ export const portalService = {
     mockState.config.projects = mockState.config.projects.filter((p) => p.id !== projectId);
     return Promise.resolve(true);
   },
+
+  /** Where the app update flow currently is (checked, downloading, ready to restart...). */
+  getUpdateState(): Promise<UpdateState> {
+    return ipc ? ipc.getUpdateState() : Promise.resolve(mockUpdateState('idle'));
+  },
+
+  /** Ask GitHub whether a newer release exists. Never downloads. */
+  checkForUpdate(): Promise<UpdateState> {
+    return ipc ? ipc.checkForUpdate() : Promise.resolve(mockUpdateState('up-to-date'));
+  },
+
+  /** Download the available update in the background. */
+  downloadUpdate(): Promise<UpdateState> {
+    if (ipc) return ipc.downloadUpdate();
+    return Promise.reject(new Error('Updates can only be installed in an installed build'));
+  },
+
+  /** Wait for running syncs, then restart into the downloaded update. */
+  installUpdate(): Promise<void> {
+    if (ipc) return ipc.installUpdate();
+    return Promise.reject(new Error('No update has been downloaded'));
+  },
+
+  /** Subscribe to update state changes; returns an unsubscribe function. */
+  onUpdateState(callback: (state: UpdateState) => void): () => void {
+    return ipc ? ipc.onUpdateState(callback) : () => undefined;
+  },
 };
+
+function mockUpdateState(status: UpdateState['status']): UpdateState {
+  return { status, currentVersion: import.meta.env.APP_VERSION, canInstall: false };
+}

@@ -127,3 +127,18 @@ export interface DiffResult {
   localContent: string;
   remoteContent: string;
 }
+
+export type UpdateStatus =
+  'idle' | 'checking' | 'up-to-date' | 'available' | 'downloading' | 'ready' | 'error';
+
+export interface UpdateState {
+  status: UpdateStatus;
+  currentVersion: string;
+  /** Newest published release, once a check has found one. */
+  latestVersion?: string;
+  /** GitHub release page for the newest release. */
+  releaseUrl?: string;
+  /** Only installed (Squirrel) builds can download and install; dev runs can still check. */
+  canInstall: boolean;
+  error?: string;
+}

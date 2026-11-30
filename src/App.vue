@@ -11,7 +11,6 @@
     <DiffModal v-if="secretsStore.diff" :diff="secretsStore.diff" />
     <HubConflictModal v-if="hubStore.conflicts.length" />
     <AddProjectModal v-if="uiStore.isAddProjectOpen" />
-    <SettingsModal v-if="uiStore.isSettingsOpen" />
   </div>
 </template>
 
@@ -23,7 +22,6 @@
   import ProjectSidebar from '@/components/ProjectSidebar.vue';
   import HubConflictModal from '@/components/HubConflictModal.vue';
   import AddProjectModal from '@/components/AddProjectModal.vue';
-  import SettingsModal from '@/components/SettingsModal.vue';
   import { useConfigStore } from '@/stores/config.store';
   import { useSecretsStore } from '@/stores/secrets.store';
   import { useHubStore } from '@/stores/hub.store';
@@ -42,8 +40,11 @@
   /** Load settings, ask for a share folder on a fresh machine, and open the only project if there is one. */
   async function initialise() {
     await configStore.load();
-    if (configStore.isLoaded && !configStore.networkRoot) uiStore.isSettingsOpen = true;
     await router.isReady();
+    if (configStore.isLoaded && !configStore.networkRoot) {
+      await router.replace({ name: 'settings' });
+      return;
+    }
     if (configStore.projects.length === 1 && route.name === 'projects') {
       await router.replace({
         name: 'project-overview',

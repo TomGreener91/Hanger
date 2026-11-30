@@ -42,8 +42,16 @@
             />
           </RouterLink>
         </template>
-        <RouterLink v-else :to="{ name: 'projects' }" class="nav-item nav-item-active">
-          <FolderGit2 class="text-primary-fg size-4" />
+        <RouterLink
+          v-else
+          :to="{ name: 'projects' }"
+          class="nav-item"
+          :class="route.name === 'projects' ? 'nav-item-active' : 'nav-item-idle'"
+        >
+          <FolderGit2
+            class="size-4"
+            :class="route.name === 'projects' ? 'text-primary-fg' : 'text-text-subtle'"
+          />
           <span>Projects</span>
         </RouterLink>
       </div>
@@ -59,10 +67,17 @@
           <RefreshCw class="size-3.5" :class="{ 'animate-spin': hubStore.isSyncing }" />
           <span>{{ hubStore.isSyncing ? 'Syncing...' : 'Sync Hub' }}</span>
         </button>
-        <button class="nav-item nav-item-idle" @click="uiStore.isSettingsOpen = true">
-          <Settings class="text-text-subtle size-4" />
+        <RouterLink
+          :to="{ name: 'settings' }"
+          class="nav-item"
+          :class="route.name === 'settings' ? 'nav-item-active' : 'nav-item-idle'"
+        >
+          <Settings
+            class="size-4"
+            :class="route.name === 'settings' ? 'text-primary-fg' : 'text-text-subtle'"
+          />
           <span>Settings</span>
-        </button>
+        </RouterLink>
       </div>
     </nav>
 
@@ -95,7 +110,6 @@
   import { useCurrentProject } from '@/composables/useCurrentProject';
   import { useConfigStore } from '@/stores/config.store';
   import { useHubStore } from '@/stores/hub.store';
-  import { useUiStore } from '@/stores/ui.store';
 
   // Every tab is always shown; ones that need a clone explain how to get one
   const TABS = [
@@ -109,7 +123,6 @@
   const route = useRoute();
   const configStore = useConfigStore();
   const hubStore = useHubStore();
-  const uiStore = useUiStore();
   const { project } = useCurrentProject();
 
   const isLinked = computed(() => !!project.value?.localPath && !project.value.isRemoteOnly);

@@ -14,6 +14,7 @@ import type {
   SecretResolution,
   SyncAllResult,
   SyncDirection,
+  UpdateState,
 } from '../src/types';
 
 export interface ScriptOutputEvent {
@@ -107,6 +108,11 @@ export const api = {
     subscribe('project:script-output', callback),
   onScriptExit: (callback: (data: ScriptExitEvent) => void) =>
     subscribe('project:script-exit', callback),
+  getUpdateState: (): Promise<UpdateState> => ipcRenderer.invoke('update:get-state'),
+  checkForUpdate: (): Promise<UpdateState> => ipcRenderer.invoke('update:check'),
+  downloadUpdate: (): Promise<UpdateState> => ipcRenderer.invoke('update:download'),
+  installUpdate: (): Promise<void> => ipcRenderer.invoke('update:install'),
+  onUpdateState: (callback: (state: UpdateState) => void) => subscribe('update:state', callback),
 };
 
 export type Api = typeof api;

@@ -204,6 +204,7 @@
 
 <script setup lang="ts">
   import { computed, onMounted, ref, type Component } from 'vue';
+  import { useRouter } from 'vue-router';
   import {
     AlertCircle,
     Check,
@@ -229,7 +230,6 @@
   import { useConfigStore } from '@/stores/config.store';
   import { useHubStore } from '@/stores/hub.store';
   import { useNoticeStore } from '@/stores/notice.store';
-  import { useUiStore } from '@/stores/ui.store';
   import type { GitStatus, ProjectEntry } from '@/types';
 
   interface LaunchAction {
@@ -246,7 +246,7 @@
   const configStore = useConfigStore();
   const hubStore = useHubStore();
   const noticeStore = useNoticeStore();
-  const uiStore = useUiStore();
+  const router = useRouter();
 
   const gitStatus = ref<GitStatus>({ branch: 'loading...', isClean: true, modifiedCount: 0 });
   const isLoadingGit = ref(false);
@@ -302,7 +302,7 @@
               detail: 'Not set on this machine — click to choose',
               icon: Share2,
               iconClass: 'text-accent-fg',
-              run: () => Promise.resolve((uiStore.isSettingsOpen = true)),
+              run: () => router.push({ name: 'settings' }),
             },
       ];
     }
@@ -341,7 +341,7 @@
             detail: 'Not set on this machine — click to choose',
             icon: Share2,
             iconClass: 'text-accent-fg',
-            run: () => Promise.resolve((uiStore.isSettingsOpen = true)),
+            run: () => router.push({ name: 'settings' }),
           },
     ];
   });

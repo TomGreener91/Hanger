@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { exec, execFile, spawn } from 'child_process';
-import { dialog, ipcMain, shell, type BrowserWindow } from 'electron';
+import { dialog, ipcMain, shell, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
 import type {
   AppConfig,
   ConflictResolution,
@@ -38,6 +38,14 @@ import {
 } from './lib/secretsSync';
 import { getLinks, saveLinks, syncPortal } from './lib/hubLinks';
 import { runScript, stopScript } from './lib/scriptRunner';
+import {
+  checkForUpdate,
+  downloadUpdate,
+  getUpdateState,
+  initUpdater,
+  installUpdate,
+} from './lib/updater';
+import { guardWrite } from './lib/writeGuard';
 
 /** IPC arguments are only typed at compile time; check them at the boundary. */
 function requireString(value: unknown, name: string): string {
@@ -256,6 +264,14 @@ async function deleteRemoteProject(projectId: string): Promise<boolean> {
   return true;
 }
 
+/** Register a handler that writes to disk or the share, so an update restart waits for it. */
+function handleWrite(
+  channel: string,
+  handler: (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown,
+): void {
+  ipcMain.handle(channel, (event, ...args: unknown[]) => guardWrite(() => handler(event, ...args)));
+}
+
 /** Register every renderer → main IPC handler. */
 export function registerIpcHandlers(getWindow: () => BrowserWindow | null): void {
   const send = (channel: string, payload: unknown) => {
@@ -263,8 +279,14 @@ export function registerIpcHandlers(getWindow: () => BrowserWindow | null): void
     if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
   };
 
+  initUpdater((state) => send('update:state', state));
+  ipcMain.handle('update:get-state', () => getUpdateState());
+  ipcMain.handle('update:check', () => checkForUpdate());
+  ipcMain.handle('update:download', () => downloadUpdate());
+  ipcMain.handle('update:install', () => installUpdate());
+
   ipcMain.handle('app:get-config', () => loadConfig());
-  ipcMain.handle('app:save-config', (_, config: unknown) =>
+  handleWrite('app:save-config', (_, config: unknown) =>
     saveConfig(requireObject<AppConfig>(config, 'config')),
   );
   ipcMain.handle('dialog:select-directory', async () => {
@@ -286,7 +308,7 @@ export function registerIpcHandlers(getWindow: () => BrowserWindow | null): void
   ipcMain.handle('project:detect-config', async (_, localPath: unknown) =>
     readJson<ProjectManifest>(path.join(await requireDirectory(localPath), MANIFEST_FILE)),
   );
-  ipcMain.handle('project:save-manifest', async (_, localPath: unknown, manifest: unknown) => {
+  handleWrite('project:save-manifest', async (_, localPath: unknown, manifest: unknown) => {
     const dir = await requireDirectory(localPath);
     const parsed = requireObject<ProjectManifest>(manifest, 'manifest');
     if (!Array.isArray(parsed.files)) throw new Error('Invalid manifest');
@@ -300,7 +322,7 @@ export function registerIpcHandlers(getWindow: () => BrowserWindow | null): void
   ipcMain.handle('project:get-diff', (_, projectId: unknown, relativePath: unknown) =>
     getFileDiff(requireString(projectId, 'project id'), requireString(relativePath, 'file path')),
   );
-  ipcMain.handle(
+  handleWrite(
     'project:sync-file',
     (_, projectId: unknown, relativePath: unknown, direction: unknown, resolutions: unknown) =>
       syncProjectFile(
@@ -310,10 +332,10 @@ export function registerIpcHandlers(getWindow: () => BrowserWindow | null): void
         optionalResolutions(resolutions),
       ),
   );
-  ipcMain.handle('project:sync-all', (_, projectId: unknown, direction: unknown) =>
+  handleWrite('project:sync-all', (_, projectId: unknown, direction: unknown) =>
     syncAllFiles(requireString(projectId, 'project id'), requireDirection(direction)),
   );
-  ipcMain.handle(
+  handleWrite(
     'project:save-file-content',
     async (_, projectId: unknown, relativePath: unknown, content: unknown) => {
       if (typeof content !== 'string') throw new Error('Invalid file content');
@@ -325,7 +347,7 @@ export function registerIpcHandlers(getWindow: () => BrowserWindow | null): void
       return true;
     },
   );
-  ipcMain.handle(
+  handleWrite(
     'project:track-secret-file',
     (_, projectId: unknown, relativePath: unknown, initialContent: unknown) =>
       trackSecretFile(
@@ -355,14 +377,14 @@ export function registerIpcHandlers(getWindow: () => BrowserWindow | null): void
   ipcMain.handle('project:get-links', (_, projectId: unknown) =>
     getLinks(requireString(projectId, 'project id')),
   );
-  ipcMain.handle('project:save-links', (_, projectId: unknown, links: unknown) => {
+  handleWrite('project:save-links', (_, projectId: unknown, links: unknown) => {
     if (!Array.isArray(links)) throw new Error('Invalid bookmark list');
     return saveLinks(requireString(projectId, 'project id'), links as ProjectLink[]);
   });
-  ipcMain.handle('project:sync-portal', (_, projectId: unknown) =>
+  handleWrite('project:sync-portal', (_, projectId: unknown) =>
     syncPortal(requireString(projectId, 'project id')),
   );
-  ipcMain.handle('project:resolve-portal-conflict', (_, projectId: unknown, resolutions: unknown) =>
+  handleWrite('project:resolve-portal-conflict', (_, projectId: unknown, resolutions: unknown) =>
     syncPortal(
       requireString(projectId, 'project id'),
       requireObject<Record<string, ConflictResolution>>(resolutions, 'resolutions'),
@@ -381,8 +403,8 @@ export function registerIpcHandlers(getWindow: () => BrowserWindow | null): void
     stopScript(requireString(projectId, 'project id')),
   );
 
-  ipcMain.handle('project:clone-remote', (_, payload: unknown) => cloneRemote(payload));
-  ipcMain.handle('project:delete-remote', (_, projectId: unknown) =>
+  handleWrite('project:clone-remote', (_, payload: unknown) => cloneRemote(payload));
+  handleWrite('project:delete-remote', (_, projectId: unknown) =>
     deleteRemoteProject(requireString(projectId, 'project id')),
   );
 }
