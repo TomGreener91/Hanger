@@ -1,0 +1,25 @@
+# 1.0.0 (2026-12-07)
+
+
+### Bug Fixes
+
+* add missing closing brace in ProjectOverviewTab.vue ([bddc75b](https://github.com/TomGreener91/Hanger/commit/bddc75b9a093a1e07799ab2fbfeb72e3508c136d))
+* harden IPC security, add 3-way secrets sync and surface errors ([d6821ba](https://github.com/TomGreener91/Hanger/commit/d6821ba9c28c5a1ae6397dbddac76a853d0f8b54))
+* harden sync, IPC and share writes for production ([d9936c4](https://github.com/TomGreener91/Hanger/commit/d9936c4df9d847fe6f3a740e358495045c613315))
+* reconcile bookmarks with portal.json, return serverSynced state, and render dynamic sync badge ([0506120](https://github.com/TomGreener91/Hanger/commit/050612043d77baaa106a12c576ab5c9ae273dd37))
+* unwrap Vue reactive proxy objects before IPC clone and implement three-way smart merge on push ([764f8e7](https://github.com/TomGreener91/Hanger/commit/764f8e7f5ebda664d3caee714f1b0adb2cb3b954))
+* use file mtime tie-breaking in link reconciliation and prevent read-only handlers from overwriting server portal.json ([0c55aca](https://github.com/TomGreener91/Hanger/commit/0c55aca3d56a5d07fc4e799dc24692926467d9d3))
+
+
+### Features
+
+* add 3-way merge conflict detection and resolution modal for project hub ([f3505f3](https://github.com/TomGreener91/Hanger/commit/f3505f3337ae7ea2fb818b46c70ec6bfc652bad2))
+* add explicit Pull Project and Push Project controls for manual portal sync ([71b6ec2](https://github.com/TomGreener91/Hanger/commit/71b6ec2b252ee92b6460ad789855742c1d5de927))
+* enhance project lifecycle, remote repo workflows and hub layout ([3c3d749](https://github.com/TomGreener91/Hanger/commit/3c3d749098df2c0a461838a4d4e74b7a3c73c81c))
+* initial CD Dev Project Management setup with secrets sync ([520bf48](https://github.com/TomGreener91/Hanger/commit/520bf4893e092f74589e632e806f11468f0fae78))
+* isolate secrets into remote secrets subfolder and sync portal metadata to portal.json ([d1a1180](https://github.com/TomGreener91/Hanger/commit/d1a1180571e5e2cf547d605856ad81f0f9bb81a4))
+* move project hub sync into sidebar with unified bi-directional sync button ([eed33ba](https://github.com/TomGreener91/Hanger/commit/eed33bad44f0b036c2dd2247a2d6267caf144840))
+* per-variable conflicts, repo-less projects, tags and sandbox testing ([e86edb3](https://github.com/TomGreener91/Hanger/commit/e86edb343c268d2ddbaa64e398d03fc60b5b0f67))
+* rebrand to Hangar with a new icon, audit fixes and Electron 44 ([76c41b4](https://github.com/TomGreener91/Hanger/commit/76c41b4d2f7ea81a115d504a49a84d7adf09af6d))
+* streamline sidebar Sync Hub button and unify secrets sync with auto-merge ([2321384](https://github.com/TomGreener91/Hanger/commit/2321384964f3ec3f1f2cfdcc1b8e25da60f1a642))
+* user-triggered app updates from a new Settings page ([51dae6b](https://github.com/TomGreener91/Hanger/commit/51dae6bdd37bf4db135811b21fb44ebbe3341a8e))
