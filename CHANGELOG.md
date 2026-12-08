@@ -1,3 +1,10 @@
+## [1.0.1](https://github.com/TomGreener91/Hanger/compare/v1.0.0...v1.0.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **build:** set package author so the Squirrel installer builds ([9e8b7ee](https://github.com/TomGreener91/Hanger/commit/9e8b7eed132664d740c1478e6a4e7e9afdbd6dcd))
+
 # 1.0.0 (2026-12-07)
 
 
