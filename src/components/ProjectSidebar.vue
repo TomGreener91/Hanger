@@ -138,14 +138,14 @@
                   type="button"
                   class="nav-item nav-item-idle py-1.5"
                   :disabled="hubStore.isSyncing"
-                  title="Two-way sync of this project's hub bookmarks (portal.json)"
+                  title="Two-way sync of this project's bookmarks with the team copy on the share (portal.json)"
                   @click="hubStore.syncHub(item.id)"
                 >
                   <RefreshCw
                     class="text-text-subtle size-3.5"
                     :class="{ 'animate-spin': hubStore.isSyncing }"
                   />
-                  <span>{{ hubStore.isSyncing ? 'Syncing hub...' : 'Sync Hub' }}</span>
+                  <span>{{ hubStore.isSyncing ? 'Syncing bookmarks...' : 'Sync Bookmarks' }}</span>
                 </button>
               </li>
             </ul>

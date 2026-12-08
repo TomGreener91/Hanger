@@ -40,13 +40,13 @@ export const useHubStore = defineStore('hub', () => {
     }
   }
 
-  /** Bi-directionally sync bookmarks with the server (sidebar "Sync Hub"). */
+  /** Bi-directionally sync bookmarks with the server (sidebar "Sync Bookmarks"). */
   async function syncHub(projectId: string) {
     isSyncing.value = true;
     try {
       if (handleResult(await portalService.syncPortal(projectId))) revision.value++;
     } catch (err) {
-      useNoticeStore().showError(err, 'Hub sync failed');
+      useNoticeStore().showError(err, 'Bookmark sync failed');
     } finally {
       isSyncing.value = false;
     }

@@ -17,7 +17,12 @@ import type {
   UpdateState,
 } from '@/types';
 import { logger } from '@/utils/logger';
-import { markMockSynced, mockState, mockTrackSecretFile } from './mockPortal.service';
+import {
+  mockState,
+  mockSyncFile,
+  mockTrackSecretFile,
+  refreshMockStatus,
+} from './mockPortal.service';
 
 declare global {
   interface Window {
@@ -51,6 +56,7 @@ export const portalService = {
   scanProject(projectId: string): Promise<ProjectScanResult> {
     if (ipc) return ipc.scanProject(projectId);
     const project = mockState.config.projects.find((p) => p.id === projectId);
+    (mockState.files[projectId] ?? []).forEach(refreshMockStatus);
     return Promise.resolve({
       projectId,
       localRoot: project?.localPath ?? `C:\\projects\\${projectId}`,
@@ -88,16 +94,21 @@ export const portalService = {
         resolutions ? plain(resolutions) : undefined,
       );
     }
-    const item = mockState.files[projectId]?.find((f) => f.relativePath === relativePath);
-    if (item) markMockSynced(item);
-    return Promise.resolve({ success: true, action: 'merged' });
+    return Promise.resolve(mockSyncFile(projectId, relativePath, direction, resolutions));
   },
 
   /** Sync every tracked file in a project. */
   syncAll(projectId: string, direction: SyncDirection): Promise<SyncAllResult> {
     if (ipc) return ipc.syncAll(projectId, direction);
-    (mockState.files[projectId] ?? []).forEach(markMockSynced);
-    return Promise.resolve({ success: true, conflicts: [], errors: [] });
+    const conflicts: string[] = [];
+    const errors: SyncAllResult['errors'] = [];
+    for (const file of mockState.files[projectId] ?? []) {
+      if (file.status === 'IN_SYNC') continue;
+      const res = mockSyncFile(projectId, file.relativePath, direction);
+      if (res.conflict) conflicts.push(file.relativePath);
+      else if (!res.success) errors.push({ path: file.relativePath, error: res.error ?? 'Failed' });
+    }
+    return Promise.resolve({ success: errors.length === 0, conflicts, errors });
   },
 
   /** Native folder picker. */

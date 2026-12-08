@@ -1,4 +1,31 @@
-import type { AppConfig, FileSyncItem, ProjectLink } from '@/types';
+import type {
+  AppConfig,
+  FileSyncItem,
+  FileSyncResult,
+  ProjectLink,
+  SecretResolution,
+  SyncDirection,
+  SyncStatus,
+} from '@/types';
+import { describeSecretConflicts, mergeSecretContent } from '@/utils/secretParser';
+
+/**
+ * Both copies of a mock file, plus `base`: the copy both sides last agreed on (the real app keeps
+ * this per machine as the merge base). Without a base the stored status is used as-is.
+ */
+interface MockContents {
+  local: string;
+  remote: string;
+  base?: string | null;
+}
+
+const BACKEND_ENV_LOCAL = `# Billing Backend Environment
+PORT=8080
+DATABASE_URL=postgresql://postgres:secret@localhost:5432/billing_dev
+STRIPE_API_KEY=sk_test_51MockOldLocalKey
+JWT_SECRET=supersecret123
+ENABLE_DEBUG_LOGS=true
+`;
 
 const minutesAgo = (minutes: number) => new Date(Date.now() - 1000 * 60 * minutes).toISOString();
 
@@ -95,14 +122,10 @@ export const mockState = {
     ],
   } as Record<string, FileSyncItem[]>,
   fileContents: {
+    // Only the server changed since the last sync, so Sync pulls
     'apps/backend/.env.development': {
-      local: `# Billing Backend Environment
-PORT=8080
-DATABASE_URL=postgresql://postgres:secret@localhost:5432/billing_dev
-STRIPE_API_KEY=sk_test_51MockOldLocalKey
-JWT_SECRET=supersecret123
-ENABLE_DEBUG_LOGS=true
-`,
+      local: BACKEND_ENV_LOCAL,
+      base: BACKEND_ENV_LOCAL,
       remote: `# Billing Backend Environment
 PORT=8080
 DATABASE_URL=postgresql://postgres:secret@localhost:5432/billing_dev
@@ -113,11 +136,16 @@ NEW_FEATURE_FLAG_MIGRATION=true
 RATE_LIMIT_RPM=600
 `,
     },
+    // Both sides changed VITE_THEME (a real conflict); VITE_NEW_LOCAL_SETTING is a local addition
     'apps/frontend/.env.local': {
       local: `VITE_API_URL=http://localhost:8080
 VITE_ENABLE_MOCK=false
 VITE_THEME=dark
 VITE_NEW_LOCAL_SETTING=experiment_a
+`,
+      base: `VITE_API_URL=http://localhost:8080
+VITE_ENABLE_MOCK=false
+VITE_THEME=blue
 `,
       remote: `VITE_API_URL=http://localhost:8080
 VITE_ENABLE_MOCK=false
@@ -128,7 +156,7 @@ VITE_THEME=light
       local: '',
       remote: '{\n  "Values": {\n    "ServiceBusConnection": "Endpoint=sb://mock"\n  }\n}\n',
     },
-  } as Record<string, { local: string; remote: string }>,
+  } as Record<string, MockContents>,
 };
 
 /** Mark a mock file as synced after a mock push/pull. */
@@ -169,4 +197,80 @@ export function mockTrackSecretFile(
     };
   }
   return true;
+}
+
+/**
+ * A mock file's status from its contents, as the real scan derives it from hashes and the merge base:
+ * only the server moved on (pull), only this machine did (push), or both did.
+ */
+function contentStatus(contents: MockContents): SyncStatus {
+  if (contents.local === contents.remote) return 'IN_SYNC';
+  if (contents.local === contents.base) return 'REMOTE_AHEAD';
+  if (contents.remote === contents.base) return 'LOCAL_AHEAD';
+  return 'CONFLICT';
+}
+
+/** Re-derive a tracked file's status after its mock contents changed (an edit or a sync). */
+export function refreshMockStatus(item: FileSyncItem): void {
+  const contents = mockState.fileContents[item.relativePath];
+  if (!contents || contents.base === undefined || !item.localExists || !item.remoteExists) return;
+  item.status = contentStatus(contents);
+}
+
+/**
+ * Sync one mock file with the app's own three-way merge, so the browser preview behaves like the
+ * desktop app: one-sided changes merge, and a key changed on both sides comes back as a conflict
+ * until the user picks a side for it.
+ */
+export function mockSyncFile(
+  projectId: string,
+  relativePath: string,
+  direction: SyncDirection,
+  resolutions: Record<string, SecretResolution> = {},
+): FileSyncResult {
+  const item = mockState.files[projectId]?.find((f) => f.relativePath === relativePath);
+  if (!item) return { success: false, error: `${relativePath} is not tracked` };
+
+  const contents = mockState.fileContents[relativePath];
+  if (!contents) {
+    // No sample contents for this file: nothing to merge, so just mark it synced
+    markMockSynced(item);
+    return { success: true, action: 'merged' };
+  }
+
+  let merged: string;
+  let action: FileSyncResult['action'] = 'merged';
+  if (direction === 'push' || !item.remoteExists) {
+    merged = contents.local;
+    action = 'pushed';
+  } else if (direction === 'pull' || !item.localExists) {
+    merged = contents.remote;
+    action = 'pulled';
+  } else {
+    const result = mergeSecretContent(
+      contents.base ?? null,
+      contents.local,
+      contents.remote,
+      relativePath,
+      resolutions,
+    );
+    if ('conflicts' in result) {
+      return {
+        success: false,
+        conflict: true,
+        conflictingKeys: result.conflicts,
+        conflictDetails: describeSecretConflicts(
+          contents.local,
+          contents.remote,
+          relativePath,
+          result.conflicts,
+        ),
+      };
+    }
+    merged = result.content;
+  }
+
+  Object.assign(contents, { local: merged, remote: merged, base: merged });
+  markMockSynced(item);
+  return { success: true, action };
 }

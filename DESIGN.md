@@ -181,7 +181,7 @@ A cold, low-light navy field with two saturated brand hues and a small set of st
 
 **The Glow-For-Text Rule.** Hangar Indigo and Signal Violet are fills only. Any text, icon or focus ring in those hues uses the glow variant (primary-fg, accent-fg), which passes AA on every navy surface.
 
-**The Floodlight Rule.** The indigo-to-violet gradient belongs to the brand mark and to one primary-action button per screen (or dialog); repeated or always-visible actions such as Sync Hub use the secondary style. It is never a background for cards, headers or page sections.
+**The Floodlight Rule.** The indigo-to-violet gradient belongs to the brand mark and to one primary-action button per screen (or dialog); repeated or always-visible actions such as Sync Bookmarks use the secondary style. It is never a background for cards, headers or page sections.
 
 **The Status Vocabulary Rule.** Sync state colours are fixed: green means in sync, amber means both changed, violet means local is ahead (push), indigo means the server is ahead (pull), and mist means missing locally. A status is always a coloured badge or dot plus a text label, never colour alone.
 

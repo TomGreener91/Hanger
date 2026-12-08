@@ -69,7 +69,7 @@ Each window re-reads the team project list (and the open Secrets tab) when it re
 
 ## 7. Hub, launchpad and git
 
-1. Overview → Bookmarks shows the seeded **API docs** and **Build pipeline**. Alice adds one and clicks **Sync Hub**; Bob clicks **Sync Hub** and sees it.
+1. Overview → Bookmarks shows the seeded **API docs** and **Build pipeline**. Alice adds one and clicks **Sync Bookmarks**; Bob clicks **Sync Bookmarks** and sees it.
 2. Both edit the same bookmark differently, then sync: the second gets the conflict dialog (keep mine / theirs / both).
 3. Launchpad: **Open Terminal** (Windows Terminal in the repo), **Local Explorer**, **Remote Share** (opens `share\billing-api`), **Open WebStorm** (if installed).
 4. Edit a committed file (such as `README.md`) in Bob's clone, then **Refresh**: Git Status shows **1 uncommitted file**.
