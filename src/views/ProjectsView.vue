@@ -1,20 +1,55 @@
 <template>
   <main class="flex flex-1 flex-col overflow-y-auto px-8 pt-6 pb-8">
-    <header class="border-border mb-5 flex items-center gap-2.5 border-b pb-4">
-      <h1>Projects</h1>
-      <span
-        class="border-border bg-surface text-text-main rounded-full border px-2 py-px font-mono text-[11px]"
-      >
-        {{ configStore.projects.length }}
-      </span>
-      <button class="btn-primary ms-auto" @click="uiStore.isAddProjectOpen = true">
-        <FolderPlus class="size-3.5" />
-        <span>New Project</span>
-      </button>
+    <header class="border-border mb-4 flex flex-wrap items-center gap-x-4 gap-y-3 border-b pb-4">
+      <div class="flex items-center gap-2.5">
+        <h1>Projects</h1>
+        <span
+          class="border-border bg-surface text-text-main rounded-full border px-2 py-px font-mono text-[11px]"
+        >
+          {{ configStore.projects.length }}
+        </span>
+      </div>
+
+      <div class="ms-auto flex items-center gap-2">
+        <span
+          v-if="statusStore.needsSyncCount"
+          class="text-warning me-1 flex items-center gap-1.5 text-xs font-medium whitespace-nowrap"
+          role="status"
+        >
+          <CircleAlert class="size-3.5" aria-hidden="true" />
+          {{ statusStore.needsSyncCount }} need sync
+        </span>
+        <button
+          type="button"
+          class="btn-secondary"
+          :disabled="statusStore.isBulkRunning || !linkedIds.length"
+          aria-label="Check all"
+          title="Scan every linked project for changes on this machine or the share"
+          @click="statusStore.checkAll()"
+        >
+          <RefreshCw class="size-3.5" :class="{ 'animate-spin': statusStore.isBulkRunning }" />
+          <span class="hidden xl:inline">Check All</span>
+        </button>
+        <button
+          v-if="needsSyncIds.length"
+          type="button"
+          class="btn-secondary text-success hover:text-success"
+          :disabled="statusStore.isBulkRunning"
+          title="Two-way sync of every linked project with files out of sync"
+          @click="statusStore.syncProjects(needsSyncIds)"
+        >
+          <RotateCw class="size-3.5" />
+          Sync All ({{ needsSyncIds.length }})
+        </button>
+        <button class="btn-primary" @click="uiStore.isAddProjectOpen = true">
+          <FolderPlus class="size-3.5" />
+          <span>New Project</span>
+        </button>
+      </div>
     </header>
 
-    <div class="mb-3 flex flex-wrap items-center gap-3">
-      <div class="relative max-w-sm min-w-48 flex-1">
+    <div class="mb-3 flex flex-wrap items-center gap-2">
+      <div class="relative w-full xl:w-auto xl:max-w-md xl:min-w-48 xl:flex-1">
         <Search class="text-text-subtle absolute start-3 top-2.5 size-3.5" aria-hidden="true" />
         <input
           v-model="searchQuery"
@@ -46,70 +81,42 @@
         </button>
       </div>
 
-      <div class="ms-auto flex flex-wrap items-center gap-3">
-        <div class="toolbar-group" role="group" aria-label="Sync status of all projects">
-          <span
-            v-if="statusStore.needsSyncCount"
-            class="text-warning flex items-center gap-1.5 px-2.5 text-xs font-medium"
-            role="status"
-          >
-            <CircleAlert class="size-3.5" aria-hidden="true" />
-            {{ statusStore.needsSyncCount }} need sync
-          </span>
-          <button
-            type="button"
-            class="toolbar-btn"
-            :disabled="statusStore.isBulkRunning || !linkedIds.length"
-            title="Scan every linked project for changes on this machine or the share"
-            @click="statusStore.checkAll()"
-          >
-            <RefreshCw class="size-3.5" :class="{ 'animate-spin': statusStore.isBulkRunning }" />
-            Check All
-          </button>
-          <button
-            type="button"
-            class="toolbar-btn text-success"
-            :disabled="statusStore.isBulkRunning || !needsSyncIds.length"
-            title="Two-way sync of every linked project with files out of sync"
-            @click="statusStore.syncProjects(needsSyncIds)"
-          >
-            <RotateCw class="size-3.5" />
-            Sync All ({{ needsSyncIds.length }})
-          </button>
-        </div>
+      <!-- View controls share one strip: layout, grouping, selection -->
+      <div class="toolbar-group ms-auto gap-0.5" role="group" aria-label="View options">
+        <button
+          v-for="option in LAYOUTS"
+          :key="option.value"
+          type="button"
+          class="toolbar-btn px-2"
+          :class="uiStore.projectsLayout === option.value ? 'toolbar-btn-active' : ''"
+          :aria-pressed="uiStore.projectsLayout === option.value"
+          :aria-label="option.label"
+          :title="option.label"
+          @click="uiStore.projectsLayout = option.value"
+        >
+          <component :is="option.icon" class="size-3.5" />
+        </button>
 
-        <div class="toolbar-group" role="group" aria-label="Layout">
-          <button
-            v-for="option in LAYOUTS"
-            :key="option.value"
-            type="button"
-            class="toolbar-btn px-2"
-            :class="uiStore.projectsLayout === option.value ? 'toolbar-btn-active' : ''"
-            :aria-pressed="uiStore.projectsLayout === option.value"
-            :aria-label="option.label"
-            :title="option.label"
-            @click="uiStore.projectsLayout = option.value"
-          >
-            <component :is="option.icon" class="size-3.5" />
-          </button>
-        </div>
+        <span class="bg-border mx-1 h-4 w-px" aria-hidden="true" />
 
-        <label class="toolbar-group text-text-muted flex items-center gap-1.5 ps-2.5 text-xs">
+        <label class="toolbar-btn relative gap-1 pe-1" title="Group projects">
           <Rows3 class="size-3.5" aria-hidden="true" />
           <span class="sr-only">Group by</span>
           <select
             v-model="uiStore.projectsGrouping"
-            class="text-text-main focus-visible:ring-primary-fg cursor-pointer rounded-md border-0 bg-transparent py-1 ps-0 pe-7 text-xs focus:ring-0 focus-visible:ring-2"
+            class="text-text-main focus-visible:ring-primary-fg cursor-pointer rounded border-0 bg-transparent py-0 ps-0.5 pe-6 text-xs focus:ring-0 focus-visible:ring-2"
           >
-            <option value="none">No grouping</option>
-            <option value="location">Group by location</option>
-            <option value="tag">Group by tag</option>
+            <option value="none">No groups</option>
+            <option value="location">By location</option>
+            <option value="tag">By tag</option>
           </select>
         </label>
 
+        <span class="bg-border mx-1 h-4 w-px" aria-hidden="true" />
+
         <button
           type="button"
-          class="toolbar-group toolbar-btn"
+          class="toolbar-btn"
           :class="isSelecting ? 'toolbar-btn-active' : ''"
           :aria-pressed="isSelecting"
           @click="toggleSelecting"
