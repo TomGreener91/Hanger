@@ -67,7 +67,7 @@ Every push and pull request runs through continuous integration with strict **ea
 
 The primary release orchestrator is `.github/workflows/release.yml`.
 
-- **Trigger:** Sequential execution via `workflow_run`—it only triggers **after the `CI` workflow completes with a status of `success`** (all builds, tests, and Doctor checks have passed) on `master`, `main`, `dev`, or `development`.
+- **Trigger:** Called as the `release` job at the end of `ci.yml` (via `workflow_call`), only on pushes to `master`, `main` or `dev`, and only **after `build-and-test` and `code-health` both pass**. Running inside the CI workflow means `semantic-release` sees the branch that was pushed, so `dev` gets `-dev` prereleases instead of being treated as the default branch. It can also be started manually with `workflow_dispatch`.
 - **Execution:**
   1. `semantic-release` analyzes commit messages since the last release according to [Conventional Commits](https://www.conventionalcommits.org/).
   2. It computes the appropriate version bump (`feat:` $\rightarrow$ minor, `fix:` $\rightarrow$ patch, `BREAKING CHANGE:` $\rightarrow$ major).

@@ -117,3 +117,20 @@ jobs:
       - name: Enforce Minimum Passing Grade
         if: steps.doctor.outcome == 'failure'
         run: exit 1
+
+  # Releases run from here (not via workflow_run) so semantic-release sees the pushed branch and dev
+  # gets -dev prereleases. It needs code-health too, so a failing health grade still blocks a release.
+  release:
+    needs: [build-and-test, code-health]
+    if: >-
+      github.event_name == 'push' &&
+      contains(fromJSON('["refs/heads/master", "refs/heads/main", "refs/heads/dev"]'), github.ref)
+    # A called workflow can't hold more than its caller grants, so this mirrors release.yml's permissions
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/release.yml
+    secrets: inherit
