@@ -182,9 +182,9 @@
 
   /** Conflicting variables that can be settled one by one (not whole-file conflicts). */
   const keyConflicts = computed(() => diff.conflicts ?? []);
-  const allChosen = computed(() =>
-    keyConflicts.value.every((c) => Object.hasOwn(choices.value, c.key)),
-  );
+  // `in` (not Object.hasOwn) so Vue tracks it: hasOwn bypasses the proxy's `has` trap, which left
+  // this stuck at false and Merge disabled after every choice was made
+  const allChosen = computed(() => keyConflicts.value.every((c) => c.key in choices.value));
 
   /** Line diff with the server copy as the base, so additions are what Push would write. */
   const diffParts = computed<Change[]>(() => diffLines(diff.remoteContent, diff.localContent));

@@ -89,6 +89,8 @@ export const useSecretsStore = defineStore('secrets', () => {
         await refresh();
         return;
       }
+      // The "choose which values to keep" prompt is answered once a sync goes through
+      if (notice.notice?.kind === 'info') notice.clear();
       const next = conflictQueue.value.shift();
       diff.value = null;
       await refresh();
