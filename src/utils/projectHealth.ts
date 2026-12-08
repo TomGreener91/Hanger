@@ -39,9 +39,15 @@ export function summariseFiles(files: FileSyncItem[]): ProjectSyncSummary {
   };
 }
 
+/** What the Secrets indicator should show; `none` means in sync, so nothing is drawn. */
+export type SecretsSignal = 'none' | 'sync' | 'conflict' | 'error' | 'remote' | 'unchecked';
+
 export interface HealthBadge {
-  /** Tailwind classes for the status dot. */
-  dotClass: string;
+  signal: SecretsSignal;
+  /** Text colour for the indicator icon and its count. */
+  toneClass: string;
+  /** Files out of sync (conflicts included); shown beside the icon. */
+  count: number;
   /** Short text label; status is never shown by colour alone. */
   label: string;
   /** Longer explanation for a tooltip. */
@@ -51,23 +57,29 @@ export interface HealthBadge {
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /**
- * Dot and label for a project, following DESIGN.md's status vocabulary: green in sync, amber both
- * changed, violet local ahead (push), indigo server ahead (pull), mist not on this machine.
+ * Secrets indicator for a project, following DESIGN.md's status vocabulary: nothing when in sync,
+ * indigo when there is something to push or pull, amber when a file changed on both sides, red when
+ * the check failed, and a cloud for a team project not cloned here.
  */
 export function healthBadge(
   project: ProjectEntry,
   summary: ProjectSyncSummary | null,
 ): HealthBadge {
+  const quiet = 'text-text-subtle';
   if (!isLinkedProject(project)) {
     return {
-      dotClass: 'bg-text-subtle',
+      signal: 'remote',
+      toneClass: quiet,
+      count: 0,
       label: 'Not cloned here',
       title: 'Team project on the share; clone or link it to sync secrets',
     };
   }
   if (!summary || summary.health === 'unchecked') {
     return {
-      dotClass: 'border border-text-subtle bg-transparent',
+      signal: 'unchecked',
+      toneClass: quiet,
+      count: 0,
       label: 'Not checked',
       title: 'Sync status not checked yet',
     };
@@ -75,31 +87,36 @@ export function healthBadge(
   switch (summary.health) {
     case 'error':
       return {
-        dotClass: 'bg-danger',
+        signal: 'error',
+        toneClass: 'text-danger',
+        count: 0,
         label: 'Check failed',
         title: summary.error ?? 'Could not scan this project',
       };
     case 'conflict':
       return {
-        dotClass: 'bg-warning',
+        signal: 'conflict',
+        toneClass: 'text-warning',
+        count: summary.outOfSync,
         label: `${summary.conflicts} both changed`,
         title: `${plural(summary.conflicts, 'file')} changed on both sides; open Secrets to choose values`,
       };
     case 'push':
-      return {
-        dotClass: 'bg-accent-fg',
-        label: `${summary.outOfSync} to sync`,
-        title: `${plural(summary.outOfSync, 'file')} out of sync, with local changes to push`,
-      };
     case 'pull':
       return {
-        dotClass: 'bg-primary-fg',
+        signal: 'sync',
+        toneClass: 'text-primary-fg',
+        count: summary.outOfSync,
         label: `${summary.outOfSync} to sync`,
-        title: `${plural(summary.outOfSync, 'file')} out of sync, with server changes to pull`,
+        title: `${plural(summary.outOfSync, 'secret file')} to sync, with ${
+          summary.health === 'push' ? 'local changes to push' : 'server changes to pull'
+        }`,
       };
     default:
       return {
-        dotClass: 'bg-success',
+        signal: 'none',
+        toneClass: quiet,
+        count: 0,
         label: 'In sync',
         title: `${plural(summary.fileCount, 'tracked file')}, all in sync`,
       };

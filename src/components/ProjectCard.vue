@@ -21,12 +21,6 @@
         :aria-label="`Select ${project.name}`"
         @change="emit('toggle-select', project.id)"
       />
-      <span
-        v-else
-        class="size-2 shrink-0 rounded-full"
-        :class="[badge.dotClass, { 'motion-safe:animate-pulse': isChecking }]"
-        aria-hidden="true"
-      />
       <!-- Stretched control: the whole card opens the project, or toggles it while selecting -->
       <button
         v-if="isSelecting"
@@ -56,8 +50,8 @@
 
     <div
       v-if="project.tags?.length"
-      class="flex items-center gap-1.5 overflow-hidden"
-      :class="layout === 'grid' ? 'mt-2.5' : 'w-36 shrink-0'"
+      class="items-center gap-1.5 overflow-hidden"
+      :class="layout === 'grid' ? 'mt-2.5 flex' : 'hidden w-36 shrink-0 xl:flex'"
     >
       <!-- Above the stretched link, so a tag click filters instead of opening the project -->
       <button
@@ -79,16 +73,16 @@
         +{{ project.tags.length - VISIBLE_TAGS }}
       </span>
     </div>
-    <div v-else-if="layout === 'list'" class="w-36 shrink-0" aria-hidden="true" />
+    <div v-else-if="layout === 'list'" class="hidden w-36 shrink-0 xl:block" aria-hidden="true" />
 
     <!-- Footer: sync state on the left, launchers on the right -->
     <div
       class="flex items-center justify-between gap-2 text-xs"
-      :class="layout === 'grid' ? 'border-border mt-auto border-t pt-2.5' : 'w-64 shrink-0'"
+      :class="layout === 'grid' ? 'border-border mt-auto border-t pt-2.5' : 'w-80 shrink-0'"
     >
-      <span class="text-text-main flex min-w-0 items-center gap-1.5 truncate" :title="badge.title">
-        <span v-if="isSelecting" class="size-1.5 shrink-0 rounded-full" :class="badge.dotClass" />
-        {{ badge.label }}
+      <span class="text-text-main flex min-w-0 items-center gap-2" :title="badge.title">
+        <ProjectStatusIcons :project="project" :announce="false" />
+        <span class="truncate">{{ badge.label }}</span>
       </span>
 
       <span
@@ -135,6 +129,7 @@
 <script setup lang="ts">
   import { computed } from 'vue';
   import { Code, FolderOpen, RefreshCw, Terminal, Trash2 } from '@lucide/vue';
+  import ProjectStatusIcons from '@/components/ProjectStatusIcons.vue';
   import { portalService } from '@/services/portal.service';
   import { useNoticeStore } from '@/stores/notice.store';
   import { useProjectStatusStore } from '@/stores/projectStatus.store';

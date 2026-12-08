@@ -70,10 +70,10 @@
           :aria-pressed="linkFilter === option.value"
           @click="setLinkFilter(option.value)"
         >
-          <span
-            v-if="option.dotClass"
-            class="size-1.5 rounded-full"
-            :class="option.dotClass"
+          <component
+            :is="option.icon"
+            v-if="option.icon"
+            class="text-text-subtle size-3.5"
             aria-hidden="true"
           />
           {{ option.label }}
@@ -256,12 +256,14 @@
 </template>
 
 <script setup lang="ts">
-  import { computed, ref } from 'vue';
+  import { computed, ref, type Component } from 'vue';
   import { useRoute, useRouter } from 'vue-router';
   import {
     ChevronDown,
     CircleAlert,
+    Cloud,
     FolderPlus,
+    HardDrive,
     LayoutGrid,
     List,
     RefreshCw,
@@ -291,10 +293,10 @@
 
   type LinkFilter = 'all' | 'linked' | 'remote';
 
-  const LINK_FILTERS: Array<{ value: LinkFilter; label: string; dotClass?: string }> = [
+  const LINK_FILTERS: Array<{ value: LinkFilter; label: string; icon?: Component }> = [
     { value: 'all', label: 'All' },
-    { value: 'linked', label: 'Linked', dotClass: 'bg-success' },
-    { value: 'remote', label: 'Not linked', dotClass: 'bg-text-subtle' },
+    { value: 'linked', label: 'Linked', icon: HardDrive },
+    { value: 'remote', label: 'Not linked', icon: Cloud },
   ];
 
   const LAYOUTS: Array<{ value: ProjectsLayout; label: string; icon: typeof LayoutGrid }> = [

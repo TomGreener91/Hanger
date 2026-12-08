@@ -44,7 +44,19 @@ describe('healthBadge', () => {
   });
 
   it('always pairs the colour with a text label', () => {
-    const badge = healthBadge(linked, summariseFiles([file('CONFLICT')]));
-    expect(badge).toMatchObject({ dotClass: 'bg-warning', label: '1 both changed' });
+    const badge = healthBadge(linked, summariseFiles([file('CONFLICT'), file('LOCAL_AHEAD')]));
+    expect(badge).toMatchObject({
+      signal: 'conflict',
+      toneClass: 'text-warning',
+      count: 2,
+      label: '1 both changed',
+    });
+  });
+
+  it('uses one signal for push and pull, and none when in sync', () => {
+    expect(healthBadge(linked, summariseFiles([file('LOCAL_AHEAD')])).signal).toBe('sync');
+    expect(healthBadge(linked, summariseFiles([file('REMOTE_AHEAD')])).signal).toBe('sync');
+    expect(healthBadge(linked, summariseFiles([file('IN_SYNC')])).signal).toBe('none');
+    expect(healthBadge(remoteOnly, null).signal).toBe('remote');
   });
 });

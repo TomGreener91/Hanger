@@ -88,27 +88,8 @@
               :aria-current="item.id === project?.id ? 'true' : undefined"
               :title="rowTitle(item)"
             >
-              <span
-                class="size-2 shrink-0 rounded-full"
-                :class="[
-                  badgeFor(item).dotClass,
-                  { 'motion-safe:animate-pulse': statusStore.isChecking(item.id) },
-                ]"
-                aria-hidden="true"
-              />
               <span class="min-w-0 flex-1 truncate">{{ item.name }}</span>
-              <span class="sr-only">{{ badgeFor(item).label }}</span>
-              <template v-if="gitNeedsAttention(statusStore.gitStatusFor(item.id))">
-                <GitBranch class="text-git size-3 shrink-0" aria-hidden="true" />
-                <span class="sr-only">Git: {{ gitSummary(item) }}</span>
-              </template>
-              <span
-                v-if="(statusStore.summaryFor(item.id)?.outOfSync ?? 0) > 0"
-                class="text-text-subtle font-mono text-[10px]"
-                aria-hidden="true"
-              >
-                {{ statusStore.summaryFor(item.id)?.outOfSync }}
-              </span>
+              <ProjectStatusIcons :project="item" />
             </RouterLink>
 
             <!-- The open project's tabs nest under it, so where you are is visible in one place -->
@@ -235,6 +216,7 @@
     Terminal,
     Users,
   } from '@lucide/vue';
+  import ProjectStatusIcons from '@/components/ProjectStatusIcons.vue';
   import { useCurrentProject } from '@/composables/useCurrentProject';
   import { useConfigStore } from '@/stores/config.store';
   import { useHubStore } from '@/stores/hub.store';
@@ -349,10 +331,7 @@
   function rowTitle(item: ProjectEntry): string {
     const git = statusStore.gitStatusFor(item.id);
     const secrets = badgeFor(item).title;
-    return gitNeedsAttention(git)
-      ? `${secrets}
-Git: ${gitSummary(item)}`
-      : secrets;
+    return gitNeedsAttention(git) ? `${secrets}\nGit: ${gitSummary(item)}` : secrets;
   }
 
   interface TabIndicator {
@@ -369,7 +348,7 @@ Git: ${gitSummary(item)}`
       return {
         text: String(outOfSync),
         label: `${outOfSync} ${outOfSync === 1 ? 'file' : 'files'} to sync`,
-        textClass: 'text-warning',
+        textClass: badgeFor(item).toneClass,
       };
     }
     if (routeName === 'project-git') {
