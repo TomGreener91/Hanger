@@ -92,6 +92,16 @@ export const mockState = {
         remoteSize: 390,
       },
       {
+        relativePath: 'apps/api/.env.staging',
+        localExists: true,
+        remoteExists: true,
+        status: 'CONFLICT',
+        localMtime: minutesAgo(20),
+        remoteMtime: minutesAgo(90),
+        localSize: 310,
+        remoteSize: 298,
+      },
+      {
         relativePath: 'config/serversettings.json',
         localExists: false,
         remoteExists: true,
@@ -150,6 +160,31 @@ VITE_THEME=blue
       remote: `VITE_API_URL=http://localhost:8080
 VITE_ENABLE_MOCK=false
 VITE_THEME=light
+`,
+    },
+    // Three variables changed on both sides, one deleted here but edited on the server, and a
+    // one-sided change on each side that merges by itself
+    'apps/api/.env.staging': {
+      local: `API_BASE_URL=https://staging-api.internal
+DB_POOL_SIZE=20
+CACHE_TTL_SECONDS=120
+LOG_LEVEL=debug
+SENTRY_ENVIRONMENT=staging
+FEATURE_INVOICE_EXPORT=true
+`,
+      base: `API_BASE_URL=https://staging-api.internal
+DB_POOL_SIZE=10
+CACHE_TTL_SECONDS=300
+LOG_LEVEL=info
+LEGACY_PDF_RENDERER=true
+SENTRY_ENVIRONMENT=staging
+`,
+      remote: `API_BASE_URL=https://staging-api.internal
+DB_POOL_SIZE=15
+CACHE_TTL_SECONDS=600
+LOG_LEVEL=warn
+LEGACY_PDF_RENDERER=false
+SENTRY_ENVIRONMENT=staging-eu
 `,
     },
     'config/serversettings.json': {

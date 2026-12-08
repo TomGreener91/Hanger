@@ -34,10 +34,23 @@
       class="border-border bg-bg-subtle space-y-3 border-b p-4"
       aria-labelledby="conflict-heading"
     >
-      <p id="conflict-heading" class="text-text-main text-xs">
-        Pick which value to keep for each variable. Every other change, on either side, is merged
-        automatically.
-      </p>
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <p id="conflict-heading" class="text-text-main text-xs">
+          Pick which value to keep for each variable. Every other change, on either side, is merged
+          automatically.
+        </p>
+        <div v-if="keyConflicts.length > 1" class="flex shrink-0 items-center gap-2">
+          <button
+            v-for="side in SIDES"
+            :key="side.choice"
+            type="button"
+            class="btn-secondary px-2.5 py-1 text-xs"
+            @click="chooseAll(side.choice)"
+          >
+            {{ side.bulkLabel }}
+          </button>
+        </div>
+      </div>
       <div
         v-for="conflict in keyConflicts"
         :key="conflict.key"
@@ -162,11 +175,13 @@
     {
       choice: 'local',
       label: 'Mine (this computer)',
+      bulkLabel: 'Use all mine',
       activeClass: 'border-primary bg-primary/15 text-primary-fg shadow-xs',
     },
     {
       choice: 'remote',
       label: 'Server (team copy)',
+      bulkLabel: 'Use all server',
       activeClass: 'border-success bg-success/15 text-success shadow-xs',
     },
   ] as const;
@@ -185,6 +200,11 @@
   // `in` (not Object.hasOwn) so Vue tracks it: hasOwn bypasses the proxy's `has` trap, which left
   // this stuck at false and Merge disabled after every choice was made
   const allChosen = computed(() => keyConflicts.value.every((c) => c.key in choices.value));
+
+  /** Pick one side for every conflicting variable; individual cards can still be changed after. */
+  function chooseAll(side: SecretResolution): void {
+    choices.value = Object.fromEntries(keyConflicts.value.map((c) => [c.key, side]));
+  }
 
   /** Line diff with the server copy as the base, so additions are what Push would write. */
   const diffParts = computed<Change[]>(() => diffLines(diff.remoteContent, diff.localContent));
