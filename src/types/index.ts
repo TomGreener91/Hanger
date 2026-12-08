@@ -70,11 +70,32 @@ export interface LinkSyncResult {
   error?: string;
 }
 
+/** Which part of the working tree a change sits in. A file staged and then edited again is in both. */
+export type GitChangeArea = 'conflicted' | 'staged' | 'unstaged' | 'untracked';
+
+export interface GitChange {
+  path: string;
+  /** Path before a rename or copy. */
+  fromPath?: string;
+  area: GitChangeArea;
+  /** Porcelain status letter: M, A, D, R, C, T, U or ? (untracked). */
+  code: string;
+}
+
 export interface GitStatus {
   branch: string;
   isClean: boolean;
+  /** Distinct paths with any change, staged or not. */
   modifiedCount: number;
   remoteUrl?: string | null;
+  /** Tracking branch, e.g. origin/main; null when the branch has none. */
+  upstream?: string | null;
+  /** Commits ahead of / behind the upstream as of the last fetch. */
+  ahead?: number;
+  behind?: number;
+  changes?: GitChange[];
+  /** When this clone last fetched (FETCH_HEAD's time); null if it never has. */
+  lastFetchedAt?: string | null;
 }
 
 export interface ProjectScript {

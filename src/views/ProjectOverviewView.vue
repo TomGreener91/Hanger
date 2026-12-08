@@ -26,13 +26,8 @@
           <Trash2 class="size-3.5" />
           <span>Delete</span>
         </button>
-        <button
-          class="btn-secondary"
-          title="Refresh Git status and reload bookmarks"
-          :disabled="isLoadingGit"
-          @click="refreshAll"
-        >
-          <RefreshCw class="text-primary-fg size-3.5" :class="{ 'animate-spin': isLoadingGit }" />
+        <button class="btn-secondary" title="Reload bookmarks" @click="refreshAll">
+          <RefreshCw class="text-primary-fg size-3.5" />
           <span>Refresh</span>
         </button>
       </div>
@@ -79,102 +74,7 @@
         </div>
       </section>
 
-      <!-- Side-by-side: Bookmarks (3/5) & Git Status (2/5) -->
-      <div class="grid grid-cols-1 items-start gap-6 lg:grid-cols-5">
-        <!-- Bookmarks: 3/5 width -->
-        <div class="lg:col-span-3">
-          <ProjectBookmarks :key="`${refreshCount}-${hubStore.revision}`" :project="project" />
-        </div>
-
-        <!-- Git Repository Status: 2/5 width -->
-        <div class="lg:col-span-2">
-          <section class="card space-y-3 p-4" aria-labelledby="git-heading">
-            <div class="flex items-center justify-between">
-              <div class="flex items-center gap-2">
-                <GitBranch class="text-primary-fg size-4" />
-                <h3 id="git-heading" class="text-xs tracking-wider uppercase">Git Status</h3>
-              </div>
-              <span
-                v-if="!project.localPath"
-                class="border-border bg-surface text-text-subtle inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium"
-              >
-                <span>Remote Only</span>
-              </span>
-              <span
-                v-else-if="gitStatus.isClean"
-                class="border-success/30 bg-success/10 text-success inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium"
-              >
-                <CheckCircle2 class="size-3.5" />
-                <span>Clean</span>
-              </span>
-              <span
-                v-else
-                class="border-accent/30 bg-accent/10 text-accent-fg inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium"
-              >
-                <AlertCircle class="size-3.5" />
-                <span>
-                  {{ gitStatus.modifiedCount }} uncommitted
-                  {{ gitStatus.modifiedCount === 1 ? 'file' : 'files' }}
-                </span>
-              </span>
-            </div>
-
-            <div class="border-border/60 space-y-2.5 border-t pt-2 text-xs">
-              <!-- Origin Remote Row with 1-click Copy Button -->
-              <div
-                v-if="effectiveGitRemote"
-                class="border-border/50 bg-bg-base flex flex-col gap-2 rounded-lg border p-3"
-              >
-                <div class="text-text-muted flex items-center justify-between gap-2">
-                  <div class="flex items-center gap-1.5">
-                    <GitBranch class="text-accent-fg size-3.5" />
-                    <span class="text-xs font-medium">Origin Remote</span>
-                  </div>
-                  <button
-                    type="button"
-                    class="hover:bg-surface text-text-subtle hover:text-text-strong border-border flex shrink-0 cursor-pointer items-center gap-1 rounded border px-2 py-0.5 text-[11px] transition"
-                    :title="isCopiedGit ? 'Copied Git Origin URL!' : 'Copy Git URL'"
-                    @click="handleCopyGit"
-                  >
-                    <Check v-if="isCopiedGit" class="text-success size-3" />
-                    <Copy v-else class="size-3" />
-                    <span>{{ isCopiedGit ? 'Copied' : 'Copy' }}</span>
-                  </button>
-                </div>
-                <div
-                  class="text-text-strong min-w-0 font-mono text-[11px] break-all select-all"
-                  :title="effectiveGitRemote"
-                >
-                  {{ effectiveGitRemote }}
-                </div>
-              </div>
-
-              <!-- Branch & Local Path -->
-              <dl class="space-y-2">
-                <div
-                  class="border-border/50 bg-bg-base flex items-center justify-between rounded-lg border px-3 py-2"
-                >
-                  <dt class="text-text-muted">Current Branch</dt>
-                  <dd class="text-text-strong max-w-[180px] truncate font-mono font-medium">
-                    {{ gitStatus.branch }}
-                  </dd>
-                </div>
-                <div
-                  class="border-border/50 bg-bg-base flex items-center justify-between rounded-lg border px-3 py-2"
-                >
-                  <dt class="text-text-muted">Local Path</dt>
-                  <dd
-                    class="text-text-main max-w-[180px] truncate font-mono text-[11px]"
-                    :title="project.localPath"
-                  >
-                    {{ project.localPath || 'Not set' }}
-                  </dd>
-                </div>
-              </dl>
-            </div>
-          </section>
-        </div>
-      </div>
+      <ProjectBookmarks :key="`${refreshCount}-${hubStore.revision}`" :project="project" />
     </div>
 
     <!-- Modals -->
@@ -202,17 +102,12 @@
 </template>
 
 <script setup lang="ts">
-  import { computed, onMounted, ref, type Component } from 'vue';
+  import { computed, ref, type Component } from 'vue';
   import { useRouter } from 'vue-router';
   import {
-    AlertCircle,
-    Check,
-    CheckCircle2,
     Code,
-    Copy,
     FolderDown,
     FolderOpen,
-    GitBranch,
     Link2,
     Pencil,
     RefreshCw,
@@ -228,7 +123,7 @@
   import { useConfigStore } from '@/stores/config.store';
   import { useHubStore } from '@/stores/hub.store';
   import { useNoticeStore } from '@/stores/notice.store';
-  import type { GitStatus, ProjectEntry } from '@/types';
+  import type { ProjectEntry } from '@/types';
 
   interface LaunchAction {
     label: string;
@@ -246,9 +141,6 @@
   const noticeStore = useNoticeStore();
   const router = useRouter();
 
-  const gitStatus = ref<GitStatus>({ branch: 'loading...', isClean: true, modifiedCount: 0 });
-  const isLoadingGit = ref(false);
-  const isCopiedGit = ref(false);
   const isEditModalOpen = ref(false);
   const isCloneModalOpen = ref(false);
   const isDeleteModalOpen = ref(false);
@@ -256,7 +148,8 @@
   // Bumped by Refresh so the bookmarks panel remounts and reloads
   const refreshCount = ref(0);
 
-  const effectiveGitRemote = computed(() => gitStatus.value.remoteUrl || project.gitRemote || '');
+  // Only used to offer a clone when there is no local copy, so the registered origin is enough
+  const effectiveGitRemote = computed(() => project.gitRemote || '');
 
   const remoteSharePath = computed(
     () => `${configStore.networkRoot}\\${project.remoteFolder || project.id}`,
@@ -344,20 +237,6 @@
     ];
   });
 
-  /** Copy Git origin URL to clipboard. */
-  async function handleCopyGit() {
-    if (!effectiveGitRemote.value) return;
-    try {
-      await navigator.clipboard.writeText(effectiveGitRemote.value);
-      isCopiedGit.value = true;
-      setTimeout(() => {
-        isCopiedGit.value = false;
-      }, 1800);
-    } catch {
-      // Ignore clipboard issues
-    }
-  }
-
   /** Run a launchpad action, surfacing failures (e.g. a missing folder). */
   async function launch(run: LaunchAction['run']) {
     try {
@@ -367,34 +246,8 @@
     }
   }
 
-  /** Read the repo's branch, remote url, and uncommitted file count. */
-  async function loadGitStatus() {
-    if (!project.localPath) {
-      gitStatus.value = {
-        branch: 'No local clone',
-        isClean: true,
-        modifiedCount: 0,
-        remoteUrl: project.gitRemote || null,
-      };
-      return;
-    }
-    isLoadingGit.value = true;
-    try {
-      gitStatus.value = await portalService.getGitStatus(project.localPath);
-    } catch (err) {
-      noticeStore.showError(err, 'Could not read Git status');
-    } finally {
-      isLoadingGit.value = false;
-    }
-  }
-
-  /** Reload Git status and bookmarks. */
+  /** Reload bookmarks. */
   function refreshAll() {
     refreshCount.value++;
-    void loadGitStatus();
   }
-
-  onMounted(() => {
-    void loadGitStatus();
-  });
 </script>

@@ -1,20 +1,25 @@
 import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
-import type { FileSyncItem } from '@/types';
+import type { FileSyncItem, GitStatus } from '@/types';
 import { portalService } from '@/services/portal.service';
 import type { ProjectSyncSummary } from '@/utils/projectHealth';
 import { isLinkedProject, summariseFiles } from '@/utils/projectHealth';
 import { useConfigStore } from './config.store';
 import { useNoticeStore } from './notice.store';
 
+/** Git scans run locally, so a few can run at once; the share scan stays one at a time. */
+const GIT_SCAN_CONCURRENCY = 4;
+
 /**
- * Sync state of every linked project, for the sidebar dots and the Projects page. Scans run on demand
- * (startup, Check All, or after a sync) rather than on focus, so the share isn't scanned per alt-tab.
+ * Sync and git state of every linked project, for the sidebar and the Projects page. Scans run on
+ * demand (startup, Check All, after a sync) rather than on focus, so the share isn't scanned per
+ * alt-tab; only the open project's git status refreshes on focus.
  */
 export const useProjectStatusStore = defineStore('projectStatus', () => {
   const summaries = ref<Record<string, ProjectSyncSummary>>({});
   const checkingIds = ref<string[]>([]);
   const isBulkRunning = ref(false);
+  const gitStatuses = ref<Record<string, GitStatus>>({});
 
   const isChecking = (projectId: string) => checkingIds.value.includes(projectId);
 
@@ -32,8 +37,42 @@ export const useProjectStatusStore = defineStore('projectStatus', () => {
     summaries.value = { ...summaries.value, [projectId]: summariseFiles(files) };
   }
 
-  /** Scan one linked project; a failure is kept on the summary rather than raised as a notice. */
+  function gitStatusFor(projectId: string): GitStatus | null {
+    return gitStatuses.value[projectId] ?? null;
+  }
+
+  /** Record a git status read elsewhere (the Git tab), so the sidebar matches it. */
+  function recordGit(projectId: string, status: GitStatus) {
+    gitStatuses.value = { ...gitStatuses.value, [projectId]: status };
+  }
+
+  /** Read one clone's git status; failures (no git, not a repo) just leave no indicator. */
+  async function checkGit(projectId: string) {
+    const project = useConfigStore().findProject(projectId);
+    if (!project || !isLinkedProject(project)) return;
+    try {
+      recordGit(projectId, await portalService.getGitStatus(project.localPath));
+    } catch {
+      const { [projectId]: _dropped, ...rest } = gitStatuses.value;
+      gitStatuses.value = rest;
+    }
+  }
+
+  /** Git status for many clones, a few at a time. */
+  async function checkAllGit(projectIds: string[]) {
+    const queue = [...projectIds];
+    const worker = async () => {
+      for (let id = queue.shift(); id !== undefined; id = queue.shift()) await checkGit(id);
+    };
+    await Promise.all(Array.from({ length: GIT_SCAN_CONCURRENCY }, worker));
+  }
+
+  /** Scan one linked project's secrets and git; a failure is kept on the summary, not raised. */
   async function check(projectId: string) {
+    await Promise.all([checkSecrets(projectId), checkGit(projectId)]);
+  }
+
+  async function checkSecrets(projectId: string) {
     if (isChecking(projectId)) return;
     checkingIds.value = [...checkingIds.value, projectId];
     try {
@@ -56,14 +95,22 @@ export const useProjectStatusStore = defineStore('projectStatus', () => {
     }
   }
 
-  /** Scan the given projects (default: every linked one) one at a time, to go easy on the share. */
+  /**
+   * Check the given projects (default: every linked one). Share scans go one at a time to go easy
+   * on the share, while the local git scans run alongside them.
+   */
   async function checkAll(projectIds?: string[]) {
     const configStore = useConfigStore();
     const ids =
       projectIds ?? configStore.projects.filter(isLinkedProject).map((project) => project.id);
     isBulkRunning.value = true;
     try {
-      for (const id of ids) await check(id);
+      await Promise.all([
+        (async () => {
+          for (const id of ids) await checkSecrets(id);
+        })(),
+        checkAllGit(ids),
+      ]);
     } finally {
       isBulkRunning.value = false;
     }
@@ -115,6 +162,10 @@ export const useProjectStatusStore = defineStore('projectStatus', () => {
     isChecking,
     summaryFor,
     recordScan,
+    gitStatuses,
+    gitStatusFor,
+    recordGit,
+    checkGit,
     check,
     checkAll,
     syncProjects,

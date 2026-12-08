@@ -46,6 +46,7 @@ import {
   installUpdate,
 } from './lib/updater';
 import { guardWrite } from './lib/writeGuard';
+import { parseGitStatus } from '../src/utils/gitStatus';
 
 /** IPC arguments are only typed at compile time; check them at the boundary. */
 function requireString(value: unknown, name: string): string {
@@ -135,19 +136,44 @@ async function openTerminal(localPath: unknown): Promise<boolean> {
   return true;
 }
 
-/** Current branch, remote URL and uncommitted file count for a repo folder. */
+/** When the clone last fetched, from FETCH_HEAD's mtime; null if it never has. */
+async function lastFetchedAt(localPath: string): Promise<string | null> {
+  const fetchHeadAt = async (gitDir: string) =>
+    (await fs.promises.stat(path.join(gitDir, 'FETCH_HEAD')).catch(() => null))?.mtime ?? null;
+  // Plain clones keep it in .git/; worktrees and submodules need git to say where their dir is
+  let mtime = await fetchHeadAt(path.join(localPath, '.git'));
+  if (!mtime) {
+    const gitDir = await gitOutput(['rev-parse', '--absolute-git-dir'], localPath);
+    if (gitDir) mtime = await fetchHeadAt(gitDir);
+  }
+  return mtime ? mtime.toISOString() : null;
+}
+
+/**
+ * Branch, upstream drift, changed files and remote URL for a repo folder. `status --porcelain=v2`
+ * covers everything but the remote in one local call, so scanning many clones stays cheap.
+ */
 async function getGitStatus(localPath: unknown): Promise<GitStatus> {
   if (!localPath || typeof localPath !== 'string' || !path.isAbsolute(localPath)) {
     return { branch: 'No local clone', isClean: true, modifiedCount: 0, remoteUrl: null };
   }
-  const branch = await gitOutput(['rev-parse', '--abbrev-ref', 'HEAD'], localPath);
-  if (branch === null) {
+  const [status, remoteUrl, fetchedAt] = await Promise.all([
+    gitOutput(['status', '--porcelain=v2', '--branch', '-z'], localPath),
+    gitOutput(['config', '--get', 'remote.origin.url'], localPath),
+    lastFetchedAt(localPath),
+  ]);
+  if (status === null) {
     return { branch: 'Not a Git Repo', isClean: true, modifiedCount: 0, remoteUrl: null };
   }
-  const status = await gitOutput(['status', '--porcelain'], localPath);
-  const modifiedCount = status ? status.split('\n').filter((l) => l.trim()).length : 0;
-  const remoteUrl = await gitOutput(['config', '--get', 'remote.origin.url'], localPath);
-  return { branch, isClean: modifiedCount === 0, modifiedCount, remoteUrl };
+  return { ...parseGitStatus(status), remoteUrl, lastFetchedAt: fetchedAt };
+}
+
+/** `git fetch --prune` in a registered clone (network), then its refreshed status. */
+async function gitFetch(localPath: unknown): Promise<GitStatus> {
+  const dir = await requireProjectFolder(localPath);
+  const result = await runFile('git', ['fetch', '--prune'], dir);
+  if (!result.ok) throw new Error(result.stderr.trim() || result.message || 'git fetch failed');
+  return getGitStatus(dir);
 }
 
 /** npm scripts declared in a registered project's package.json. */
@@ -371,6 +397,7 @@ export function registerIpcHandlers(getWindow: () => BrowserWindow | null): void
   });
 
   ipcMain.handle('project:get-git-status', (_, localPath: unknown) => getGitStatus(localPath));
+  ipcMain.handle('project:git-fetch', (_, localPath: unknown) => gitFetch(localPath));
   ipcMain.handle('project:get-scripts', (_, localPath: unknown) => getScripts(localPath));
   ipcMain.handle('project:get-readme', (_, localPath: unknown) => getReadme(localPath));
 

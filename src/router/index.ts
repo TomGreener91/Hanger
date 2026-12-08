@@ -14,6 +14,11 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/views/ProjectOverviewView.vue'),
       },
       {
+        path: 'git',
+        name: 'project-git',
+        component: () => import('@/views/ProjectGitView.vue'),
+      },
+      {
         path: 'secrets',
         name: 'project-secrets',
         component: () => import('@/views/ProjectSecretsView.vue'),

@@ -77,6 +77,8 @@ export const api = {
   openUrl: (url: string): Promise<boolean> => ipcRenderer.invoke('project:open-url', url),
   getGitStatus: (localPath: string): Promise<GitStatus> =>
     ipcRenderer.invoke('project:get-git-status', localPath),
+  gitFetch: (localPath: string): Promise<GitStatus> =>
+    ipcRenderer.invoke('project:git-fetch', localPath),
   getScripts: (localPath: string): Promise<ProjectScript[]> =>
     ipcRenderer.invoke('project:get-scripts', localPath),
   getReadme: (localPath: string): Promise<string> =>

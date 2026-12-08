@@ -23,6 +23,7 @@
   --color-brand-green: #05e560;
   --color-brand-amber: #fbbf24;
   --color-brand-red: #f87171;
+  --color-brand-sky: #38bdf8;
 
   /* Semantic / Generic Colors */
   --color-primary: var(--color-brand-indigo);
@@ -34,6 +35,9 @@
   --color-success: var(--color-brand-green);
   --color-warning: var(--color-brand-amber);
   --color-danger: var(--color-brand-red);
+
+  /* Uncommitted or unpulled git work; its own hue so it never reads as a secrets-sync state */
+  --color-git: var(--color-brand-sky);
 
   /* Layout Colors */
   --color-bg-base: var(--color-brand-navy-900);

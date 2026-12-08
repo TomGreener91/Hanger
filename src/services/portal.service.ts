@@ -18,6 +18,8 @@ import type {
 } from '@/types';
 import { logger } from '@/utils/logger';
 import {
+  mockGitFetch,
+  mockGitStatus,
   mockState,
   mockSyncFile,
   mockTrackSecretFile,
@@ -181,9 +183,12 @@ export const portalService = {
 
   /** Current branch and uncommitted file count. */
   getGitStatus(localPath: string): Promise<GitStatus> {
-    return ipc
-      ? ipc.getGitStatus(localPath)
-      : Promise.resolve({ branch: 'main', isClean: true, modifiedCount: 0 });
+    return ipc ? ipc.getGitStatus(localPath) : Promise.resolve(mockGitStatus(localPath));
+  },
+
+  /** Fetch from origin (network), then return the refreshed status. */
+  gitFetch(localPath: string): Promise<GitStatus> {
+    return ipc ? ipc.gitFetch(localPath) : Promise.resolve(mockGitFetch(localPath));
   },
 
   /** npm scripts from a project's package.json. */

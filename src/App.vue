@@ -73,6 +73,10 @@
     if (Date.now() - lastFocusRefresh < FOCUS_REFRESH_MS) return;
     lastFocusRefresh = Date.now();
     void configStore.refresh();
+    // Commits and edits made in the IDE show up when you switch back; other clones wait for Check All
+    if (typeof route.params.projectId === 'string') {
+      void useProjectStatusStore().checkGit(route.params.projectId);
+    }
     if (route.name === 'project-secrets' && !secretsStore.isSyncing && !secretsStore.isLoading) {
       void secretsStore.refresh();
     }

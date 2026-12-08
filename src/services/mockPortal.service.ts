@@ -2,6 +2,8 @@ import type {
   AppConfig,
   FileSyncItem,
   FileSyncResult,
+  GitChange,
+  GitStatus,
   ProjectEntry,
   ProjectLink,
   SecretResolution,
@@ -402,4 +404,71 @@ export function mockSyncFile(
   Object.assign(contents, { local: merged, remote: merged, base: merged });
   markMockSynced(item);
   return { success: true, action };
+}
+
+/** Sample working trees for the preview; every other clone is clean on main. */
+const MOCK_GIT: Record<string, Partial<GitStatus>> = {
+  'billing-platform': {
+    branch: 'feature/invoice-export',
+    upstream: 'origin/feature/invoice-export',
+    ahead: 1,
+    changes: [
+      { path: 'apps/api/src/invoices/export.ts', area: 'staged', code: 'M' },
+      { path: 'apps/api/src/invoices/export.ts', area: 'unstaged', code: 'M' },
+      { path: 'apps/api/src/invoices/csv.ts', area: 'staged', code: 'A' },
+      {
+        path: 'apps/frontend/src/pages/Invoices.vue',
+        fromPath: 'apps/frontend/src/pages/Billing.vue',
+        area: 'staged',
+        code: 'R',
+      },
+      { path: 'apps/frontend/src/legacy/pdf.ts', area: 'unstaged', code: 'D' },
+      { path: 'docs/invoice-export.md', area: 'untracked', code: '?' },
+    ],
+  },
+  'customer-portal': { upstream: 'origin/main', behind: 3 },
+  'design-system': {
+    branch: 'chore/tokens',
+    upstream: 'origin/chore/tokens',
+    changes: [
+      { path: 'src/tokens/colors.css', area: 'unstaged', code: 'M' },
+      { path: 'src/components/Button.vue', area: 'conflicted', code: 'U' },
+    ],
+  },
+  'order-service': {
+    upstream: 'origin/main',
+    changes: [{ path: 'scripts/seed-orders.ts', area: 'untracked', code: '?' }],
+  },
+};
+
+/** When each preview clone last fetched; a fetch in the preview resets it to now. */
+const mockFetchedAt: Record<string, string> = {};
+
+const projectIdForPath = (localPath: string) =>
+  mockState.config.projects.find((p) => p.localPath === localPath)?.id ?? '';
+
+/** Git status for a preview clone, shaped like the desktop app's porcelain scan. */
+export function mockGitStatus(localPath: string): GitStatus {
+  const projectId = projectIdForPath(localPath);
+  const sample = MOCK_GIT[projectId] ?? {};
+  const changes: GitChange[] = sample.changes ?? [];
+  const modifiedCount = new Set(changes.map((c) => c.path)).size;
+  return {
+    branch: 'main',
+    upstream: 'origin/main',
+    ahead: 0,
+    behind: 0,
+    remoteUrl: `https://dev.azure.com/team/projects/_git/${projectId || 'repo'}`,
+    lastFetchedAt: mockFetchedAt[projectId] ?? minutesAgo(60 * 3),
+    ...sample,
+    changes,
+    modifiedCount,
+    isClean: modifiedCount === 0,
+  };
+}
+
+/** Preview fetch: brings remote-tracking refs up to date, so nothing new arrives. */
+export function mockGitFetch(localPath: string): GitStatus {
+  mockFetchedAt[projectIdForPath(localPath)] = new Date().toISOString();
+  return mockGitStatus(localPath);
 }

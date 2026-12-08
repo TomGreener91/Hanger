@@ -86,7 +86,7 @@
               class="nav-item py-1.5"
               :class="item.id === project?.id ? 'nav-item-active' : 'nav-item-idle'"
               :aria-current="item.id === project?.id ? 'true' : undefined"
-              :title="badgeFor(item).title"
+              :title="rowTitle(item)"
             >
               <span
                 class="size-2 shrink-0 rounded-full"
@@ -98,6 +98,10 @@
               />
               <span class="min-w-0 flex-1 truncate">{{ item.name }}</span>
               <span class="sr-only">{{ badgeFor(item).label }}</span>
+              <template v-if="gitNeedsAttention(statusStore.gitStatusFor(item.id))">
+                <GitBranch class="text-git size-3 shrink-0" aria-hidden="true" />
+                <span class="sr-only">Git: {{ gitSummary(item) }}</span>
+              </template>
               <span
                 v-if="(statusStore.summaryFor(item.id)?.outOfSync ?? 0) > 0"
                 class="text-text-subtle font-mono text-[10px]"
@@ -130,6 +134,17 @@
                     class="text-warning size-3"
                     aria-label="Needs a local clone"
                   />
+                  <template v-else-if="tabIndicator(tab.routeName, item)">
+                    <span
+                      class="font-mono text-[10px]"
+                      :class="tabIndicator(tab.routeName, item)?.textClass"
+                      :title="tabIndicator(tab.routeName, item)?.label"
+                      aria-hidden="true"
+                    >
+                      {{ tabIndicator(tab.routeName, item)?.text }}
+                    </span>
+                    <span class="sr-only">{{ tabIndicator(tab.routeName, item)?.label }}</span>
+                  </template>
                 </RouterLink>
               </li>
               <li>
@@ -210,6 +225,7 @@
     BookOpen,
     Boxes,
     ChevronDown,
+    GitBranch,
     LayoutDashboard,
     LayoutGrid,
     Plus,
@@ -225,11 +241,13 @@
   import { useProjectStatusStore } from '@/stores/projectStatus.store';
   import { useUiStore } from '@/stores/ui.store';
   import type { ProjectEntry } from '@/types';
+  import { describeGitStatus, gitNeedsAttention } from '@/utils/gitStatus';
   import { healthBadge, isLinkedProject } from '@/utils/projectHealth';
 
   // Every tab is always shown; ones that need a clone explain how to get one
   const TABS = [
     { routeName: 'project-overview', label: 'Overview', icon: LayoutDashboard, needsClone: false },
+    { routeName: 'project-git', label: 'Git', icon: GitBranch, needsClone: true },
     { routeName: 'project-secrets', label: 'Secrets', icon: Boxes, needsClone: true },
     { routeName: 'project-scripts', label: 'Scripts', icon: Terminal, needsClone: true },
     { routeName: 'project-docs', label: 'Docs', icon: BookOpen, needsClone: true },
@@ -266,17 +284,13 @@
     canExpand?: boolean;
   }
 
-  /**
-   * The clones opened most recently on this machine, topped up by name when fewer were opened.
-   * Listed by name, not recency, so a project doesn't jump to the top under the cursor when clicked.
-   */
+  /** The clones opened most recently on this machine, newest first, topped up by name. */
   function recentClones(linked: ProjectEntry[]): ProjectEntry[] {
     const rank = new Map(uiStore.recentProjectIds.map((id, index) => [id, index]));
     const recencyOf = (p: ProjectEntry) => rank.get(p.id) ?? Number.MAX_SAFE_INTEGER;
     return [...linked]
       .sort((a, b) => recencyOf(a) - recencyOf(b) || byName(a, b))
-      .slice(0, RECENT_LIMIT)
-      .sort(byName);
+      .slice(0, RECENT_LIMIT);
   }
 
   /**
@@ -325,4 +339,56 @@
   const isAllProjectsActive = computed(() => route.name === 'projects' && !isBrowsingTeam.value);
 
   const badgeFor = (item: ProjectEntry) => healthBadge(item, statusStore.summaryFor(item.id));
+
+  function gitSummary(item: ProjectEntry): string {
+    const git = statusStore.gitStatusFor(item.id);
+    return git ? describeGitStatus(git) : '';
+  }
+
+  /** Secrets state, plus git state when there is git work, for the row's tooltip. */
+  function rowTitle(item: ProjectEntry): string {
+    const git = statusStore.gitStatusFor(item.id);
+    const secrets = badgeFor(item).title;
+    return gitNeedsAttention(git)
+      ? `${secrets}
+Git: ${gitSummary(item)}`
+      : secrets;
+  }
+
+  interface TabIndicator {
+    text: string;
+    label: string;
+    textClass: string;
+  }
+
+  /** A count beside a tab when it has something waiting: files to sync, or git work. */
+  function tabIndicator(routeName: string, item: ProjectEntry): TabIndicator | null {
+    if (routeName === 'project-secrets') {
+      const outOfSync = statusStore.summaryFor(item.id)?.outOfSync ?? 0;
+      if (!outOfSync) return null;
+      return {
+        text: String(outOfSync),
+        label: `${outOfSync} ${outOfSync === 1 ? 'file' : 'files'} to sync`,
+        textClass: 'text-warning',
+      };
+    }
+    if (routeName === 'project-git') {
+      const git = statusStore.gitStatusFor(item.id);
+      if (git?.modifiedCount) {
+        return {
+          text: String(git.modifiedCount),
+          label: `${git.modifiedCount} uncommitted ${git.modifiedCount === 1 ? 'file' : 'files'}`,
+          textClass: 'text-git',
+        };
+      }
+      if (git?.behind) {
+        return {
+          text: `↓${git.behind}`,
+          label: `${git.behind} ${git.behind === 1 ? 'commit' : 'commits'} to pull`,
+          textClass: 'text-git',
+        };
+      }
+    }
+    return null;
+  }
 </script>
