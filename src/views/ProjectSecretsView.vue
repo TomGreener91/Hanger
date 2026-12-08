@@ -3,7 +3,6 @@
     <header class="page-header">
       <div>
         <div class="flex items-center gap-2">
-          <Boxes class="text-primary-fg size-5" />
           <h2>Secrets Management</h2>
         </div>
         <p class="page-subtitle">

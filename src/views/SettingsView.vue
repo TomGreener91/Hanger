@@ -3,7 +3,6 @@
     <header class="page-header">
       <div>
         <div class="flex items-center gap-2">
-          <Settings class="text-primary-fg size-5" />
           <h2>Settings</h2>
         </div>
         <p class="page-subtitle">Saved on this machine only</p>
@@ -130,7 +129,6 @@
     RefreshCw,
     RotateCw,
     ScrollText,
-    Settings,
   } from '@lucide/vue';
   import { portalService } from '@/services/portal.service';
   import { useConfigStore } from '@/stores/config.store';

@@ -40,12 +40,12 @@ typography:
     lineHeight: 1.43
   body:
     fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
-    fontSize: '0.75rem'
+    fontSize: '0.8125rem'
     fontWeight: 400
     lineHeight: 1.33
   label:
     fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
-    fontSize: '0.75rem'
+    fontSize: '0.8125rem'
     fontWeight: 600
     lineHeight: 1.33
     letterSpacing: '0.05em'
@@ -56,7 +56,7 @@ typography:
     lineHeight: 1.4
   mono:
     fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace"
-    fontSize: '0.75rem'
+    fontSize: '0.8125rem'
     fontWeight: 400
     lineHeight: 1.33
 rounded:
@@ -134,13 +134,13 @@ components:
 
 Hangar is a quiet, dark workshop. The shell is layered navy, like a hangar after hours, and colour arrives only where something needs attention. The indigo-to-violet gradient is the floodlight: it marks the brand and the main action. Status colours report the state of a file, and almost everything else stays navy and mist.
 
-The app is dense on purpose. Developers come to it between other tools, so text runs small (12px body) and panels sit edge to edge under one fixed top bar and sidebar. Paths, keys and values are shown in monospace so they can be read and copied exactly. The system is dark only, and a site-wide redesign is deferred (see PRODUCT.md). Until then this file records the incumbent system, and new work should extend it rather than restyle it.
+The app is dense on purpose. Developers come to it between other tools, so text runs small (13px body) and panels sit edge to edge beside one full-height sidebar. Paths, keys and values are shown in monospace so they can be read and copied exactly. The system is dark only, and a site-wide redesign is deferred (see PRODUCT.md). Until then this file records the incumbent system, and new work should extend it rather than restyle it.
 
 **Key Characteristics:**
 
 - Dark only: five navy steps from console black to hover navy carry all the depth.
 - One brand gradient (indigo to violet), saved for the mark and primary actions.
-- Compact type: system sans at 12px for body, and monospace for anything the user might copy.
+- Compact type: system sans at 13px for body, and monospace for anything the user might copy.
 - Status is colour-coded and always has a text label.
 - Gently rounded corners (8px on controls, 12px on cards) with hairline navy borders.
 
@@ -167,7 +167,7 @@ A cold, low-light navy field with two saturated brand hues and a small set of st
 ### Neutral
 
 - **Console Black** (bg-console): the script console and code blocks, the deepest well in the app.
-- **Night Navy** (bg-base): the app background, top bar, sidebar and text-input fill.
+- **Night Navy** (bg-base): the app background, sidebar and text-input fill.
 - **Deep Navy** (bg-subtle): dialog headers and secondary bands that sit one step above the base.
 - **Panel Navy** (surface): cards, the active nav item and secondary buttons.
 - **Lifted Navy** (surface-hover): the hover state of anything on a surface.
@@ -181,7 +181,7 @@ A cold, low-light navy field with two saturated brand hues and a small set of st
 
 **The Glow-For-Text Rule.** Hangar Indigo and Signal Violet are fills only. Any text, icon or focus ring in those hues uses the glow variant (primary-fg, accent-fg), which passes AA on every navy surface.
 
-**The Floodlight Rule.** The indigo-to-violet gradient belongs to the brand mark and primary-action buttons. It is never a background for cards, headers or page sections.
+**The Floodlight Rule.** The indigo-to-violet gradient belongs to the brand mark and to one primary-action button per screen (or dialog); repeated or always-visible actions such as Sync Hub use the secondary style. It is never a background for cards, headers or page sections.
 
 **The Status Vocabulary Rule.** Sync state colours are fixed: green means in sync, amber means both changed, violet means local is ahead (push), indigo means the server is ahead (pull), and mist means missing locally. A status is always a coloured badge or dot plus a text label, never colour alone.
 
@@ -198,10 +198,10 @@ A cold, low-light navy field with two saturated brand hues and a small set of st
 - **Headline** (700, 20px, 1.4, tight tracking): page titles in page headers.
 - **Title** (700, 18px, 1.56, slightly wide tracking): section headings inside a page.
 - **Title Small** (600, 14px, 1.43): card titles, dialog titles and the brand wordmark.
-- **Body** (400, 12px, 1.33): nearly all UI text, including buttons, inputs, nav items and table rows.
-- **Label** (600, 12px, 0.05em tracking, uppercase): section labels over groups of controls.
+- **Body** (400, 13px, 1.4): nearly all UI text, including buttons, inputs, nav items and table rows.
+- **Label** (600, 13px, 0.05em tracking, uppercase): section labels over groups of controls.
 - **Badge** (500, 10px): status and type badges only.
-- **Mono** (400, 12px): file paths under page titles, variable keys and values, the console.
+- **Mono** (400, 13px): file paths under page titles, variable keys and values, the console.
 
 ### Named Rules
 
@@ -209,9 +209,9 @@ A cold, low-light navy field with two saturated brand hues and a small set of st
 
 ## Layout
 
-The window is a fixed shell (minimum 900×600, default 1200×800). A 52px top bar holds the brand tile, the breadcrumb and global actions. Inside a project, a 224px sidebar holds the section nav, and the content pane fills the rest. The page body never scrolls; each pane scrolls on its own with a thin 6px scrollbar.
+The window is a fixed shell (minimum 900×600, default 1200×800). There is no top bar. A full-height 240px sidebar holds the brand row (52px), All Projects with a needs-sync count, every project grouped into "On this computer" and "Team only" (collapsible, each with a status dot), the open project's section tabs nested under it, New Project, and Settings with the version at the foot. The content pane fills the rest. The page body never scrolls; each pane scrolls on its own with a thin 6px scrollbar.
 
-Pages open with a header band (24px padding, hairline bottom border) holding the title and a monospace path subtitle on the left and actions on the right. Spacing follows a 4px base: 4 and 8px inside controls, 12px between related items, 16px between groups and 24px for page padding. Dialogs are centred, capped at 85% of the viewport height, and scroll internally.
+Pages open with a header band (16px × 24px padding, hairline bottom border) holding the title and a monospace path subtitle on the left and actions on the right; no icon tile or underline beside the title. The Projects page title carries a count pill, and its toolbar groups related controls in bordered strips (filters, sync-all status, layout, grouping, Select). Spacing follows a 4px base: 4 and 8px inside controls, 12px between related items, 16px between groups and 24px for page padding. Dialogs are centred, capped at 85% of the viewport height, and scroll internally.
 
 ## Elevation & Depth
 
@@ -270,7 +270,7 @@ Compact and confident. Every variant shares the base: 8px radius, 12px semibold 
 
 ### Brand Mark
 
-The 24px gradient tile in the top bar holds the small cut of the Hangar mark in white, next to the wordmark "Hangar" (14px bold, tight tracking). The masters are `public/icon.svg` (48px and up) and `public/icon-small.svg` (16–32px). The tile and the app icon use the same indigo-to-violet gradient as the primary button.
+The 24px gradient tile at the top of the sidebar holds the small cut of the Hangar mark in white, next to the wordmark "Hangar" (14px bold, tight tracking). The masters are `public/icon.svg` (48px and up) and `public/icon-small.svg` (16–32px). The tile and the app icon use the same indigo-to-violet gradient as the primary button.
 
 ### Dialogs
 

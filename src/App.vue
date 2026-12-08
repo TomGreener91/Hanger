@@ -1,10 +1,8 @@
 <template>
-  <div class="flex h-screen w-screen flex-col overflow-hidden">
-    <AppNavbar />
-    <NoticeBanner />
-
-    <div class="flex flex-1 overflow-hidden">
-      <ProjectSidebar />
+  <div class="flex h-screen w-screen overflow-hidden">
+    <ProjectSidebar />
+    <div class="flex min-w-0 flex-1 flex-col overflow-hidden">
+      <NoticeBanner />
       <RouterView />
     </div>
 
@@ -17,7 +15,6 @@
 <script setup lang="ts">
   import { defineAsyncComponent, onBeforeUnmount, onMounted } from 'vue';
   import { useRoute, useRouter } from 'vue-router';
-  import AppNavbar from '@/components/AppNavbar.vue';
   import NoticeBanner from '@/components/NoticeBanner.vue';
   import ProjectSidebar from '@/components/ProjectSidebar.vue';
   import HubConflictModal from '@/components/HubConflictModal.vue';
@@ -25,6 +22,7 @@
   import { useConfigStore } from '@/stores/config.store';
   import { useSecretsStore } from '@/stores/secrets.store';
   import { useHubStore } from '@/stores/hub.store';
+  import { useProjectStatusStore } from '@/stores/projectStatus.store';
   import { useUiStore } from '@/stores/ui.store';
 
   // Loaded on first use so the diff library stays out of the startup bundle
@@ -45,6 +43,8 @@
       await router.replace({ name: 'settings' });
       return;
     }
+    // One scan per linked project at startup fills the sidebar dots; later checks are on demand
+    void useProjectStatusStore().checkAll();
     if (configStore.projects.length === 1 && route.name === 'projects') {
       await router.replace({
         name: 'project-overview',

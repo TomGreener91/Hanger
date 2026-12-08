@@ -3,7 +3,6 @@
     <header class="page-header">
       <div>
         <div class="flex items-center gap-2">
-          <Terminal class="text-primary-fg size-5" />
           <h2>Project Run Scripts</h2>
         </div>
         <p class="text-text-muted mt-1 text-xs">
@@ -160,17 +159,7 @@
 
 <script setup lang="ts">
   import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue';
-  import {
-    ArrowDown,
-    Check,
-    Copy,
-    FileCode2,
-    Play,
-    RefreshCw,
-    Square,
-    Terminal,
-    Trash2,
-  } from '@lucide/vue';
+  import { ArrowDown, Check, Copy, FileCode2, Play, RefreshCw, Square, Trash2 } from '@lucide/vue';
   import LocalRepoRequired from '@/components/LocalRepoRequired.vue';
   import { portalService } from '@/services/portal.service';
   import { useNoticeStore } from '@/stores/notice.store';

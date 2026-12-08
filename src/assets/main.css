@@ -50,6 +50,11 @@
   --color-text-muted: color-mix(in oklab, var(--color-brand-mist) 70%, transparent);
   --color-text-subtle: color-mix(in oklab, var(--color-brand-mist) 68%, transparent);
   --font-sans: -apple-system, blinkmacsystemfont, 'Segoe UI', roboto, helvetica, arial, sans-serif;
+
+  /* Body text: 13px (Tailwind's default text-xs is 12px), still dense but easier to read */
+  --text-xs: 0.8125rem;
+  /* stylelint-disable-next-line custom-property-pattern -- Tailwind's own token name */
+  --text-xs--line-height: 1.4;
 }
 
 @layer base {
@@ -135,12 +140,25 @@
     @apply border-border bg-surface rounded-xl border;
   }
 
+  /* A bordered strip of related toolbar controls (filters, bulk actions, view toggles) */
+  .toolbar-group {
+    @apply border-border bg-surface flex shrink-0 items-center rounded-lg border p-0.5;
+  }
+
+  .toolbar-btn {
+    @apply text-text-muted hover:text-text-strong focus-visible:ring-primary-fg flex cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .toolbar-btn-active {
+    @apply bg-bg-base text-text-strong shadow-xs;
+  }
+
   .input {
     @apply border-border-strong bg-bg-base text-text-strong placeholder:text-text-subtle focus:border-primary focus:ring-primary-fg w-full rounded-lg border px-3 py-2 text-xs focus:ring-1 focus:outline-none;
   }
 
   .page-header {
-    @apply border-border flex shrink-0 items-center justify-between border-b p-6;
+    @apply border-border flex shrink-0 items-center justify-between border-b px-6 py-4;
   }
 
   .page-subtitle {

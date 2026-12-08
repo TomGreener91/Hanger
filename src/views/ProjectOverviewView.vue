@@ -3,7 +3,6 @@
     <header class="page-header">
       <div>
         <div class="flex items-center gap-2">
-          <LayoutDashboard class="text-primary-fg size-5" />
           <h2>{{ project.name }}</h2>
         </div>
         <p class="page-subtitle">
@@ -214,7 +213,6 @@
     FolderDown,
     FolderOpen,
     GitBranch,
-    LayoutDashboard,
     Link2,
     Pencil,
     RefreshCw,

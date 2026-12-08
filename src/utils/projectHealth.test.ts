@@ -1,0 +1,50 @@
+import { describe, expect, it } from 'vitest';
+import type { FileSyncItem, ProjectEntry, SyncStatus } from '../types/index.ts';
+import { healthBadge, summariseFiles } from './projectHealth.ts';
+
+const file = (status: SyncStatus): FileSyncItem => ({
+  relativePath: `${status}.env`,
+  localExists: true,
+  remoteExists: true,
+  status,
+});
+
+const linked: ProjectEntry = { id: 'a', name: 'A', localPath: 'C:\\a' };
+const remoteOnly: ProjectEntry = { id: 'b', name: 'B', localPath: '', isRemoteOnly: true };
+
+describe('summariseFiles', () => {
+  it('is in sync when every file is', () => {
+    expect(summariseFiles([file('IN_SYNC'), file('IN_SYNC')])).toMatchObject({
+      health: 'in-sync',
+      fileCount: 2,
+      outOfSync: 0,
+    });
+  });
+
+  it('lets the worst file decide: conflict over push over pull', () => {
+    expect(summariseFiles([file('REMOTE_AHEAD'), file('LOCAL_ONLY')]).health).toBe('push');
+    expect(summariseFiles([file('REMOTE_ONLY')]).health).toBe('pull');
+    expect(
+      summariseFiles([file('CONFLICT'), file('LOCAL_AHEAD'), file('REMOTE_AHEAD')]),
+    ).toMatchObject({ health: 'conflict', conflicts: 1, outOfSync: 3 });
+  });
+
+  it('treats a project with no tracked files as in sync', () => {
+    expect(summariseFiles([])).toMatchObject({ health: 'in-sync', fileCount: 0 });
+  });
+});
+
+describe('healthBadge', () => {
+  it('labels projects not cloned here without needing a scan', () => {
+    expect(healthBadge(remoteOnly, null).label).toBe('Not cloned here');
+  });
+
+  it('labels a linked project that has not been scanned', () => {
+    expect(healthBadge(linked, null).label).toBe('Not checked');
+  });
+
+  it('always pairs the colour with a text label', () => {
+    const badge = healthBadge(linked, summariseFiles([file('CONFLICT')]));
+    expect(badge).toMatchObject({ dotClass: 'bg-warning', label: '1 both changed' });
+  });
+});

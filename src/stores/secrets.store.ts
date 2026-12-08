@@ -3,6 +3,7 @@ import { defineStore } from 'pinia';
 import type { FileSyncItem, SecretConflict, SecretResolution, SyncDirection } from '@/types';
 import { portalService } from '@/services/portal.service';
 import { useNoticeStore } from './notice.store';
+import { useProjectStatusStore } from './projectStatus.store';
 
 export interface OpenDiff {
   filePath: string;
@@ -34,6 +35,7 @@ export const useSecretsStore = defineStore('secrets', () => {
       const res = await portalService.scanProject(targetProjectId);
       // Ignore a slow scan that finishes after the user switched projects
       if (targetProjectId === projectId.value) files.value = res.files;
+      useProjectStatusStore().recordScan(targetProjectId, res.files);
     } catch (err) {
       useNoticeStore().showError(err, 'Could not scan project files');
     } finally {

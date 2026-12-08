@@ -1,16 +1,20 @@
 <template>
-  <main class="flex flex-1 flex-col overflow-y-auto p-8">
-    <div class="mb-6 flex items-center gap-3">
+  <main class="flex flex-1 flex-col overflow-y-auto px-8 pt-6 pb-8">
+    <header class="border-border mb-5 flex items-center gap-2.5 border-b pb-4">
+      <h1>Projects</h1>
       <span
-        class="from-primary to-accent shadow-primary/30 flex size-8 items-center justify-center rounded-lg bg-linear-to-br text-white shadow-md"
+        class="border-border bg-surface text-text-main rounded-full border px-2 py-px font-mono text-[11px]"
       >
-        <FolderGit2 class="size-5" />
+        {{ configStore.projects.length }}
       </span>
-      <h1 class="border-primary border-b-2 pb-0.5">Projects</h1>
-    </div>
+      <button class="btn-primary ms-auto" @click="uiStore.isAddProjectOpen = true">
+        <FolderPlus class="size-3.5" />
+        <span>New Project</span>
+      </button>
+    </header>
 
-    <div class="mb-6 flex items-center justify-between gap-4">
-      <div class="relative max-w-lg flex-1">
+    <div class="mb-3 flex flex-wrap items-center gap-3">
+      <div class="relative max-w-sm min-w-48 flex-1">
         <Search class="text-text-subtle absolute start-3 top-2.5 size-3.5" aria-hidden="true" />
         <input
           v-model="searchQuery"
@@ -20,21 +24,14 @@
           class="input bg-surface ps-9"
         />
       </div>
-      <div
-        class="border-border bg-surface flex shrink-0 rounded-lg border p-0.5"
-        role="group"
-        aria-label="Filter by link status"
-      >
+
+      <div class="toolbar-group" role="group" aria-label="Filter by link status">
         <button
           v-for="option in LINK_FILTERS"
           :key="option.value"
           type="button"
-          class="focus-visible:ring-primary-fg flex cursor-pointer items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium transition focus-visible:ring-2 focus-visible:outline-none"
-          :class="
-            linkFilter === option.value
-              ? 'bg-bg-base text-text-strong shadow-xs'
-              : 'text-text-muted hover:text-text-strong'
-          "
+          class="toolbar-btn"
+          :class="linkFilter === option.value ? 'toolbar-btn-active' : ''"
           :aria-pressed="linkFilter === option.value"
           @click="linkFilter = option.value"
         >
@@ -48,15 +45,84 @@
           <span class="text-text-subtle font-mono text-[10px]">{{ counts[option.value] }}</span>
         </button>
       </div>
-      <button class="btn-primary ms-auto" @click="uiStore.isAddProjectOpen = true">
-        <FolderPlus class="size-3.5" />
-        <span>New Project</span>
-      </button>
+
+      <div class="ms-auto flex flex-wrap items-center gap-3">
+        <div class="toolbar-group" role="group" aria-label="Sync status of all projects">
+          <span
+            v-if="statusStore.needsSyncCount"
+            class="text-warning flex items-center gap-1.5 px-2.5 text-xs font-medium"
+            role="status"
+          >
+            <CircleAlert class="size-3.5" aria-hidden="true" />
+            {{ statusStore.needsSyncCount }} need sync
+          </span>
+          <button
+            type="button"
+            class="toolbar-btn"
+            :disabled="statusStore.isBulkRunning || !linkedIds.length"
+            title="Scan every linked project for changes on this machine or the share"
+            @click="statusStore.checkAll()"
+          >
+            <RefreshCw class="size-3.5" :class="{ 'animate-spin': statusStore.isBulkRunning }" />
+            Check All
+          </button>
+          <button
+            type="button"
+            class="toolbar-btn text-success"
+            :disabled="statusStore.isBulkRunning || !needsSyncIds.length"
+            title="Two-way sync of every linked project with files out of sync"
+            @click="statusStore.syncProjects(needsSyncIds)"
+          >
+            <RotateCw class="size-3.5" />
+            Sync All ({{ needsSyncIds.length }})
+          </button>
+        </div>
+
+        <div class="toolbar-group" role="group" aria-label="Layout">
+          <button
+            v-for="option in LAYOUTS"
+            :key="option.value"
+            type="button"
+            class="toolbar-btn px-2"
+            :class="uiStore.projectsLayout === option.value ? 'toolbar-btn-active' : ''"
+            :aria-pressed="uiStore.projectsLayout === option.value"
+            :aria-label="option.label"
+            :title="option.label"
+            @click="uiStore.projectsLayout = option.value"
+          >
+            <component :is="option.icon" class="size-3.5" />
+          </button>
+        </div>
+
+        <label class="toolbar-group text-text-muted flex items-center gap-1.5 ps-2.5 text-xs">
+          <Rows3 class="size-3.5" aria-hidden="true" />
+          <span class="sr-only">Group by</span>
+          <select
+            v-model="uiStore.projectsGrouping"
+            class="text-text-main focus-visible:ring-primary-fg cursor-pointer rounded-md border-0 bg-transparent py-1 ps-0 pe-7 text-xs focus:ring-0 focus-visible:ring-2"
+          >
+            <option value="none">No grouping</option>
+            <option value="location">Group by location</option>
+            <option value="tag">Group by tag</option>
+          </select>
+        </label>
+
+        <button
+          type="button"
+          class="toolbar-group toolbar-btn"
+          :class="isSelecting ? 'toolbar-btn-active' : ''"
+          :aria-pressed="isSelecting"
+          @click="toggleSelecting"
+        >
+          <SquareCheck class="size-3.5" />
+          Select
+        </button>
+      </div>
     </div>
 
     <div
       v-if="configStore.allTags.length"
-      class="-mt-3 mb-6 flex flex-wrap items-center gap-1.5"
+      class="mb-5 flex flex-wrap items-center gap-1.5"
       role="group"
       aria-label="Filter by tag"
     >
@@ -65,7 +131,7 @@
         v-for="tag in configStore.allTags"
         :key="tag"
         type="button"
-        class="focus-visible:ring-primary-fg cursor-pointer rounded border px-2 py-0.5 text-[11px] font-medium transition focus-visible:ring-2 focus-visible:outline-none"
+        class="focus-visible:ring-primary-fg cursor-pointer rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition focus-visible:ring-2 focus-visible:outline-none"
         :class="isTagSelected(tag) ? TAG_SELECTED_CLASS : TAG_IDLE_CLASS"
         :aria-pressed="isTagSelected(tag)"
         @click="toggleTag(tag)"
@@ -82,6 +148,51 @@
       </button>
     </div>
 
+    <div
+      v-if="isSelecting"
+      class="border-primary/40 bg-primary/10 mb-5 flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2"
+      role="region"
+      aria-label="Selection actions"
+    >
+      <span class="text-text-strong me-2 text-xs font-semibold" role="status">
+        {{ selectedIds.length }} selected
+      </span>
+      <button type="button" class="btn-secondary py-1" @click="selectAllVisible">
+        Select all shown
+      </button>
+      <button
+        type="button"
+        class="btn-secondary py-1"
+        :disabled="!selectedLinkedIds.length || statusStore.isBulkRunning"
+        @click="statusStore.checkAll(selectedLinkedIds)"
+      >
+        <RefreshCw class="size-3.5" />
+        Check
+      </button>
+      <button
+        type="button"
+        class="btn-secondary py-1"
+        :disabled="!selectedLinkedIds.length || statusStore.isBulkRunning"
+        @click="statusStore.syncProjects(selectedLinkedIds)"
+      >
+        <RotateCw class="size-3.5" />
+        Sync
+      </button>
+      <span
+        v-if="selectedIds.length > selectedLinkedIds.length"
+        class="text-text-muted text-[11px]"
+      >
+        Projects not cloned here are skipped
+      </span>
+      <button
+        type="button"
+        class="text-text-muted hover:text-text-strong ms-auto cursor-pointer text-xs"
+        @click="toggleSelecting"
+      >
+        Done
+      </button>
+    </div>
+
     <p v-if="filteredProjects.length === 0" class="text-text-subtle py-20 text-center text-xs">
       {{
         configStore.projects.length === 0
@@ -90,95 +201,49 @@
       }}
     </p>
 
-    <div v-else class="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-      <article
-        v-for="project in filteredProjects"
-        :key="project.id"
-        class="group card hover:border-x-primary hover:border-b-primary hover:shadow-primary/15 relative flex h-44 flex-col border-t-[3px] p-5 shadow-sm transition hover:shadow-lg"
-        :class="isLinked(project) ? 'border-t-success' : 'border-t-accent'"
-      >
-        <div class="flex items-start justify-between gap-2">
-          <div class="flex min-w-0 items-center gap-3">
-            <span
-              class="bg-bg-base flex size-9 shrink-0 items-center justify-center rounded-lg border transition motion-safe:group-hover:scale-105"
-              :class="
-                isLinked(project)
-                  ? 'border-success/35 text-success'
-                  : 'border-accent/40 text-accent-fg'
-              "
-            >
-              <FolderCheck v-if="isLinked(project)" class="size-4" />
-              <Cloud v-else class="size-4" />
-            </span>
-            <!-- Stretched link: the whole card opens the project -->
-            <RouterLink
-              :to="{ name: 'project-overview', params: { projectId: project.id } }"
-              class="text-text-strong focus-visible:after:ring-primary-fg truncate text-sm font-semibold tracking-tight after:absolute after:inset-0 after:rounded-xl focus-visible:outline-none focus-visible:after:ring-2"
-            >
-              {{ project.name }}
-            </RouterLink>
-          </div>
-
-          <button
-            class="icon-btn hover:bg-danger/10 hover:text-danger relative z-10 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
-            :aria-label="`Manage or delete ${project.name}`"
-            title="Unlink or delete project"
-            @click.stop="projectToDelete = project"
-          >
-            <Trash2 class="size-4" />
-          </button>
-        </div>
-
-        <p
-          class="text-text-muted mt-3 truncate font-mono text-xs"
-          :title="project.localPath || undefined"
+    <template v-else>
+      <section v-for="group in groups" :key="group.key" class="mb-5">
+        <button
+          v-if="group.label"
+          type="button"
+          class="text-text-main hover:text-text-strong focus-visible:ring-primary-fg mb-2.5 flex cursor-pointer items-center gap-1.5 rounded text-xs font-semibold focus-visible:ring-2 focus-visible:outline-none"
+          :aria-expanded="!uiStore.isGroupCollapsed(group.key)"
+          @click="uiStore.toggleGroup(group.key)"
         >
-          {{ isLinked(project) ? project.localPath : 'Team project on the share' }}
-        </p>
-
-        <div v-if="project.tags?.length" class="mt-2 flex items-center gap-1.5 overflow-hidden">
-          <!-- Above the stretched link, so a tag click filters instead of opening the project -->
-          <button
-            v-for="tag in project.tags.slice(0, VISIBLE_CARD_TAGS)"
-            :key="tag"
-            type="button"
-            class="focus-visible:ring-primary-fg relative z-10 shrink-0 cursor-pointer rounded border px-1.5 py-px text-[10px] font-medium transition focus-visible:ring-2 focus-visible:outline-none"
-            :class="isTagSelected(tag) ? TAG_SELECTED_CLASS : TAG_IDLE_CLASS"
-            :title="isTagSelected(tag) ? `Stop filtering by ${tag}` : `Show only ${tag} projects`"
-            @click.stop="toggleTag(tag)"
-          >
-            {{ tag }}
-          </button>
-          <span
-            v-if="project.tags.length > VISIBLE_CARD_TAGS"
-            class="text-text-subtle shrink-0 text-[10px]"
-            :title="project.tags.slice(VISIBLE_CARD_TAGS).join(', ')"
-          >
-            +{{ project.tags.length - VISIBLE_CARD_TAGS }}
+          <ChevronDown
+            class="size-3.5 transition"
+            :class="{ '-rotate-90': uiStore.isGroupCollapsed(group.key) }"
+            aria-hidden="true"
+          />
+          {{ group.label }}
+          <span class="text-text-subtle font-mono text-[10px] font-normal">
+            {{ group.projects.length }}
           </span>
-        </div>
+        </button>
 
         <div
-          class="border-border text-text-main mt-auto flex items-center justify-between gap-2 border-t pt-3 text-xs"
+          v-show="!group.label || !uiStore.isGroupCollapsed(group.key)"
+          :class="
+            uiStore.projectsLayout === 'grid'
+              ? 'grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3'
+              : 'flex flex-col gap-1.5'
+          "
         >
-          <span class="flex items-center gap-2">
-            <span
-              class="size-1.5 rounded-full"
-              :class="isLinked(project) ? 'bg-success' : 'bg-accent-fg'"
-              aria-hidden="true"
-            />
-            {{ isLinked(project) ? 'Linked on this computer' : 'Not cloned here' }}
-          </span>
-          <span class="text-primary-fg flex items-center gap-1 font-medium">
-            {{ isLinked(project) ? 'Open' : 'Clone or link' }}
-            <ArrowRight
-              class="size-3.5 transition motion-safe:group-hover:translate-x-0.5"
-              aria-hidden="true"
-            />
-          </span>
+          <ProjectCard
+            v-for="project in group.projects"
+            :key="project.id"
+            :project="project"
+            :layout="uiStore.projectsLayout"
+            :is-selecting="isSelecting"
+            :is-selected="selectedIds.includes(project.id)"
+            :is-tag-selected="isTagSelected"
+            @toggle-select="toggleSelected"
+            @toggle-tag="toggleTag"
+            @delete="projectToDelete = $event"
+          />
         </div>
-      </article>
-    </div>
+      </section>
+    </template>
 
     <DeleteProjectModal
       v-if="projectToDelete"
@@ -192,22 +257,30 @@
 <script setup lang="ts">
   import { computed, ref } from 'vue';
   import {
-    ArrowRight,
-    Cloud,
-    FolderCheck,
-    FolderGit2,
+    ChevronDown,
+    CircleAlert,
     FolderPlus,
+    LayoutGrid,
+    List,
+    RefreshCw,
+    RotateCw,
+    Rows3,
     Search,
+    SquareCheck,
     Tag,
-    Trash2,
   } from '@lucide/vue';
   import DeleteProjectModal from '@/components/DeleteProjectModal.vue';
+  import ProjectCard from '@/components/ProjectCard.vue';
   import { useConfigStore } from '@/stores/config.store';
+  import { useProjectStatusStore } from '@/stores/projectStatus.store';
+  import { isLinkedProject } from '@/utils/projectHealth';
+  import type { ProjectsLayout } from '@/stores/ui.store';
   import { useUiStore } from '@/stores/ui.store';
   import type { ProjectEntry } from '@/types';
   import { sameTag } from '@/utils/tags';
 
   const configStore = useConfigStore();
+  const statusStore = useProjectStatusStore();
   const uiStore = useUiStore();
 
   const searchQuery = ref('');
@@ -218,18 +291,21 @@
   const LINK_FILTERS: Array<{ value: LinkFilter; label: string; dotClass?: string }> = [
     { value: 'all', label: 'All' },
     { value: 'linked', label: 'Linked', dotClass: 'bg-success' },
-    { value: 'remote', label: 'Not linked', dotClass: 'bg-accent-fg' },
+    { value: 'remote', label: 'Not linked', dotClass: 'bg-text-subtle' },
+  ];
+
+  const LAYOUTS: Array<{ value: ProjectsLayout; label: string; icon: typeof LayoutGrid }> = [
+    { value: 'grid', label: 'Grid view', icon: LayoutGrid },
+    { value: 'list', label: 'List view', icon: List },
   ];
 
   const linkFilter = ref<LinkFilter>('all');
 
-  const isLinked = (project: ProjectEntry) => !!project.localPath && !project.isRemoteOnly;
-
   const matchesLinkFilter = (project: ProjectEntry, filter: LinkFilter) =>
-    filter === 'all' || (filter === 'linked') === isLinked(project);
+    filter === 'all' || (filter === 'linked') === isLinkedProject(project);
 
   const counts = computed(() => {
-    const linked = configStore.projects.filter(isLinked).length;
+    const linked = configStore.projects.filter(isLinkedProject).length;
     return {
       all: configStore.projects.length,
       linked,
@@ -237,7 +313,13 @@
     } satisfies Record<LinkFilter, number>;
   });
 
-  const VISIBLE_CARD_TAGS = 3;
+  const linkedIds = computed(() => configStore.projects.filter(isLinkedProject).map((p) => p.id));
+
+  /** Linked projects whose last scan found files to push, pull or resolve. */
+  const needsSyncIds = computed(() =>
+    linkedIds.value.filter((id) => (statusStore.summaryFor(id)?.outOfSync ?? 0) > 0),
+  );
+
   const TAG_IDLE_CLASS =
     'border-border bg-bg-base text-text-main hover:border-text-subtle hover:text-text-strong';
   const TAG_SELECTED_CLASS = 'border-primary bg-primary/20 text-text-strong';
@@ -268,11 +350,75 @@
     project.localPath.toLowerCase().includes(query) ||
     (project.tags ?? []).some((tag) => tag.toLowerCase().includes(query));
 
-  /** Projects matching the link filter, the selected tags and the search box. */
+  /** Projects matching the link filter, the selected tags and the search box, by name. */
   const filteredProjects = computed(() => {
     const query = searchQuery.value.trim().toLowerCase();
-    return configStore.projects.filter(
-      (p) => matchesLinkFilter(p, linkFilter.value) && matchesTags(p) && matchesSearch(p, query),
-    );
+    return configStore.projects
+      .filter(
+        (p) => matchesLinkFilter(p, linkFilter.value) && matchesTags(p) && matchesSearch(p, query),
+      )
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
   });
+
+  interface ProjectGroup {
+    key: string;
+    /** Empty for the single ungrouped list, which has no header. */
+    label: string;
+    projects: ProjectEntry[];
+  }
+
+  /** The filtered projects in their groups; under tag grouping a project appears under each tag. */
+  const groups = computed<ProjectGroup[]>(() => {
+    const projects = filteredProjects.value;
+    if (uiStore.projectsGrouping === 'location') {
+      return [
+        {
+          key: 'projects:linked',
+          label: 'On this computer',
+          projects: projects.filter(isLinkedProject),
+        },
+        {
+          key: 'projects:remote',
+          label: 'Team only',
+          projects: projects.filter((p) => !isLinkedProject(p)),
+        },
+      ].filter((g) => g.projects.length);
+    }
+    if (uiStore.projectsGrouping === 'tag') {
+      const tagged = configStore.allTags
+        .map((tag) => ({
+          key: `projects:tag:${tag.toLowerCase()}`,
+          label: tag,
+          projects: projects.filter((p) => (p.tags ?? []).some((t) => sameTag(t, tag))),
+        }))
+        .filter((g) => g.projects.length);
+      const untagged = projects.filter((p) => !p.tags?.length);
+      return untagged.length
+        ? [...tagged, { key: 'projects:untagged', label: 'Untagged', projects: untagged }]
+        : tagged;
+    }
+    return [{ key: 'projects:all', label: '', projects }];
+  });
+
+  const isSelecting = ref(false);
+  const selectedIds = ref<string[]>([]);
+
+  const selectedLinkedIds = computed(() =>
+    selectedIds.value.filter((id) => linkedIds.value.includes(id)),
+  );
+
+  function toggleSelecting() {
+    isSelecting.value = !isSelecting.value;
+    selectedIds.value = [];
+  }
+
+  function toggleSelected(projectId: string) {
+    selectedIds.value = selectedIds.value.includes(projectId)
+      ? selectedIds.value.filter((id) => id !== projectId)
+      : [...selectedIds.value, projectId];
+  }
+
+  function selectAllVisible() {
+    selectedIds.value = filteredProjects.value.map((p) => p.id);
+  }
 </script>

@@ -1,9 +1,64 @@
-import { ref } from 'vue';
+import { ref, watch } from 'vue';
 import { defineStore } from 'pinia';
 
-/** App-level dialogs that can be opened from several places (navbar, sidebar, projects page). */
+export type ProjectsLayout = 'grid' | 'list';
+export type ProjectsGrouping = 'none' | 'location' | 'tag';
+
+const PREFS_KEY = 'hangar.ui.projects';
+
+interface ProjectsPrefs {
+  layout: ProjectsLayout;
+  grouping: ProjectsGrouping;
+  /** Sidebar and Projects-page groups the user collapsed, by group key. */
+  collapsedGroups: string[];
+}
+
+const DEFAULT_PREFS: ProjectsPrefs = { layout: 'grid', grouping: 'none', collapsedGroups: [] };
+
+function loadPrefs(): ProjectsPrefs {
+  try {
+    const saved = JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}') as Partial<ProjectsPrefs>;
+    return {
+      layout: saved.layout === 'list' ? 'list' : 'grid',
+      grouping: saved.grouping === 'location' || saved.grouping === 'tag' ? saved.grouping : 'none',
+      collapsedGroups: Array.isArray(saved.collapsedGroups) ? saved.collapsedGroups : [],
+    };
+  } catch {
+    return { ...DEFAULT_PREFS };
+  }
+}
+
+/** App-level dialogs and per-machine view preferences shared by the sidebar and the Projects page. */
 export const useUiStore = defineStore('ui', () => {
   const isAddProjectOpen = ref(false);
 
-  return { isAddProjectOpen };
+  const prefs = loadPrefs();
+  const projectsLayout = ref<ProjectsLayout>(prefs.layout);
+  const projectsGrouping = ref<ProjectsGrouping>(prefs.grouping);
+  const collapsedGroups = ref<string[]>(prefs.collapsedGroups);
+
+  const isGroupCollapsed = (key: string) => collapsedGroups.value.includes(key);
+
+  function toggleGroup(key: string) {
+    collapsedGroups.value = isGroupCollapsed(key)
+      ? collapsedGroups.value.filter((k) => k !== key)
+      : [...collapsedGroups.value, key];
+  }
+
+  watch([projectsLayout, projectsGrouping, collapsedGroups], () => {
+    const next: ProjectsPrefs = {
+      layout: projectsLayout.value,
+      grouping: projectsGrouping.value,
+      collapsedGroups: collapsedGroups.value,
+    };
+    localStorage.setItem(PREFS_KEY, JSON.stringify(next));
+  });
+
+  return {
+    isAddProjectOpen,
+    projectsLayout,
+    projectsGrouping,
+    isGroupCollapsed,
+    toggleGroup,
+  };
 });

@@ -3,7 +3,6 @@
     <header class="page-header">
       <div>
         <div class="flex items-center gap-2">
-          <BookOpen class="text-primary-fg size-5" />
           <h2>Documentation &amp; Readme</h2>
         </div>
         <p class="text-text-muted mt-1 text-xs">
@@ -61,7 +60,7 @@
   import { computed, onMounted, ref } from 'vue';
   import { marked } from 'marked';
   import DOMPurify from 'dompurify';
-  import { BookOpen, Code, FileQuestion, RefreshCw } from '@lucide/vue';
+  import { Code, FileQuestion, RefreshCw } from '@lucide/vue';
   import LocalRepoRequired from '@/components/LocalRepoRequired.vue';
   import { portalService } from '@/services/portal.service';
   import { useNoticeStore } from '@/stores/notice.store';
