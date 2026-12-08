@@ -1,3 +1,22 @@
+# [1.1.0](https://github.com/TomGreener91/Hanger/compare/v1.0.1...v1.1.0) (2026-12-08)
+
+
+### Bug Fixes
+
+* **secrets:** enable Merge once every conflicting variable has a choice ([fad105a](https://github.com/TomGreener91/Hanger/commit/fad105ab031c21f19bb4d8d0a1e20551d96e331f))
+* **ui:** tidy the Projects header and toolbar into two responsive rows ([4d43067](https://github.com/TomGreener91/Hanger/commit/4d4306781f53552bead1c86a702f19e0af9ef875))
+
+
+### Features
+
+* browser preview merges secrets like the app; rename Sync Hub ([c7473e9](https://github.com/TomGreener91/Hanger/commit/c7473e97ecacf8d52d33c32eee8159f085fa87bf))
+* **git:** add a git tab, per-project git status and sidebar indicators ([5217bb4](https://github.com/TomGreener91/Hanger/commit/5217bb4281da0697232307582373f1663e87e7e3))
+* **secrets:** pick one side for every conflicting variable at once ([45b15a9](https://github.com/TomGreener91/Hanger/commit/45b15a9491201635f3ed61c18de64350fce11ea7))
+* **ui:** show project status as secrets and git icons instead of dots ([b6a2d7a](https://github.com/TomGreener91/Hanger/commit/b6a2d7a86fb8576f71bdf2cb7420d6b6cb17b90c))
+* **ui:** sidebar lists recently opened clones instead of pins ([2642055](https://github.com/TomGreener91/Hanger/commit/264205587d3f10864fdd778ce46257612d762b02))
+* **ui:** sidebar project list, sync status across projects and a calmer shell ([cea4ba7](https://github.com/TomGreener91/Hanger/commit/cea4ba7d4567cffde834f58655e96111bb21a646))
+* **ui:** sidebar shows your working set, plus a themed grouping menu ([286044c](https://github.com/TomGreener91/Hanger/commit/286044c25294d9fa623ac02f2d8cabb5508dae88))
+
 ## [1.0.1](https://github.com/TomGreener91/Hanger/compare/v1.0.0...v1.0.1) (2026-12-08)
 
 
