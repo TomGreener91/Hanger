@@ -13,7 +13,7 @@
 </template>
 
 <script setup lang="ts">
-  import { defineAsyncComponent, onBeforeUnmount, onMounted } from 'vue';
+  import { defineAsyncComponent, onBeforeUnmount, onMounted, watch } from 'vue';
   import { useRoute, useRouter } from 'vue-router';
   import NoticeBanner from '@/components/NoticeBanner.vue';
   import ProjectSidebar from '@/components/ProjectSidebar.vue';
@@ -34,6 +34,15 @@
   const uiStore = useUiStore();
   const route = useRoute();
   const router = useRouter();
+
+  // The sidebar's recent list follows whichever project was opened last, by any route
+  watch(
+    () => route.params.projectId,
+    (projectId) => {
+      if (typeof projectId === 'string') uiStore.recordOpened(projectId);
+    },
+    { immediate: true },
+  );
 
   /** Load settings, ask for a share folder on a fresh machine, and open the only project if there is one. */
   async function initialise() {

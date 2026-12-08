@@ -54,12 +54,11 @@
             :class="{ '-rotate-90': uiStore.isGroupCollapsed(group.key) }"
             aria-hidden="true"
           />
-          <component :is="group.icon" v-if="group.icon" class="size-3" aria-hidden="true" />
           <span class="flex-1 text-start">{{ group.label }}</span>
           <span class="font-mono text-[10px] normal-case">{{ group.total }}</span>
         </button>
 
-        <!-- Long lists get a filter so the sidebar stays usable past a dozen or so clones -->
+        <!-- The full list gets a filter so it stays usable with dozens of clones -->
         <div
           v-if="group.isFilterable && !uiStore.isGroupCollapsed(group.key)"
           class="relative mt-1 px-1"
@@ -71,7 +70,7 @@
           <input
             v-model="linkedFilter"
             type="search"
-            :aria-label="`Filter ${group.label.toLowerCase()} projects`"
+            aria-label="Filter projects on this computer"
             placeholder="Filter..."
             class="input bg-surface py-1 ps-7 text-[11px]"
           />
@@ -151,6 +150,16 @@
             </ul>
           </li>
         </ul>
+
+        <button
+          v-if="group.canExpand && !uiStore.isGroupCollapsed(group.key)"
+          type="button"
+          class="text-text-subtle hover:text-text-main focus-visible:ring-primary-fg mt-0.5 w-full cursor-pointer rounded px-3 py-1 text-start text-[11px] focus-visible:ring-2 focus-visible:outline-none"
+          :aria-expanded="isShowingAllLocal"
+          @click="isShowingAllLocal = !isShowingAllLocal"
+        >
+          {{ isShowingAllLocal ? 'Show recent only' : `Show all ${group.total}` }}
+        </button>
       </section>
 
       <!-- Team projects not cloned here live on the Projects page, which scales to the whole catalogue -->
@@ -194,8 +203,7 @@
 </template>
 
 <script setup lang="ts">
-  import type { Component } from 'vue';
-  import { computed, ref } from 'vue';
+  import { computed, ref, watch } from 'vue';
   import { useRoute } from 'vue-router';
   import {
     AlertTriangle,
@@ -204,7 +212,6 @@
     ChevronDown,
     LayoutDashboard,
     LayoutGrid,
-    Pin,
     Plus,
     RefreshCw,
     Search,
@@ -236,66 +243,78 @@
   const uiStore = useUiStore();
   const { project } = useCurrentProject();
 
-  /** Above this many clones, "On this computer" gets a filter box. */
-  const FILTER_THRESHOLD = 15;
+  /** How many recently opened clones the sidebar lists before "Show all". */
+  const RECENT_LIMIT = 8;
 
   const byName = (a: ProjectEntry, b: ProjectEntry) =>
     a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
 
+  const isShowingAllLocal = ref(false);
   const linkedFilter = ref('');
+  watch(isShowingAllLocal, (showingAll) => {
+    if (!showingAll) linkedFilter.value = '';
+  });
 
   interface SidebarGroup {
     key: string;
     label: string;
-    icon?: Component;
-    /** Size before filtering, shown beside the label. */
+    /** Size before trimming or filtering, shown beside the label. */
     total: number;
     projects: ProjectEntry[];
     isFilterable?: boolean;
+    /** More projects exist than are listed, so offer "Show all". */
+    canExpand?: boolean;
   }
 
-  /** Pinned projects, in the order they were pinned (ids of deleted projects drop out). */
-  const pinnedProjects = computed(() =>
-    uiStore.pinnedProjectIds
-      .map((id) => configStore.findProject(id))
-      .filter((p): p is ProjectEntry => !!p),
-  );
+  /**
+   * The clones opened most recently on this machine, topped up by name when fewer were opened.
+   * Listed by name, not recency, so a project doesn't jump to the top under the cursor when clicked.
+   */
+  function recentClones(linked: ProjectEntry[]): ProjectEntry[] {
+    const rank = new Map(uiStore.recentProjectIds.map((id, index) => [id, index]));
+    const recencyOf = (p: ProjectEntry) => rank.get(p.id) ?? Number.MAX_SAFE_INTEGER;
+    return [...linked]
+      .sort((a, b) => recencyOf(a) - recencyOf(b) || byName(a, b))
+      .slice(0, RECENT_LIMIT)
+      .sort(byName);
+  }
 
   /**
-   * The sidebar is the developer's working set, not the team catalogue: pinned projects, then the
-   * ones cloned on this machine. A team-only project shows only while it is open.
+   * The sidebar is the developer's working set, not the team catalogue: the clones on this machine
+   * they used last, with the rest a click away. A team-only project shows only while it is open.
    */
   const groups = computed<SidebarGroup[]>(() => {
-    const pinnedIds = new Set(pinnedProjects.value.map((p) => p.id));
-    const linked = configStore.projects
-      .filter((p) => isLinkedProject(p) && !pinnedIds.has(p.id))
-      .sort(byName);
-    const isFilterable = linked.length > FILTER_THRESHOLD;
-    const query = isFilterable ? linkedFilter.value.trim().toLowerCase() : '';
-
     const result: SidebarGroup[] = [];
     const open = project.value;
-    if (open && !pinnedIds.has(open.id) && !isLinkedProject(open)) {
+    if (open && !isLinkedProject(open)) {
       result.push({ key: 'sidebar:open', label: 'Open project', total: 1, projects: [open] });
     }
-    if (pinnedProjects.value.length) {
-      result.push({
-        key: 'sidebar:pinned',
-        label: 'Pinned',
-        icon: Pin,
-        total: pinnedProjects.value.length,
-        projects: pinnedProjects.value,
-      });
-    }
-    if (linked.length) {
+
+    const linked = configStore.projects.filter(isLinkedProject);
+    if (!linked.length) return result;
+
+    const canExpand = linked.length > RECENT_LIMIT;
+    if (canExpand && !isShowingAllLocal.value) {
       result.push({
         key: 'sidebar:linked',
-        label: 'On this computer',
+        label: 'Recent on this computer',
         total: linked.length,
-        isFilterable,
-        projects: query ? linked.filter((p) => p.name.toLowerCase().includes(query)) : linked,
+        projects: recentClones(linked),
+        canExpand,
       });
+      return result;
     }
+
+    const query = canExpand ? linkedFilter.value.trim().toLowerCase() : '';
+    const all = [...linked].sort(byName);
+    result.push({
+      key: 'sidebar:linked',
+      label: 'On this computer',
+      total: linked.length,
+      projects: query ? all.filter((p) => p.name.toLowerCase().includes(query)) : all,
+      isFilterable: canExpand,
+      canExpand,
+    });
     return result;
   });
 

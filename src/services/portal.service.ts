@@ -22,6 +22,7 @@ import {
   mockSyncFile,
   mockTrackSecretFile,
   refreshMockStatus,
+  seedMockPreferences,
 } from './mockPortal.service';
 
 declare global {
@@ -31,6 +32,7 @@ declare global {
 }
 
 const ipc = window.api;
+if (!ipc) seedMockPreferences();
 
 /** Strip Vue reactive proxies, which can't cross the IPC structured-clone boundary. */
 const plain = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;

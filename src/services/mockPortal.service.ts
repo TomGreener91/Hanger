@@ -2,11 +2,13 @@ import type {
   AppConfig,
   FileSyncItem,
   FileSyncResult,
+  ProjectEntry,
   ProjectLink,
   SecretResolution,
   SyncDirection,
   SyncStatus,
 } from '@/types';
+import { PREFS_KEY } from '@/stores/ui.store';
 import { describeSecretConflicts, mergeSecretContent } from '@/utils/secretParser';
 
 /**
@@ -28,6 +30,79 @@ ENABLE_DEBUG_LOGS=true
 `;
 
 const minutesAgo = (minutes: number) => new Date(Date.now() - 1000 * 60 * minutes).toISOString();
+
+/** Extra clones so the preview shows how the sidebar copes with a developer's 30+ projects. */
+const EXTRA_CLONE_NAMES = [
+  'Admin Console',
+  'Analytics Pipeline',
+  'Booking Engine',
+  'Catalog Service',
+  'Checkout Web',
+  'CMS Backend',
+  'Customer Portal',
+  'Data Warehouse ETL',
+  'Delivery Tracker',
+  'Design System',
+  'Email Service',
+  'Feature Flags',
+  'Fleet Manager',
+  'Gateway API',
+  'Helpdesk Widget',
+  'Identity Admin',
+  'Inventory Sync',
+  'Invoice Generator',
+  'Loyalty Rewards',
+  'Marketing Site',
+  'Mobile API',
+  'Notification Hub',
+  'Order Service',
+  'Partner Portal',
+  'Payments Gateway',
+  'Pricing Engine',
+  'Search Indexer',
+  'Shipping Labels',
+  'Support Bot',
+  'Warehouse App',
+];
+const EXTRA_CLONE_TAGS = ['web', 'internal', 'payments', 'mobile'];
+
+const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+
+const EXTRA_CLONES: ProjectEntry[] = EXTRA_CLONE_NAMES.map((name, index) => ({
+  id: slug(name),
+  name,
+  localPath: `C:\\projects\\${slug(name)}`,
+  remoteFolder: slug(name),
+  tags: [EXTRA_CLONE_TAGS[index % EXTRA_CLONE_TAGS.length]],
+}));
+
+/** One tracked file in a given state, without sample contents, so sidebar dots vary. */
+const statusOnlyFile = (status: SyncStatus): FileSyncItem[] => [
+  {
+    relativePath: '.env',
+    localExists: true,
+    remoteExists: true,
+    status,
+    localMtime: minutesAgo(45),
+    remoteMtime: minutesAgo(20),
+    localSize: 256,
+    remoteSize: 260,
+  },
+];
+
+/** What the preview's "Recent on this computer" starts with, most recent first. */
+const MOCK_RECENT_PROJECT_IDS = [
+  'billing-platform',
+  'customer-portal',
+  'mobile-api',
+  'order-service',
+  'auth-service',
+  'design-system',
+  'pricing-engine',
+  'support-bot',
+  'gateway-api',
+  'loyalty-rewards',
+];
 
 /** In-memory state for browser preview (`npm run dev`), where there is no Electron preload. */
 export const mockState = {
@@ -56,6 +131,7 @@ export const mockState = {
         isRemoteOnly: true,
         tags: ['internal'],
       },
+      ...EXTRA_CLONES,
     ],
   } as AppConfig,
   links: [] as ProjectLink[],
@@ -130,6 +206,10 @@ export const mockState = {
         remoteSize: 320,
       },
     ],
+    'customer-portal': statusOnlyFile('REMOTE_AHEAD'),
+    'mobile-api': statusOnlyFile('CONFLICT'),
+    'order-service': statusOnlyFile('LOCAL_AHEAD'),
+    'inventory-sync': statusOnlyFile('REMOTE_AHEAD'),
   } as Record<string, FileSyncItem[]>,
   fileContents: {
     // Only the server changed since the last sync, so Sync pulls
@@ -193,6 +273,20 @@ SENTRY_ENVIRONMENT=staging-eu
     },
   } as Record<string, MockContents>,
 };
+
+/** Give a fresh preview a recent-projects history, so the sidebar's trimmed list is visible at once. */
+export function seedMockPreferences(): void {
+  try {
+    const saved = JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}') as Record<string, unknown>;
+    if (Array.isArray(saved.recentProjectIds) && saved.recentProjectIds.length) return;
+    localStorage.setItem(
+      PREFS_KEY,
+      JSON.stringify({ ...saved, recentProjectIds: MOCK_RECENT_PROJECT_IDS }),
+    );
+  } catch {
+    // Unreadable saved prefs: the store falls back to defaults, which is fine for a preview
+  }
+}
 
 /** Mark a mock file as synced after a mock push/pull. */
 export function markMockSynced(item: FileSyncItem): void {

@@ -120,18 +120,6 @@
         </template>
         <button
           type="button"
-          class="icon-btn p-1"
-          :class="{ 'text-primary-fg': isPinned }"
-          :aria-pressed="isPinned"
-          :aria-label="`${isPinned ? 'Unpin' : 'Pin'} ${project.name} in the sidebar`"
-          :title="isPinned ? 'Unpin from the sidebar' : 'Pin to the sidebar'"
-          @click.stop="uiStore.togglePinned(project.id)"
-        >
-          <PinOff v-if="isPinned" class="size-3.5" />
-          <Pin v-else class="size-3.5" />
-        </button>
-        <button
-          type="button"
           class="icon-btn hover:bg-danger/10 hover:text-danger p-1"
           :aria-label="`Manage or delete ${project.name}`"
           title="Unlink or delete project"
@@ -146,12 +134,11 @@
 
 <script setup lang="ts">
   import { computed } from 'vue';
-  import { Code, FolderOpen, Pin, PinOff, RefreshCw, Terminal, Trash2 } from '@lucide/vue';
+  import { Code, FolderOpen, RefreshCw, Terminal, Trash2 } from '@lucide/vue';
   import { portalService } from '@/services/portal.service';
   import { useNoticeStore } from '@/stores/notice.store';
   import { useProjectStatusStore } from '@/stores/projectStatus.store';
   import type { ProjectsLayout } from '@/stores/ui.store';
-  import { useUiStore } from '@/stores/ui.store';
   import type { ProjectEntry } from '@/types';
   import { healthBadge, isLinkedProject } from '@/utils/projectHealth';
 
@@ -176,11 +163,9 @@
 
   const statusStore = useProjectStatusStore();
   const noticeStore = useNoticeStore();
-  const uiStore = useUiStore();
 
   const isLinked = computed(() => isLinkedProject(props.project));
   const isChecking = computed(() => statusStore.isChecking(props.project.id));
-  const isPinned = computed(() => uiStore.isPinned(props.project.id));
   const badge = computed(() =>
     healthBadge(props.project, statusStore.summaryFor(props.project.id)),
   );
