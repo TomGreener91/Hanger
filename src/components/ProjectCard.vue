@@ -57,7 +57,7 @@
     <div
       v-if="project.tags?.length"
       class="flex items-center gap-1.5 overflow-hidden"
-      :class="layout === 'grid' ? 'mt-2.5' : 'w-40 shrink-0'"
+      :class="layout === 'grid' ? 'mt-2.5' : 'w-36 shrink-0'"
     >
       <!-- Above the stretched link, so a tag click filters instead of opening the project -->
       <button
@@ -79,12 +79,12 @@
         +{{ project.tags.length - VISIBLE_TAGS }}
       </span>
     </div>
-    <div v-else-if="layout === 'list'" class="w-40 shrink-0" aria-hidden="true" />
+    <div v-else-if="layout === 'list'" class="w-36 shrink-0" aria-hidden="true" />
 
     <!-- Footer: sync state on the left, launchers on the right -->
     <div
       class="flex items-center justify-between gap-2 text-xs"
-      :class="layout === 'grid' ? 'border-border mt-auto border-t pt-2.5' : 'w-56 shrink-0'"
+      :class="layout === 'grid' ? 'border-border mt-auto border-t pt-2.5' : 'w-64 shrink-0'"
     >
       <span class="text-text-main flex min-w-0 items-center gap-1.5 truncate" :title="badge.title">
         <span v-if="isSelecting" class="size-1.5 shrink-0 rounded-full" :class="badge.dotClass" />
@@ -120,6 +120,18 @@
         </template>
         <button
           type="button"
+          class="icon-btn p-1"
+          :class="{ 'text-primary-fg': isPinned }"
+          :aria-pressed="isPinned"
+          :aria-label="`${isPinned ? 'Unpin' : 'Pin'} ${project.name} in the sidebar`"
+          :title="isPinned ? 'Unpin from the sidebar' : 'Pin to the sidebar'"
+          @click.stop="uiStore.togglePinned(project.id)"
+        >
+          <PinOff v-if="isPinned" class="size-3.5" />
+          <Pin v-else class="size-3.5" />
+        </button>
+        <button
+          type="button"
           class="icon-btn hover:bg-danger/10 hover:text-danger p-1"
           :aria-label="`Manage or delete ${project.name}`"
           title="Unlink or delete project"
@@ -134,11 +146,12 @@
 
 <script setup lang="ts">
   import { computed } from 'vue';
-  import { Code, FolderOpen, RefreshCw, Terminal, Trash2 } from '@lucide/vue';
+  import { Code, FolderOpen, Pin, PinOff, RefreshCw, Terminal, Trash2 } from '@lucide/vue';
   import { portalService } from '@/services/portal.service';
   import { useNoticeStore } from '@/stores/notice.store';
   import { useProjectStatusStore } from '@/stores/projectStatus.store';
   import type { ProjectsLayout } from '@/stores/ui.store';
+  import { useUiStore } from '@/stores/ui.store';
   import type { ProjectEntry } from '@/types';
   import { healthBadge, isLinkedProject } from '@/utils/projectHealth';
 
@@ -163,9 +176,11 @@
 
   const statusStore = useProjectStatusStore();
   const noticeStore = useNoticeStore();
+  const uiStore = useUiStore();
 
   const isLinked = computed(() => isLinkedProject(props.project));
   const isChecking = computed(() => statusStore.isChecking(props.project.id));
+  const isPinned = computed(() => uiStore.isPinned(props.project.id));
   const badge = computed(() =>
     healthBadge(props.project, statusStore.summaryFor(props.project.id)),
   );

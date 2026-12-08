@@ -60,6 +60,9 @@
 @layer base {
   body {
     @apply bg-bg-base text-text-main overflow-hidden font-sans antialiased;
+
+    /* Native controls (search clear buttons, scrollbars, any remaining selects) render dark too */
+    color-scheme: dark;
   }
 
   h1 {

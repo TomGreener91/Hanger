@@ -23,11 +23,11 @@
       <RouterLink
         :to="{ name: 'projects' }"
         class="nav-item"
-        :class="route.name === 'projects' ? 'nav-item-active' : 'nav-item-idle'"
+        :class="isAllProjectsActive ? 'nav-item-active' : 'nav-item-idle'"
       >
         <LayoutGrid
           class="size-4"
-          :class="route.name === 'projects' ? 'text-primary-fg' : 'text-text-subtle'"
+          :class="isAllProjectsActive ? 'text-primary-fg' : 'text-text-subtle'"
         />
         <span class="flex-1">All Projects</span>
         <span
@@ -54,11 +54,33 @@
             :class="{ '-rotate-90': uiStore.isGroupCollapsed(group.key) }"
             aria-hidden="true"
           />
+          <component :is="group.icon" v-if="group.icon" class="size-3" aria-hidden="true" />
           <span class="flex-1 text-start">{{ group.label }}</span>
-          <span class="font-mono text-[10px] normal-case">{{ group.projects.length }}</span>
+          <span class="font-mono text-[10px] normal-case">{{ group.total }}</span>
         </button>
 
+        <!-- Long lists get a filter so the sidebar stays usable past a dozen or so clones -->
+        <div
+          v-if="group.isFilterable && !uiStore.isGroupCollapsed(group.key)"
+          class="relative mt-1 px-1"
+        >
+          <Search
+            class="text-text-subtle pointer-events-none absolute start-3 top-2 size-3"
+            aria-hidden="true"
+          />
+          <input
+            v-model="linkedFilter"
+            type="search"
+            :aria-label="`Filter ${group.label.toLowerCase()} projects`"
+            placeholder="Filter..."
+            class="input bg-surface py-1 ps-7 text-[11px]"
+          />
+        </div>
+
         <ul v-show="!uiStore.isGroupCollapsed(group.key)" class="mt-1 space-y-0.5">
+          <li v-if="!group.projects.length" class="text-text-subtle px-3 py-1.5 text-[11px]">
+            No matches
+          </li>
           <li v-for="item in group.projects" :key="item.id">
             <RouterLink
               :to="{ name: 'project-overview', params: { projectId: item.id } }"
@@ -131,9 +153,22 @@
         </ul>
       </section>
 
+      <!-- Team projects not cloned here live on the Projects page, which scales to the whole catalogue -->
+      <RouterLink
+        v-if="remoteCount"
+        :to="{ name: 'projects', query: { show: 'remote' } }"
+        class="nav-item mt-3"
+        :class="isBrowsingTeam ? 'nav-item-active' : 'nav-item-idle text-text-muted'"
+      >
+        <Users class="size-4" />
+        <span class="flex-1">Browse team projects</span>
+        <span class="text-text-subtle font-mono text-[10px]">{{ remoteCount }}</span>
+      </RouterLink>
+
       <button
         type="button"
-        class="nav-item nav-item-idle text-text-muted mt-3"
+        class="nav-item nav-item-idle text-text-muted"
+        :class="remoteCount ? '' : 'mt-3'"
         @click="uiStore.isAddProjectOpen = true"
       >
         <Plus class="size-4" />
@@ -159,7 +194,8 @@
 </template>
 
 <script setup lang="ts">
-  import { computed } from 'vue';
+  import type { Component } from 'vue';
+  import { computed, ref } from 'vue';
   import { useRoute } from 'vue-router';
   import {
     AlertTriangle,
@@ -168,10 +204,13 @@
     ChevronDown,
     LayoutDashboard,
     LayoutGrid,
+    Pin,
     Plus,
     RefreshCw,
+    Search,
     Settings,
     Terminal,
+    Users,
   } from '@lucide/vue';
   import { useCurrentProject } from '@/composables/useCurrentProject';
   import { useConfigStore } from '@/stores/config.store';
@@ -197,24 +236,74 @@
   const uiStore = useUiStore();
   const { project } = useCurrentProject();
 
+  /** Above this many clones, "On this computer" gets a filter box. */
+  const FILTER_THRESHOLD = 15;
+
   const byName = (a: ProjectEntry, b: ProjectEntry) =>
     a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
 
-  /** Projects split by where they live; an empty group is left out. */
-  const groups = computed(() =>
-    [
-      {
+  const linkedFilter = ref('');
+
+  interface SidebarGroup {
+    key: string;
+    label: string;
+    icon?: Component;
+    /** Size before filtering, shown beside the label. */
+    total: number;
+    projects: ProjectEntry[];
+    isFilterable?: boolean;
+  }
+
+  /** Pinned projects, in the order they were pinned (ids of deleted projects drop out). */
+  const pinnedProjects = computed(() =>
+    uiStore.pinnedProjectIds
+      .map((id) => configStore.findProject(id))
+      .filter((p): p is ProjectEntry => !!p),
+  );
+
+  /**
+   * The sidebar is the developer's working set, not the team catalogue: pinned projects, then the
+   * ones cloned on this machine. A team-only project shows only while it is open.
+   */
+  const groups = computed<SidebarGroup[]>(() => {
+    const pinnedIds = new Set(pinnedProjects.value.map((p) => p.id));
+    const linked = configStore.projects
+      .filter((p) => isLinkedProject(p) && !pinnedIds.has(p.id))
+      .sort(byName);
+    const isFilterable = linked.length > FILTER_THRESHOLD;
+    const query = isFilterable ? linkedFilter.value.trim().toLowerCase() : '';
+
+    const result: SidebarGroup[] = [];
+    const open = project.value;
+    if (open && !pinnedIds.has(open.id) && !isLinkedProject(open)) {
+      result.push({ key: 'sidebar:open', label: 'Open project', total: 1, projects: [open] });
+    }
+    if (pinnedProjects.value.length) {
+      result.push({
+        key: 'sidebar:pinned',
+        label: 'Pinned',
+        icon: Pin,
+        total: pinnedProjects.value.length,
+        projects: pinnedProjects.value,
+      });
+    }
+    if (linked.length) {
+      result.push({
         key: 'sidebar:linked',
         label: 'On this computer',
-        projects: configStore.projects.filter(isLinkedProject).sort(byName),
-      },
-      {
-        key: 'sidebar:remote',
-        label: 'Team only',
-        projects: configStore.projects.filter((p) => !isLinkedProject(p)).sort(byName),
-      },
-    ].filter((group) => group.projects.length),
+        total: linked.length,
+        isFilterable,
+        projects: query ? linked.filter((p) => p.name.toLowerCase().includes(query)) : linked,
+      });
+    }
+    return result;
+  });
+
+  const remoteCount = computed(
+    () => configStore.projects.filter((p) => !isLinkedProject(p)).length,
   );
+  const isBrowsingTeam = computed(() => route.name === 'projects' && route.query.show === 'remote');
+  const isAllProjectsActive = computed(() => route.name === 'projects' && !isBrowsingTeam.value);
 
   const badgeFor = (item: ProjectEntry) => healthBadge(item, statusStore.summaryFor(item.id));
 </script>

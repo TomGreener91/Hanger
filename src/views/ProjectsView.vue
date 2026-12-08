@@ -60,15 +60,15 @@
         />
       </div>
 
-      <div class="toolbar-group" role="group" aria-label="Filter by link status">
+      <div class="toolbar-group gap-0.5" role="group" aria-label="Filter by link status">
         <button
           v-for="option in LINK_FILTERS"
           :key="option.value"
           type="button"
-          class="toolbar-btn"
+          class="toolbar-btn gap-2 px-3.5 py-1.5"
           :class="linkFilter === option.value ? 'toolbar-btn-active' : ''"
           :aria-pressed="linkFilter === option.value"
-          @click="linkFilter = option.value"
+          @click="setLinkFilter(option.value)"
         >
           <span
             v-if="option.dotClass"
@@ -99,18 +99,12 @@
 
         <span class="bg-border mx-1 h-4 w-px" aria-hidden="true" />
 
-        <label class="toolbar-btn relative gap-1 pe-1" title="Group projects">
-          <Rows3 class="size-3.5" aria-hidden="true" />
-          <span class="sr-only">Group by</span>
-          <select
-            v-model="uiStore.projectsGrouping"
-            class="text-text-main focus-visible:ring-primary-fg cursor-pointer rounded border-0 bg-transparent py-0 ps-0.5 pe-6 text-xs focus:ring-0 focus-visible:ring-2"
-          >
-            <option value="none">No groups</option>
-            <option value="location">By location</option>
-            <option value="tag">By tag</option>
-          </select>
-        </label>
+        <MenuSelect
+          v-model="uiStore.projectsGrouping"
+          label="Group by"
+          :icon="Rows3"
+          :options="GROUPINGS"
+        />
 
         <span class="bg-border mx-1 h-4 w-px" aria-hidden="true" />
 
@@ -263,6 +257,7 @@
 
 <script setup lang="ts">
   import { computed, ref } from 'vue';
+  import { useRoute, useRouter } from 'vue-router';
   import {
     ChevronDown,
     CircleAlert,
@@ -278,10 +273,11 @@
   } from '@lucide/vue';
   import DeleteProjectModal from '@/components/DeleteProjectModal.vue';
   import ProjectCard from '@/components/ProjectCard.vue';
+  import MenuSelect from '@/components/base/MenuSelect.vue';
   import { useConfigStore } from '@/stores/config.store';
   import { useProjectStatusStore } from '@/stores/projectStatus.store';
   import { isLinkedProject } from '@/utils/projectHealth';
-  import type { ProjectsLayout } from '@/stores/ui.store';
+  import type { ProjectsGrouping, ProjectsLayout } from '@/stores/ui.store';
   import { useUiStore } from '@/stores/ui.store';
   import type { ProjectEntry } from '@/types';
   import { sameTag } from '@/utils/tags';
@@ -306,7 +302,25 @@
     { value: 'list', label: 'List view', icon: List },
   ];
 
-  const linkFilter = ref<LinkFilter>('all');
+  const GROUPINGS: Array<{ value: ProjectsGrouping; label: string }> = [
+    { value: 'none', label: 'No groups' },
+    { value: 'location', label: 'By location' },
+    { value: 'tag', label: 'By tag' },
+  ];
+
+  const isLinkFilter = (value: unknown): value is LinkFilter =>
+    LINK_FILTERS.some((option) => option.value === value);
+
+  // The link filter lives in the URL (?show=remote), so the sidebar can link straight to team projects
+  const route = useRoute();
+  const router = useRouter();
+  const linkFilter = computed<LinkFilter>(() =>
+    isLinkFilter(route.query.show) ? route.query.show : 'all',
+  );
+
+  function setLinkFilter(value: LinkFilter) {
+    void router.replace({ query: value === 'all' ? {} : { show: value } });
+  }
 
   const matchesLinkFilter = (project: ProjectEntry, filter: LinkFilter) =>
     filter === 'all' || (filter === 'linked') === isLinkedProject(project);
