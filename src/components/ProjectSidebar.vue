@@ -128,21 +128,6 @@
                   </template>
                 </RouterLink>
               </li>
-              <li>
-                <button
-                  type="button"
-                  class="nav-item nav-item-idle py-1.5"
-                  :disabled="hubStore.isSyncing"
-                  title="Two-way sync of this project's bookmarks with the team copy on the share (portal.json)"
-                  @click="hubStore.syncHub(item.id)"
-                >
-                  <RefreshCw
-                    class="text-text-subtle size-3.5"
-                    :class="{ 'animate-spin': hubStore.isSyncing }"
-                  />
-                  <span>{{ hubStore.isSyncing ? 'Syncing bookmarks...' : 'Sync Bookmarks' }}</span>
-                </button>
-              </li>
             </ul>
           </li>
         </ul>
@@ -210,7 +195,6 @@
     LayoutDashboard,
     LayoutGrid,
     Plus,
-    RefreshCw,
     Search,
     Settings,
     Terminal,
@@ -219,7 +203,6 @@
   import ProjectStatusIcons from '@/components/ProjectStatusIcons.vue';
   import { useCurrentProject } from '@/composables/useCurrentProject';
   import { useConfigStore } from '@/stores/config.store';
-  import { useHubStore } from '@/stores/hub.store';
   import { useProjectStatusStore } from '@/stores/projectStatus.store';
   import { useUiStore } from '@/stores/ui.store';
   import type { ProjectEntry } from '@/types';
@@ -238,7 +221,6 @@
 
   const route = useRoute();
   const configStore = useConfigStore();
-  const hubStore = useHubStore();
   const statusStore = useProjectStatusStore();
   const uiStore = useUiStore();
   const { project } = useCurrentProject();

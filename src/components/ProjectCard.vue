@@ -51,7 +51,7 @@
     <div
       v-if="project.tags?.length"
       class="items-center gap-1.5 overflow-hidden"
-      :class="layout === 'grid' ? 'mt-2.5 flex' : 'hidden w-36 shrink-0 xl:flex'"
+      :class="layout === 'grid' ? 'mt-2.5 mb-3 flex' : 'hidden w-36 shrink-0 xl:flex'"
     >
       <!-- Above the stretched link, so a tag click filters instead of opening the project -->
       <button

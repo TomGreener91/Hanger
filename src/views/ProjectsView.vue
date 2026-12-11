@@ -11,14 +11,6 @@
       </div>
 
       <div class="ms-auto flex items-center gap-2">
-        <span
-          v-if="statusStore.needsSyncCount"
-          class="text-warning me-1 flex items-center gap-1.5 text-xs font-medium whitespace-nowrap"
-          role="status"
-        >
-          <CircleAlert class="size-3.5" aria-hidden="true" />
-          {{ statusStore.needsSyncCount }} need sync
-        </span>
         <button
           type="button"
           class="btn-secondary"
@@ -29,17 +21,6 @@
         >
           <RefreshCw class="size-3.5" :class="{ 'animate-spin': statusStore.isBulkRunning }" />
           <span class="hidden xl:inline">Check All</span>
-        </button>
-        <button
-          v-if="needsSyncIds.length"
-          type="button"
-          class="btn-secondary text-success hover:text-success"
-          :disabled="statusStore.isBulkRunning"
-          title="Two-way sync of every linked project with files out of sync"
-          @click="statusStore.syncProjects(needsSyncIds)"
-        >
-          <RotateCw class="size-3.5" />
-          Sync All ({{ needsSyncIds.length }})
         </button>
         <button class="btn-primary" @click="uiStore.isAddProjectOpen = true">
           <FolderPlus class="size-3.5" />
@@ -260,7 +241,6 @@
   import { useRoute, useRouter } from 'vue-router';
   import {
     ChevronDown,
-    CircleAlert,
     Cloud,
     FolderPlus,
     HardDrive,
@@ -337,11 +317,6 @@
   });
 
   const linkedIds = computed(() => configStore.projects.filter(isLinkedProject).map((p) => p.id));
-
-  /** Linked projects whose last scan found files to push, pull or resolve. */
-  const needsSyncIds = computed(() =>
-    linkedIds.value.filter((id) => (statusStore.summaryFor(id)?.outOfSync ?? 0) > 0),
-  );
 
   const TAG_IDLE_CLASS =
     'border-border bg-bg-base text-text-main hover:border-text-subtle hover:text-text-strong';

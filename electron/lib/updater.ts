@@ -8,6 +8,8 @@ import { drainWrites, resumeWrites } from './writeGuard';
 const UPDATE_REPO = 'TomGreener91/Hanger';
 const LATEST_RELEASE_API = `https://api.github.com/repos/${UPDATE_REPO}/releases/latest`;
 const NOT_READY = 'The update is not ready to download yet. Try again in a few minutes.';
+const SECURITY_SCAN =
+  'The download was interrupted—your network may be running a security check on this new release. Please try again in a few minutes.';
 
 type StateListener = (state: UpdateState) => void;
 
@@ -31,11 +33,23 @@ function setState(patch: Partial<UpdateState>): UpdateState {
 /** electron-updater builds its platform updater on first access, so only installed builds touch it. */
 const autoUpdater = () => electronUpdater.autoUpdater;
 
+/** Translate common updater and corporate-proxy errors into actionable messages. */
+function formatDownloadError(err: unknown): string {
+  const details = err as { code?: unknown; statusCode?: unknown } | null;
+  if (details?.code === 'ERR_UPDATER_CHANNEL_FILE_NOT_FOUND') return NOT_READY;
+
+  const message = errorMessage(err);
+  const isSecurityScan =
+    details?.statusCode === 403 ||
+    /ERR_CONNECTION_RESET|ERR_HTTP2_PROTOCOL_ERROR|\b403\b/i.test(message);
+  if (isSecurityScan) return SECURITY_SCAN;
+
+  return message;
+}
+
 function fail(err: unknown): void {
   resumeWrites();
-  const isUploading =
-    (err as { code?: unknown } | null)?.code === 'ERR_UPDATER_CHANNEL_FILE_NOT_FOUND';
-  setState({ status: 'error', error: isUploading ? NOT_READY : errorMessage(err) });
+  setState({ status: 'error', error: formatDownloadError(err) });
 }
 
 /** Wire the updater's events to the shared state. Nothing is checked or downloaded until asked. */
