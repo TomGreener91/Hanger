@@ -1,3 +1,10 @@
+## [1.2.1](https://github.com/TomGreener91/Hanger/compare/v1.2.0...v1.2.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* disable HTTP/2 in Electron to prevent Zscaler protocol errors ([9337d91](https://github.com/TomGreener91/Hanger/commit/9337d9184ec71459e96d388292fcff5c2dcedd49))
+
 # [1.2.0](https://github.com/TomGreener91/Hanger/compare/v1.1.0...v1.2.0) (2026-12-11)
 
 

@@ -2,7 +2,7 @@
   "name": "hangar",
   "productName": "Hangar",
   "private": true,
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Hangar: a desktop developer-operations portal that syncs project secrets with a team network share and gives every project a launch hub",
   "author": "Greener Games",
   "type": "module",
