@@ -24,6 +24,7 @@
   import { useHubStore } from '@/stores/hub.store';
   import { useProjectStatusStore } from '@/stores/projectStatus.store';
   import { useUiStore } from '@/stores/ui.store';
+  import { dismissSplash } from '@/utils/splash';
 
   // Loaded on first use so the diff library stays out of the startup bundle
   const DiffModal = defineAsyncComponent(() => import('@/components/DiffModal.vue'));
@@ -63,6 +64,8 @@
   }
 
   const FOCUS_REFRESH_MS = 3_000;
+  // An unreachable network share must not leave the loading screen up indefinitely
+  const SPLASH_LIMIT_MS = 8_000;
   let lastFocusRefresh = 0;
 
   /**
@@ -83,7 +86,9 @@
   }
 
   onMounted(() => {
-    void initialise();
+    const hideSplash = () => dismissSplash(document.getElementById('splash'));
+    setTimeout(hideSplash, SPLASH_LIMIT_MS);
+    void initialise().finally(hideSplash);
     window.addEventListener('focus', refreshOnFocus);
   });
 

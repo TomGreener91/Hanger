@@ -32,6 +32,9 @@ function createWindow(): void {
     minHeight: 600,
     title: instanceLabel ? `Hangar (${instanceLabel})` : 'Hangar',
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
+    // Hidden until the loading screen has painted, so there's no blank window first
+    show: false,
+    backgroundColor: '#0e1b22',
     webPreferences: {
       preload: path.join(import.meta.dirname, 'preload.cjs'),
       nodeIntegration: false,
@@ -39,6 +42,8 @@ function createWindow(): void {
       sandbox: true,
     },
   });
+
+  mainWindow.once('ready-to-show', () => mainWindow?.show());
 
   // Keep the instance label instead of the page's <title>
   if (instanceLabel) mainWindow.on('page-title-updated', (event) => event.preventDefault());

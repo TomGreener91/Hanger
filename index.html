@@ -6,8 +6,78 @@
     <link rel="alternate icon" type="image/png" href="/icon.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Hangar</title>
+    <!-- Inline so the loading screen paints before the app's CSS and JavaScript arrive -->
+    <style>
+      #splash {
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        display: flex;
+        flex-direction: column;
+        gap: 20px;
+        align-items: center;
+        justify-content: center;
+        background: #0e1b22;
+        transition: opacity 250ms ease-out;
+      }
+
+      #splash.splash-done {
+        opacity: 0;
+        pointer-events: none;
+      }
+
+      #splash img {
+        width: 96px;
+        height: 96px;
+        animation: splash-hover 1.6s ease-in-out infinite;
+      }
+
+      #splash div {
+        width: 120px;
+        height: 3px;
+        overflow: hidden;
+        background: #274758;
+        border-radius: 2px;
+      }
+
+      #splash div::after {
+        display: block;
+        width: 40%;
+        height: 100%;
+        content: '';
+        background: linear-gradient(90deg, #3f32f1, #be02f8);
+        border-radius: 2px;
+        animation: splash-slide 1.1s ease-in-out infinite;
+      }
+
+      @keyframes splash-hover {
+        50% {
+          transform: translateY(-6px);
+        }
+      }
+
+      @keyframes splash-slide {
+        from {
+          transform: translateX(-100%);
+        }
+
+        to {
+          transform: translateX(250%);
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        #splash img {
+          animation: none;
+        }
+      }
+    </style>
   </head>
   <body>
+    <div id="splash" role="status" aria-label="Loading Hangar">
+      <img src="/icon.svg" alt="" />
+      <div></div>
+    </div>
     <div id="app"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
