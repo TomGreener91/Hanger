@@ -1,3 +1,11 @@
+## [1.2.2](https://github.com/TomGreener91/Hanger/compare/v1.2.1...v1.2.2) (2026-12-11)
+
+
+### Bug Fixes
+
+* refine updater error messaging and clean up project card/sidebar UI ([6876930](https://github.com/TomGreener91/Hanger/commit/6876930d2aa54dfe82ec993a2d1dc88f580892de))
+* retry transient EPERM/EBUSY renames on Windows network shares ([5aa7580](https://github.com/TomGreener91/Hanger/commit/5aa75800df10f0e70287bf6a79eab9f6a7a8f150))
+
 ## [1.2.1](https://github.com/TomGreener91/Hanger/compare/v1.2.0...v1.2.1) (2026-12-11)
 
 
