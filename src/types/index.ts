@@ -163,3 +163,14 @@ export interface UpdateState {
   canInstall: boolean;
   error?: string;
 }
+
+/** A project's floorplan as published on the share by `npm run floorplan`. */
+export interface FloorplanInfo {
+  available: boolean;
+  generatedAt?: string;
+  /** Commit the map was generated from; absent for a repo without git. */
+  commit?: string;
+  /** The working tree had uncommitted changes when it was generated. */
+  dirty?: boolean;
+  generatedBy?: string;
+}

@@ -29,6 +29,11 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/views/ProjectScriptsView.vue'),
       },
       {
+        path: 'floorplan',
+        name: 'project-floorplan',
+        component: () => import('@/views/ProjectFloorplanView.vue'),
+      },
+      {
         path: 'docs',
         name: 'project-docs',
         component: () => import('@/views/ProjectDocsView.vue'),

@@ -194,6 +194,7 @@
     GitBranch,
     LayoutDashboard,
     LayoutGrid,
+    Map as MapIcon,
     Plus,
     Search,
     Settings,
@@ -215,6 +216,7 @@
     { routeName: 'project-git', label: 'Git', icon: GitBranch, needsClone: true },
     { routeName: 'project-secrets', label: 'Secrets', icon: Boxes, needsClone: true },
     { routeName: 'project-scripts', label: 'Scripts', icon: Terminal, needsClone: true },
+    { routeName: 'project-floorplan', label: 'Floorplan', icon: MapIcon, needsClone: false },
     { routeName: 'project-docs', label: 'Docs', icon: BookOpen, needsClone: true },
   ];
   const APP_VERSION = import.meta.env.APP_VERSION;

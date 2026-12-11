@@ -4,6 +4,7 @@ import type {
   ConflictResolution,
   DiffResult,
   FileSyncResult,
+  FloorplanInfo,
   GitStatus,
   LinkSyncResult,
   ProjectLink,
@@ -207,6 +208,24 @@ export const portalService = {
     return Promise.resolve(
       '# Project Portal\n\nWelcome to the internal developer workspace.\n\n- Secrets are synced with the network share\n- [Project board](https://example.com)\n',
     );
+  },
+
+  /** Whether a floorplan has been published to the share for this project. */
+  getFloorplan(projectId: string): Promise<FloorplanInfo> {
+    if (ipc) return ipc.getFloorplan(projectId);
+    return Promise.resolve({
+      available: true,
+      generatedAt: new Date(Date.now() - 3_600_000).toISOString(),
+      commit: '5aa7580',
+      generatedBy: 'alice',
+    });
+  },
+
+  /** Open the shared floorplan in the default browser. */
+  openFloorplan(projectId: string): Promise<boolean> {
+    if (ipc) return ipc.openFloorplan(projectId);
+    logger.info('[Mock] Open floorplan for:', projectId);
+    return Promise.resolve(true);
   },
 
   /** Hub bookmarks with any server changes folded in. */
