@@ -14,6 +14,10 @@ if (process.env.HANGAR_USER_DATA) {
 }
 const instanceLabel = process.env.HANGAR_INSTANCE_LABEL;
 
+// Corporate SSL inspection (e.g. Zscaler) frequently resets HTTP/2 streams in Chromium's net stack,
+// causing net::ERR_HTTP2_PROTOCOL_ERROR in net.fetch and electron-updater.
+app.commandLine.appendSwitch('disable-http2');
+
 let mainWindow: BrowserWindow | null = null;
 
 /** Create the app window, locking navigation so no external page ever gets window.api. */
