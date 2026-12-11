@@ -26,7 +26,7 @@ Success means secrets never travel over chat, a new machine or teammate is set u
 
 ## Operating Context
 
-- Electron desktop app, Windows only (Squirrel installer; CI tests and builds on Windows), rendered as a web UI. Minimum window 900×600.
+- Electron desktop app, Windows only (NSIS installer; CI tests and builds on Windows), rendered as a web UI. Minimum window 900×600.
 - Used alongside WebStorm, Windows Terminal/PowerShell, git and npm.
 - The share root is set per machine in Settings (drive letter or UNC path) and can be offline or unmapped.
 - Share layout per project: `<root>\<remoteFolder>\secrets\` holds tracked files, `secrets\.history\` holds timestamped backups, and `portal.json` holds the team's bookmarks.

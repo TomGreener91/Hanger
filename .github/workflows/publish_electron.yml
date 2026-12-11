@@ -15,7 +15,7 @@ on:
 
 jobs:
   build-and-release:
-    # Hangar is Windows-only, so only the Squirrel installer is built
+    # Hangar is Windows-only, so only the NSIS installer is built
     runs-on: windows-latest
     permissions:
       contents: write
@@ -50,10 +50,11 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ inputs.version }}
-          # The .nupkg and RELEASES files are the Squirrel update feed update.electronjs.org serves
+          # The .yml and .blockmap files are the update feed installed copies read
           files: |
-            out/make/squirrel.windows/**/*.exe
-            out/make/squirrel.windows/**/*.nupkg
-            out/make/squirrel.windows/**/RELEASES
+            out/Hangar-Setup-*.exe
+            out/Hangar-Setup-*.exe.blockmap
+            out/latest.yml
+            out/dev.yml
           prerelease: ${{ steps.release_type.outputs.prerelease }}
           make_latest: ${{ steps.release_type.outputs.latest }}

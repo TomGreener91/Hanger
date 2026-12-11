@@ -1,0 +1,25 @@
+appId: co.uk.greenergames.hangar
+productName: Hangar
+directories:
+  output: out
+# Main, preload and renderer are fully bundled by Vite, so only the build output ships
+files:
+  - dist/**
+  - dist-electron/**
+  - package.json
+  - '!node_modules/**'
+win:
+  icon: public/icon.ico
+  target: nsis
+nsis:
+  oneClick: false
+  perMachine: false
+  allowElevation: false
+  allowToChangeInstallationDirectory: true
+  include: build/installer.nsh
+  # No spaces: GitHub rewrites them in asset names, which would break the links in latest.yml
+  artifactName: Hangar-Setup-${version}.${ext}
+publish:
+  provider: github
+  owner: TomGreener91
+  repo: Hanger

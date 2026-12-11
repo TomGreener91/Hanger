@@ -1,4 +1,5 @@
-import { app, autoUpdater, net } from 'electron';
+import { app, net } from 'electron';
+import electronUpdater from 'electron-updater';
 import type { UpdateState } from '../../src/types';
 import { errorMessage } from './files';
 import { compareVersions } from './version';
@@ -6,15 +7,14 @@ import { drainWrites, resumeWrites } from './writeGuard';
 
 const UPDATE_REPO = 'TomGreener91/Hanger';
 const LATEST_RELEASE_API = `https://api.github.com/repos/${UPDATE_REPO}/releases/latest`;
-// Serves the Squirrel RELEASES/.nupkg feed straight from the public GitHub release assets
-const FEED_HOST = 'https://update.electronjs.org';
+const NOT_READY = 'The update is not ready to download yet. Try again in a few minutes.';
 
 type StateListener = (state: UpdateState) => void;
 
 let state: UpdateState | null = null;
 let notify: StateListener = () => undefined;
 
-/** Squirrel only exists in an installed build; dev and sandbox runs can check but not install. */
+/** Only an installed build has an updater; dev and sandbox runs can check but not install. */
 const canInstall = (): boolean => app.isPackaged === true && process.platform === 'win32';
 
 function current(): UpdateState {
@@ -28,25 +28,24 @@ function setState(patch: Partial<UpdateState>): UpdateState {
   return state;
 }
 
-/** Wire Squirrel's events to the shared state. Nothing is checked or downloaded until asked. */
+/** electron-updater builds its platform updater on first access, so only installed builds touch it. */
+const autoUpdater = () => electronUpdater.autoUpdater;
+
+function fail(err: unknown): void {
+  resumeWrites();
+  const isUploading =
+    (err as { code?: unknown } | null)?.code === 'ERR_UPDATER_CHANNEL_FILE_NOT_FOUND';
+  setState({ status: 'error', error: isUploading ? NOT_READY : errorMessage(err) });
+}
+
+/** Wire the updater's events to the shared state. Nothing is checked or downloaded until asked. */
 export function initUpdater(onChange: StateListener): void {
   notify = onChange;
   if (!canInstall()) return;
 
-  autoUpdater.on('update-downloaded', () => setState({ status: 'ready' }));
-  autoUpdater.on('update-not-available', () => {
-    // GitHub listed a newer release but the feed doesn't have it yet, e.g. assets still uploading
-    if (current().status === 'downloading') {
-      setState({
-        status: 'error',
-        error: 'The update is not ready to download yet. Try again in a few minutes.',
-      });
-    }
-  });
-  autoUpdater.on('error', (err) => {
-    resumeWrites();
-    setState({ status: 'error', error: errorMessage(err) });
-  });
+  autoUpdater().autoDownload = false;
+  autoUpdater().on('update-downloaded', () => setState({ status: 'ready' }));
+  autoUpdater().on('error', fail);
 }
 
 export const getUpdateState = (): UpdateState => current();
@@ -79,22 +78,26 @@ export async function checkForUpdate(): Promise<UpdateState> {
   }
 }
 
-/** Download the update in the background; state moves to 'ready' when Squirrel has staged it. */
+async function fetchUpdate(): Promise<void> {
+  const result = await autoUpdater().checkForUpdates();
+  // GitHub listed a newer release but its update file doesn't, e.g. assets still uploading
+  if (!result?.isUpdateAvailable) throw new Error(NOT_READY);
+  await autoUpdater().downloadUpdate();
+}
+
+/** Download the update in the background; state moves to 'ready' once it is on disk. */
 export function downloadUpdate(): UpdateState {
   if (!canInstall()) throw new Error('Updates can only be installed in an installed build');
   if (current().status !== 'available') return current();
 
-  autoUpdater.setFeedURL({
-    url: `${FEED_HOST}/${UPDATE_REPO}/${process.platform}-${process.arch}/${app.getVersion()}`,
-  });
   const next = setState({ status: 'downloading' });
-  autoUpdater.checkForUpdates();
+  void fetchUpdate().catch(fail);
   return next;
 }
 
-/** Let in-flight syncs finish, then restart into the staged update. */
+/** Let in-flight syncs finish, then install without the wizard and relaunch. */
 export async function installUpdate(): Promise<void> {
   if (current().status !== 'ready') throw new Error('No update has been downloaded');
   await drainWrites();
-  autoUpdater.quitAndInstall();
+  autoUpdater().quitAndInstall(true, true);
 }

@@ -1,7 +1,6 @@
 import fs from 'fs';
 import path from 'path';
 import { app, BrowserWindow } from 'electron';
-import handledSquirrelEvent from 'electron-squirrel-startup';
 import { openExternalSafe } from './lib/files';
 import { stopAllScripts } from './lib/scriptRunner';
 import { registerIpcHandlers } from './ipc';
@@ -67,9 +66,8 @@ function createWindow(): void {
   }
 }
 
-// The Squirrel installer launches the app to create/remove shortcuts; nothing else should run then.
 // A second instance would race this one on config.json and sync state, so it hands over and exits.
-if (handledSquirrelEvent || !app.requestSingleInstanceLock()) {
+if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on('second-instance', () => {
@@ -80,6 +78,8 @@ if (handledSquirrelEvent || !app.requestSingleInstanceLock()) {
 
   void app.whenReady().then(() => {
     app.setName('Hangar');
+    // Matches appId in electron-builder.yml so the taskbar groups the window with its shortcuts
+    app.setAppUserModelId('co.uk.greenergames.hangar');
     registerIpcHandlers(() => mainWindow);
     createWindow();
   });

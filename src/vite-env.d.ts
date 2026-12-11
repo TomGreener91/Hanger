@@ -10,9 +10,3 @@ interface ImportMetaEnv {
   /** package.json version, injected by vite.config.ts */
   readonly APP_VERSION: string;
 }
-
-declare module 'electron-squirrel-startup' {
-  /** True when the app was launched by the Squirrel installer to create/remove shortcuts */
-  const handledSquirrelEvent: boolean;
-  export default handledSquirrelEvent;
-}

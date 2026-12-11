@@ -118,7 +118,7 @@ export default [
     },
   },
 
-  // --- CommonJS files (e.g. forge.config.cjs) use require() by definition ---
+  // --- CommonJS files (*.cjs) use require() by definition ---
   {
     files: ['**/*.cjs'],
     languageOptions: { sourceType: 'commonjs' },

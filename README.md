@@ -10,7 +10,7 @@ Electron desktop app (Vue 3, Vite, Tailwind 4, Pinia, TypeScript) for syncing pr
 | `npm run dev`              | Browser preview against an in-memory mock (no Electron)               |
 | `npm run build`            | Type-check, then build renderer + main + preload                      |
 | `npm run electron:package` | Build and package for this platform (`out/`)                          |
-| `npm run electron:make`    | Build installers (used by `publish_electron.yml`)                     |
+| `npm run electron:make`    | Build the NSIS installer (used by `publish_electron.yml`)             |
 | `npm test`                 | Vitest: merge logic, sync engine, IPC boundary                        |
 | `npm run test:watch`       | Vitest in watch mode                                                  |
 | `npm run test:coverage`    | Tests with a coverage report (`coverage/`)                            |

@@ -159,7 +159,7 @@ export interface UpdateState {
   latestVersion?: string;
   /** GitHub release page for the newest release. */
   releaseUrl?: string;
-  /** Only installed (Squirrel) builds can download and install; dev runs can still check. */
+  /** Only installed builds can download and install; dev runs can still check. */
   canInstall: boolean;
   error?: string;
 }
