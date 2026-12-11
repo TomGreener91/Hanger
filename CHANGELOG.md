@@ -1,3 +1,11 @@
+# [1.2.0](https://github.com/TomGreener91/Hanger/compare/v1.1.0...v1.2.0) (2026-12-11)
+
+
+### Features
+
+* **installer:** replace the Squirrel installer with an NSIS wizard ([55f5347](https://github.com/TomGreener91/Hanger/commit/55f5347ce1406d305388849313fc9cbe6f822b5f))
+* **ui:** show a loading screen while the app starts ([d1b7bd6](https://github.com/TomGreener91/Hanger/commit/d1b7bd62aa782e8e8878baba006a852f479a8abc))
+
 # [1.1.0](https://github.com/TomGreener91/Hanger/compare/v1.0.1...v1.1.0) (2026-12-08)
 
 
