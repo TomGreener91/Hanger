@@ -1,0 +1,16 @@
+{
+  "files": {
+    "electron/lib/files.ts": {
+      "name": "Safe file tools",
+      "description": "Reads and writes files without leaving half-written copies, and keeps paths inside their allowed folders."
+    },
+    "electron/lib/updater.ts": {
+      "name": "App updater",
+      "description": "Checks GitHub for a newer release and downloads and installs it only when asked."
+    },
+    "electron/lib/version.ts": {
+      "name": "Version compare",
+      "description": "Decides which of two version numbers is newer."
+    }
+  }
+}

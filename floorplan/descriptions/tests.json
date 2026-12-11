@@ -1,0 +1,64 @@
+{
+  "files": {
+    "electron/__mocks__/electron.ts": {
+      "name": "Electron stand-in",
+      "description": "A fake version of Electron so engine code can run in tests."
+    },
+    "electron/ipc.test.ts": {
+      "name": "Request handler tests",
+      "description": "Checks the engine rejects bad inputs and that opening links and folders is restricted."
+    },
+    "electron/lib/files.test.ts": {
+      "name": "Safe file tool tests",
+      "description": "Checks atomic writes and path confinement."
+    },
+    "electron/lib/floorplan.test.ts": {
+      "name": "Floorplan reader tests",
+      "description": "Checks absent, present and damaged floorplan details, and that opening it only uses the share path."
+    },
+    "electron/lib/projects.test.ts": {
+      "name": "Project setup tests",
+      "description": "Checks settings loading, the share project list and folder name rules."
+    },
+    "electron/lib/secretsSync.test.ts": {
+      "name": "Secrets sync tests",
+      "description": "Checks scanning, merging, conflicts and backups for tracked files."
+    },
+    "electron/lib/updater.test.ts": {
+      "name": "Updater tests",
+      "description": "Checks release checking and update states."
+    },
+    "electron/lib/version.test.ts": {
+      "name": "Version compare tests",
+      "description": "Checks version ordering."
+    },
+    "electron/test/sandbox.ts": {
+      "name": "Test sandbox",
+      "description": "Builds temporary share and repo folders for engine tests."
+    },
+    "src/utils/gitStatus.test.ts": {
+      "name": "Git status tests",
+      "description": "Checks parsing of git status output."
+    },
+    "src/utils/merge.test.ts": {
+      "name": "Merge tests",
+      "description": "Checks variable-by-variable merging and conflict detection."
+    },
+    "src/utils/projectHealth.test.ts": {
+      "name": "Project health tests",
+      "description": "Checks the one-status summary of a project."
+    },
+    "src/utils/splash.test.ts": {
+      "name": "Loading screen tests",
+      "description": "Checks the loading screen is removed."
+    },
+    "src/utils/tags.test.ts": {
+      "name": "Tag tests",
+      "description": "Checks tag cleanup."
+    },
+    "src/utils/time.test.ts": {
+      "name": "Time wording tests",
+      "description": "Checks \"time ago\" wording."
+    }
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "files": {
+    "electron/lib/floorplan.ts": {
+      "name": "Floorplan reader",
+      "description": "Looks for a project's published floorplan on the share, reads when it was made and opens it in the browser."
+    },
+    "electron/lib/hubLinks.ts": {
+      "name": "Bookmark sync",
+      "description": "Reads and saves a project's shared bookmarks and merges other people's changes."
+    },
+    "electron/lib/scriptRunner.ts": {
+      "name": "Script runner",
+      "description": "Runs a project's npm script, streams its output to the screen and can stop it."
+    }
+  }
+}

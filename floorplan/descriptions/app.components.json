@@ -1,0 +1,80 @@
+{
+  "files": {
+    "src/components/AddProjectModal.vue": {
+      "name": "Add project dialog",
+      "description": "Registers a project by picking its local folder or pasting a git address, and reads its tracking settings."
+    },
+    "src/components/AddSecretFileModal.vue": {
+      "name": "Track secret file dialog",
+      "description": "Lets someone start sharing another settings file for a project, optionally with starting contents."
+    },
+    "src/components/base/BaseModal.vue": {
+      "name": "Dialog frame",
+      "description": "The shared pop-up window shell that every dialog in the app is built on."
+    },
+    "src/components/base/MenuSelect.vue": {
+      "name": "Dropdown menu",
+      "description": "A reusable dropdown for picking one option from a list."
+    },
+    "src/components/BookmarkEditorModal.vue": {
+      "name": "Bookmark editor",
+      "description": "Adds or edits a project bookmark: its title, link and group."
+    },
+    "src/components/BookmarkIcon.vue": {
+      "name": "Bookmark icon",
+      "description": "Shows the right service icon (GitHub, Notion, Slack and so on) for a bookmark based on its link."
+    },
+    "src/components/CloneProjectModal.vue": {
+      "name": "Get project from git dialog",
+      "description": "Downloads a shared project onto this computer by choosing a folder and cloning its git repository."
+    },
+    "src/components/DeleteProjectModal.vue": {
+      "name": "Delete project dialog",
+      "description": "Asks for confirmation before removing a project for everyone; its share folder is moved to the trash, not erased."
+    },
+    "src/components/DiffModal.vue": {
+      "name": "Difference viewer",
+      "description": "Shows a local and shared copy of a settings file side by side so changes can be reviewed before syncing."
+    },
+    "src/components/EditProjectModal.vue": {
+      "name": "Project settings dialog",
+      "description": "Edits a project's name, tags, folder and which files are tracked, and saves the tracking list into the repo."
+    },
+    "src/components/HubConflictModal.vue": {
+      "name": "Bookmark conflict dialog",
+      "description": "Appears when two people changed the same bookmark and lets you choose which version to keep."
+    },
+    "src/components/LocalRepoRequired.vue": {
+      "name": "Needs a local copy notice",
+      "description": "Explains that a tab only works once the project is downloaded to this computer and offers to link or clone it."
+    },
+    "src/components/NoticeBanner.vue": {
+      "name": "Message banner",
+      "description": "Shows the app-wide error or success message at the top of the window."
+    },
+    "src/components/ProjectBookmarks.vue": {
+      "name": "Project bookmarks",
+      "description": "Lists a project's shared links, with add, edit and sync actions."
+    },
+    "src/components/ProjectCard.vue": {
+      "name": "Project card",
+      "description": "A project's tile on the Projects page, with its sync and git health at a glance."
+    },
+    "src/components/ProjectSidebar.vue": {
+      "name": "Project sidebar",
+      "description": "The left-hand list of projects with each project's tabs (Overview, Git, Secrets, Scripts, Floorplan, Docs)."
+    },
+    "src/components/ProjectStatusIcons.vue": {
+      "name": "Status icons",
+      "description": "Small icons that flag a project needing attention: unsynced secrets, uncommitted changes or a behind branch."
+    },
+    "src/components/SecretFileCard.vue": {
+      "name": "Secret file card",
+      "description": "One tracked settings file with its sync state, variables and push, pull, edit and compare actions."
+    },
+    "src/components/TagInput.vue": {
+      "name": "Tag input",
+      "description": "A text box that turns typed words into project tags."
+    }
+  }
+}

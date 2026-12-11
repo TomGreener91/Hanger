@@ -1,0 +1,257 @@
+{
+  "$schema": "floorplan/architecture@1",
+  "project": {
+    "name": "Hangar",
+    "summary": "A Windows desktop app for the team. It keeps each project's secret settings files in sync with a shared network folder, and gives every project a hub with bookmarks, git status, scripts, docs and now a floorplan.",
+    "entrypoints": ["electron/main.ts", "src/main.ts"]
+  },
+  "audience": "everyone",
+  "nodes": [
+    {
+      "id": "app",
+      "label": "App screens",
+      "kind": "ui",
+      "summary": "Everything people see and click in the Hangar window.",
+      "paths": ["src/**", "index.html"],
+      "exclude": ["**/*.test.ts"]
+    },
+    {
+      "id": "app.views",
+      "parent": "app",
+      "label": "Pages",
+      "kind": "feature",
+      "summary": "One page per tab: projects list, overview, git, secrets, scripts, floorplan, docs and settings.",
+      "paths": ["src/views/**", "src/router/**"]
+    },
+    {
+      "id": "app.components",
+      "parent": "app",
+      "label": "Building blocks",
+      "kind": "feature",
+      "summary": "Reusable cards, dialogs and the sidebar that the pages are put together from.",
+      "paths": ["src/components/**"]
+    },
+    {
+      "id": "app.stores",
+      "parent": "app",
+      "label": "Screen memory",
+      "kind": "feature",
+      "summary": "Holds what the screens currently know: settings, project status, scripts, secrets and updates.",
+      "paths": ["src/stores/**", "src/composables/**"]
+    },
+    {
+      "id": "app.bridge",
+      "parent": "app",
+      "label": "Link to the engine",
+      "kind": "library",
+      "summary": "Lets the screens ask the background engine to do things, with a pretend version for browser previews.",
+      "paths": ["src/services/**"]
+    },
+    {
+      "id": "app.utils",
+      "parent": "app",
+      "label": "Shared helpers",
+      "kind": "library",
+      "summary": "Small tools used by both screens and engine: merging settings files, git status wording, tags and times.",
+      "paths": ["src/utils/**", "src/types/**"],
+      "exclude": ["**/*.test.ts"]
+    },
+    {
+      "id": "app.shell",
+      "parent": "app",
+      "label": "App start-up",
+      "kind": "config",
+      "summary": "Starts the screens and loads the styles.",
+      "paths": ["src/main.ts", "src/App.vue", "src/vite-env.d.ts", "src/assets/**", "index.html"]
+    },
+    {
+      "id": "engine",
+      "label": "Background engine",
+      "kind": "service",
+      "summary": "The part of the app that touches the computer: files, the network share, git and running scripts.",
+      "paths": ["electron/**"],
+      "exclude": ["**/*.test.ts", "electron/__mocks__/**", "electron/test/**"]
+    },
+    {
+      "id": "engine.core",
+      "parent": "engine",
+      "label": "Window and requests",
+      "kind": "service",
+      "summary": "Opens the window, then answers every request the screens send.",
+      "paths": ["electron/main.ts", "electron/ipc.ts", "electron/preload.ts"]
+    },
+    {
+      "id": "engine.sync",
+      "parent": "engine",
+      "label": "Secrets sync",
+      "kind": "feature",
+      "summary": "Compares each project's settings files with the shared copy and pushes or pulls changes safely.",
+      "paths": [
+        "electron/lib/secretsSync.ts",
+        "electron/lib/projects.ts",
+        "electron/lib/writeGuard.ts"
+      ]
+    },
+    {
+      "id": "engine.hub",
+      "parent": "engine",
+      "label": "Project hub",
+      "kind": "feature",
+      "summary": "Shared bookmarks, npm script running and the published floorplan.",
+      "paths": [
+        "electron/lib/hubLinks.ts",
+        "electron/lib/scriptRunner.ts",
+        "electron/lib/floorplan.ts"
+      ]
+    },
+    {
+      "id": "engine.platform",
+      "parent": "engine",
+      "label": "File and update tools",
+      "kind": "library",
+      "summary": "Safe file reading and writing, app version and self-updating.",
+      "paths": ["electron/lib/files.ts", "electron/lib/version.ts", "electron/lib/updater.ts"]
+    },
+    {
+      "id": "tools",
+      "label": "Developer scripts",
+      "kind": "script",
+      "summary": "Command-line helpers: a practice share with two pretend teammates, a health check, and the floorplan publisher.",
+      "paths": ["scripts/**"]
+    },
+    {
+      "id": "buildcfg",
+      "label": "Build and lint setup",
+      "kind": "config",
+      "summary": "Settings for building, testing and checking the code.",
+      "paths": ["*.ts", "*.js"]
+    },
+    {
+      "id": "tests",
+      "label": "Tests",
+      "kind": "test",
+      "summary": "Automatic checks for merging, syncing and the request layer.",
+      "paths": ["**/*.test.ts", "electron/__mocks__/**", "electron/test/**"]
+    },
+    {
+      "id": "ext.share",
+      "label": "Team network share",
+      "kind": "external",
+      "summary": "The shared folder where secrets, bookmarks and the floorplan are stored for everyone.",
+      "packages": []
+    },
+    {
+      "id": "ext.git",
+      "label": "Git",
+      "kind": "external",
+      "summary": "Used to read branch status, fetch and clone project repositories.",
+      "packages": []
+    },
+    {
+      "id": "ext.updates",
+      "label": "Update server",
+      "kind": "external",
+      "summary": "Where new versions of Hangar are downloaded from.",
+      "packages": ["npm:electron-updater"]
+    }
+  ],
+  "edges": [
+    {
+      "from": "engine.sync",
+      "to": "ext.share",
+      "kind": "data",
+      "label": "reads/writes secrets"
+    },
+    {
+      "from": "engine.hub",
+      "to": "ext.share",
+      "kind": "data",
+      "label": "bookmarks, floorplan"
+    },
+    {
+      "from": "engine.core",
+      "to": "ext.git",
+      "kind": "call",
+      "label": "status, fetch, clone"
+    },
+    {
+      "from": "tools",
+      "to": "ext.share",
+      "kind": "data",
+      "label": "publishes floorplan"
+    }
+  ],
+  "flows": [
+    {
+      "id": "floorplan-open",
+      "title": "Opening a project's floorplan",
+      "steps": [
+        {
+          "node": "src/views/ProjectFloorplanView.vue",
+          "note": "The Floorplan tab asks whether a map has been published."
+        },
+        {
+          "node": "src/services/portal.service.ts",
+          "note": "Passes the question to the engine (or a pretend answer in a browser preview)."
+        },
+        {
+          "node": "electron/lib/floorplan.ts",
+          "note": "Looks in the project's folder on the share and reads when it was generated."
+        },
+        {
+          "node": "ext.share",
+          "note": "The published page lives here for the whole team."
+        }
+      ]
+    },
+    {
+      "id": "secrets-sync",
+      "title": "Syncing a secrets file",
+      "steps": [
+        {
+          "node": "src/views/ProjectSecretsView.vue",
+          "note": "Someone clicks push or pull on a settings file."
+        },
+        {
+          "node": "electron/ipc.ts",
+          "note": "The request arrives and its details are checked."
+        },
+        {
+          "node": "electron/lib/secretsSync.ts",
+          "note": "Merges local and shared copies, keeping a backup first."
+        },
+        {
+          "node": "ext.share",
+          "note": "The shared copy is updated for the team."
+        }
+      ]
+    }
+  ],
+  "tour": [
+    {
+      "node": "app",
+      "title": "What people see",
+      "note": "The Hangar window: a project list with a row of tabs for each project."
+    },
+    {
+      "node": "engine",
+      "title": "The engine behind it",
+      "note": "Does everything that touches the computer: files, git, the shared folder."
+    },
+    {
+      "node": "ext.share",
+      "title": "The shared folder",
+      "note": "Secrets, bookmarks and the floorplan live here so the whole team sees the same thing."
+    },
+    {
+      "node": "tools",
+      "title": "Command-line helpers",
+      "note": "Including npm run floorplan, which rebuilds this map and publishes it."
+    },
+    {
+      "node": "src/views/ProjectFloorplanView.vue",
+      "title": "Start with a screen",
+      "note": "A small, complete example of a tab, from click to share folder."
+    }
+  ]
+}

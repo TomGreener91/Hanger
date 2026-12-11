@@ -1,0 +1,24 @@
+{
+  "files": {
+    "commitlint.config.js": {
+      "name": "Commit message rules",
+      "description": "Requires commit messages to follow the conventional format used for releases."
+    },
+    "eslint.config.js": {
+      "name": "Code checker rules",
+      "description": "Settings for the code-quality checker."
+    },
+    "stylelint.config.js": {
+      "name": "Style checker rules",
+      "description": "Settings for checking the stylesheets."
+    },
+    "vite.config.ts": {
+      "name": "Build settings",
+      "description": "Settings for building the screens and engine, including security rules for the window."
+    },
+    "vitest.config.ts": {
+      "name": "Test settings",
+      "description": "Tells the tests to use a stand-in for Electron and which files to cover."
+    }
+  }
+}
