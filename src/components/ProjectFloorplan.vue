@@ -16,22 +16,24 @@
           <span v-if="info.uncommitted" class="text-warning">(not committed yet)</span>
         </template>
         <template v-else>
-          No <code class="font-mono">floorplan/map.html</code> in this clone. Run
-          <code class="font-mono">/floorplan</code> in Claude Code, then
-          <code class="font-mono">node floorplan/serve.mjs --export floorplan/map.html</code> and
-          commit it.
+          No <code class="font-mono">floorplan/map.html</code> in this clone yet.
         </template>
       </p>
+      <button class="btn-secondary shrink-0" @click="isHowToOpen = true">
+        <span>How to run</span>
+      </button>
       <button v-if="info?.available" class="btn-secondary shrink-0" @click="open">
         <span>Open floorplan</span>
       </button>
     </div>
+    <FloorplanHowToModal v-if="isHowToOpen" :project="project" @close="isHowToOpen = false" />
   </section>
 </template>
 
 <script setup lang="ts">
   import { computed, onMounted, ref, watch } from 'vue';
   import { Map as MapIcon } from '@lucide/vue';
+  import FloorplanHowToModal from '@/components/FloorplanHowToModal.vue';
   import { portalService } from '@/services/portal.service';
   import { useNoticeStore } from '@/stores/notice.store';
   import type { FloorplanInfo, ProjectEntry } from '@/types';
@@ -44,6 +46,7 @@
   const isLoading = ref(false);
   // Shown in the card, not the app banner: this shouldn't alarm every Overview visit
   const loadError = ref('');
+  const isHowToOpen = ref(false);
 
   const updatedAgo = computed(() =>
     info.value?.updatedAt ? formatTimeAgo(info.value.updatedAt) : 'at an unknown time',
