@@ -67,7 +67,7 @@ npm run floorplan              # in Hangar: refresh, build, export
 node <Hangar clone>/scripts/floorplan.mjs   # the same, from any other project
 ```
 
-If new files lack descriptions the command stops and says so (`--force` overrides); run `/floorplan` in Claude Code, then run it again. The skill ignores the whole `floorplan/` folder, so add the committed parts once with `git add -f floorplan/map.html floorplan/architecture.json floorplan/descriptions`. A merge conflict in `map.html` is fixed by regenerating it, never by hand.
+If new files lack descriptions the command stops and says so (`--force` overrides); run `/floorplan` in Claude Code, then run it again. The skill ignores the whole `floorplan/` folder, so always add the committed parts with `git add -f floorplan/map.html floorplan/architecture.json floorplan/descriptions`. A merge conflict in `map.html` is fixed by regenerating it, never by hand.
 
 ## Security notes
 

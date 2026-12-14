@@ -7,7 +7,7 @@
 // Everything here is mechanical. Describing new files is the one step that needs an AI: when some
 // are undescribed this stops and says so. Run `/floorplan` in Claude Code, then run it again.
 //
-// The skill ignores the whole floorplan/ folder, so add the committed parts once with:
+// The skill ignores the whole floorplan/ folder, so always add the committed parts with -f:
 //   git add -f floorplan/map.html floorplan/architecture.json floorplan/descriptions
 // FLOORPLAN_SKILL points at the floorplan skill folder when it isn't in a default location.
 import { execFileSync } from 'node:child_process';
@@ -118,8 +118,5 @@ if (!refresh.ok || blockers.length) {
 
 runNode(path.join(mapDir, 'serve.mjs'), ['--export', path.join(root, OUTPUT)]);
 console.log(`✓ Wrote ${OUTPUT}`);
-console.log(
-  git(root, 'ls-files', '--', OUTPUT)
-    ? 'Commit it to share the new version.'
-    : `Add it once with: git add -f ${OUTPUT} floorplan/architecture.json floorplan/descriptions`,
-);
+// -f every time: the folder ignores itself, so a new descriptions file would otherwise be left out
+console.log(`Commit with: git add -f ${OUTPUT} floorplan/architecture.json floorplan/descriptions`);
