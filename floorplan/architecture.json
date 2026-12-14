@@ -97,7 +97,7 @@
       "parent": "engine",
       "label": "Project hub",
       "kind": "feature",
-      "summary": "Shared bookmarks, npm script running and the published floorplan.",
+      "summary": "Shared bookmarks, npm script running and the project's committed floorplan.",
       "paths": [
         "electron/lib/hubLinks.ts",
         "electron/lib/scriptRunner.ts",
@@ -137,7 +137,7 @@
       "id": "ext.share",
       "label": "Team network share",
       "kind": "external",
-      "summary": "The shared folder where secrets, bookmarks and the floorplan are stored for everyone.",
+      "summary": "The shared folder where secrets and bookmarks are stored for everyone.",
       "packages": []
     },
     {
@@ -166,19 +166,13 @@
       "from": "engine.hub",
       "to": "ext.share",
       "kind": "data",
-      "label": "bookmarks, floorplan"
+      "label": "bookmarks"
     },
     {
       "from": "engine.core",
       "to": "ext.git",
       "kind": "call",
       "label": "status, fetch, clone"
-    },
-    {
-      "from": "tools",
-      "to": "ext.share",
-      "kind": "data",
-      "label": "publishes floorplan"
     }
   ],
   "flows": [
@@ -196,11 +190,11 @@
         },
         {
           "node": "electron/lib/floorplan.ts",
-          "note": "Looks in the project's folder on the share and reads when it was generated."
+          "note": "Looks in the local copy of the project and asks git when the map last changed."
         },
         {
-          "node": "ext.share",
-          "note": "The published page lives here for the whole team."
+          "node": "ext.git",
+          "note": "The map is committed with the code, so a pull brings the latest one."
         }
       ]
     },
@@ -241,12 +235,12 @@
     {
       "node": "ext.share",
       "title": "The shared folder",
-      "note": "Secrets, bookmarks and the floorplan live here so the whole team sees the same thing."
+      "note": "Secrets and bookmarks live here so the whole team sees the same thing."
     },
     {
       "node": "tools",
       "title": "Command-line helpers",
-      "note": "Including npm run floorplan, which rebuilds this map and publishes it."
+      "note": "Including npm run floorplan, which rebuilds this map and exports it for committing."
     },
     {
       "node": "src/components/ProjectFloorplan.vue",

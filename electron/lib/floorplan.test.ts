@@ -1,3 +1,4 @@
+import { execFileSync } from 'child_process';
 import path from 'path';
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { shell } from '../__mocks__/electron';
@@ -6,21 +7,19 @@ import {
   disposeSandbox,
   PROJECT_ID,
   registerProject,
-  REMOTE_FOLDER,
   removeUserData,
   type Sandbox,
   writeText,
 } from '../test/sandbox';
-import {
-  FLOORPLAN_DIR,
-  FLOORPLAN_FILE,
-  FLOORPLAN_META_FILE,
-  getFloorplanInfo,
-  openFloorplan,
-} from './floorplan';
+import { FLOORPLAN_PATH, getFloorplanInfo, openFloorplan } from './floorplan';
 
 let sb: Sandbox;
-const published = (file: string) => path.join(sb.share, REMOTE_FOLDER, FLOORPLAN_DIR, file);
+
+const git = (...args: string[]) =>
+  execFileSync('git', ['-c', 'user.name=Alice', '-c', 'user.email=alice@example.com', ...args], {
+    cwd: sb.repo,
+    stdio: 'pipe',
+  });
 
 beforeEach(async () => {
   sb = await createSandbox();
@@ -31,31 +30,31 @@ afterEach(() => disposeSandbox(sb));
 afterAll(() => removeUserData());
 
 describe('getFloorplanInfo', () => {
-  it('reports no floorplan before one is published', async () => {
+  it('reports no floorplan when the clone has none', async () => {
     await expect(getFloorplanInfo(PROJECT_ID)).resolves.toEqual({ available: false });
   });
 
-  it('reads the publish details from the meta file', async () => {
-    await writeText(published(FLOORPLAN_FILE), '<html></html>');
-    await writeText(
-      published(FLOORPLAN_META_FILE),
-      JSON.stringify({ generatedAt: '2026-12-01T10:00:00.000Z', commit: 'abc1234', dirty: true }),
-    );
+  it('flags a floorplan that has not been committed', async () => {
+    await writeText(sb.local(FLOORPLAN_PATH), '<html></html>');
     await expect(getFloorplanInfo(PROJECT_ID)).resolves.toMatchObject({
       available: true,
-      generatedAt: '2026-12-01T10:00:00.000Z',
-      commit: 'abc1234',
-      dirty: true,
+      uncommitted: true,
     });
   });
 
-  it('still reports the page when the meta file is missing or corrupt', async () => {
-    await writeText(published(FLOORPLAN_FILE), '<html></html>');
-    await writeText(published(FLOORPLAN_META_FILE), '{ not json');
-    const info = await getFloorplanInfo(PROJECT_ID);
-    expect(info.available).toBe(true);
-    expect(info.generatedAt).toBeTruthy();
-    expect(info.commit).toBeUndefined();
+  it('reports the commit that last changed it, then notices local edits', async () => {
+    git('init', '-q');
+    await writeText(sb.local(FLOORPLAN_PATH), '<html></html>');
+    git('add', FLOORPLAN_PATH);
+    git('commit', '-q', '--no-verify', '-m', 'map');
+
+    const committed = await getFloorplanInfo(PROJECT_ID);
+    expect(committed).toMatchObject({ available: true, author: 'Alice' });
+    expect(committed.commit).toBeTruthy();
+    expect(committed.uncommitted).toBeUndefined();
+
+    await writeText(sb.local(FLOORPLAN_PATH), '<html>new</html>');
+    await expect(getFloorplanInfo(PROJECT_ID)).resolves.toMatchObject({ uncommitted: true });
   });
 
   it('rejects an unknown project', async () => {
@@ -64,14 +63,14 @@ describe('getFloorplanInfo', () => {
 });
 
 describe('openFloorplan', () => {
-  it('opens the published page', async () => {
-    await writeText(published(FLOORPLAN_FILE), '<html></html>');
+  it("opens the clone's floorplan", async () => {
+    await writeText(sb.local(FLOORPLAN_PATH), '<html></html>');
     await expect(openFloorplan(PROJECT_ID)).resolves.toBe(true);
-    expect(shell.openPath).toHaveBeenCalledWith(published(FLOORPLAN_FILE));
+    expect(shell.openPath).toHaveBeenCalledWith(path.join(sb.repo, FLOORPLAN_PATH));
   });
 
-  it('refuses when nothing is published', async () => {
-    await expect(openFloorplan(PROJECT_ID)).rejects.toThrow(/No floorplan/);
+  it('refuses when there is none', async () => {
+    await expect(openFloorplan(PROJECT_ID)).rejects.toThrow(/no floorplan/);
     expect(shell.openPath).not.toHaveBeenCalled();
   });
 });

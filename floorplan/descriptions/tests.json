@@ -14,7 +14,7 @@
     },
     "electron/lib/floorplan.test.ts": {
       "name": "Floorplan reader tests",
-      "description": "Checks absent, present and damaged floorplan details, and that opening it only uses the share path."
+      "description": "Checks finding, dating and opening the floorplan in a local copy."
     },
     "electron/lib/projects.test.ts": {
       "name": "Project setup tests",

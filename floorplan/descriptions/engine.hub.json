@@ -2,7 +2,7 @@
   "files": {
     "electron/lib/floorplan.ts": {
       "name": "Floorplan reader",
-      "description": "Looks for a project's published floorplan on the share, reads when it was made and opens it in the browser."
+      "description": "Finds the floorplan committed in a project's local copy, says which commit last changed it and opens it."
     },
     "electron/lib/hubLinks.ts": {
       "name": "Bookmark sync",

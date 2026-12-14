@@ -1,56 +1,52 @@
+import { execFile } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 import { shell } from 'electron';
 import type { FloorplanInfo } from '../../src/types';
-import { errorMessage, readJson } from './files';
-import { assertShareReachable, getProjectContext } from './projects';
+import { getProject } from './projects';
 
-/** Share-side layout, written by `npm run floorplan` (scripts/floorplan.mjs). Keep both in step. */
-export const FLOORPLAN_DIR = 'floorplan';
-export const FLOORPLAN_FILE = 'index.html';
-export const FLOORPLAN_META_FILE = 'floorplan.meta.json';
+/** The shareable export each repo commits; written by scripts/floorplan.mjs. Keep both in step. */
+export const FLOORPLAN_PATH = 'floorplan/map.html';
 
-interface FloorplanMeta {
-  generatedAt?: unknown;
-  commit?: unknown;
-  dirty?: unknown;
-  generatedBy?: unknown;
+/** Path of the clone's floorplan, or null when there is no clone or no floorplan in it. */
+async function findFloorplan(projectId: string) {
+  const { project } = await getProject(projectId);
+  if (!project.localPath) return null;
+  const file = path.join(project.localPath, FLOORPLAN_PATH);
+  const stat = await fs.promises.stat(file).catch(() => null);
+  return stat?.isFile() ? { root: project.localPath, file, stat } : null;
 }
 
-const optionalString = (value: unknown): string | undefined =>
-  typeof value === 'string' && value ? value : undefined;
+/** Run git without a shell; empty when it fails (not a repo, no git, never committed). */
+const git = (cwd: string, args: string[]) =>
+  new Promise<string>((resolve) =>
+    execFile('git', args, { cwd, windowsHide: true }, (err, stdout) =>
+      resolve(err ? '' : stdout.trim()),
+    ),
+  );
 
-async function floorplanPaths(projectId: string) {
-  const ctx = await getProjectContext(projectId);
-  await assertShareReachable(ctx.config);
-  const dir = path.join(ctx.remoteProjectRoot, FLOORPLAN_DIR);
-  return { page: path.join(dir, FLOORPLAN_FILE), meta: path.join(dir, FLOORPLAN_META_FILE) };
-}
-
-/** Whether the project has a published floorplan on the share, and when/from which commit. */
+/** Whether the clone has a floorplan, and which commit last changed it. */
 export async function getFloorplanInfo(projectId: string): Promise<FloorplanInfo> {
-  const { page, meta } = await floorplanPaths(projectId);
-  const stat = await fs.promises.stat(page).catch(() => null);
-  if (!stat?.isFile()) return { available: false };
+  const found = await findFloorplan(projectId);
+  if (!found) return { available: false };
 
-  // A missing or corrupt meta file only costs the "generated" line, never the page itself
-  const info = await readJson<FloorplanMeta>(meta).catch(() => null);
-  return {
-    available: true,
-    generatedAt: optionalString(info?.generatedAt) ?? stat.mtime.toISOString(),
-    commit: optionalString(info?.commit),
-    dirty: info?.dirty === true,
-    generatedBy: optionalString(info?.generatedBy),
-  };
+  const [log, changes] = await Promise.all([
+    git(found.root, ['log', '-1', '--format=%cI%n%h%n%an', '--', FLOORPLAN_PATH]),
+    git(found.root, ['status', '--porcelain', '--ignored', '--', FLOORPLAN_PATH]),
+  ]);
+  const [committedAt, commit, author] = log.split('\n');
+  // A local regeneration is newer than whatever was last committed
+  if (!commit || changes) {
+    return { available: true, updatedAt: found.stat.mtime.toISOString(), uncommitted: true };
+  }
+  return { available: true, updatedAt: committedAt, commit, author };
 }
 
-/** Open the shared floorplan in the default browser. The path is built here, never taken from the renderer. */
+/** Open the floorplan in the default browser. The path is built here, never taken from the renderer. */
 export async function openFloorplan(projectId: string): Promise<boolean> {
-  const { page } = await floorplanPaths(projectId);
-  if (!(await fs.promises.stat(page).catch(() => null))?.isFile()) {
-    throw new Error('No floorplan has been published for this project yet.');
-  }
-  const failure = await shell.openPath(page);
-  if (failure) throw new Error(`Could not open the floorplan: ${errorMessage(failure)}`);
+  const found = await findFloorplan(projectId);
+  if (!found) throw new Error('This project has no floorplan yet.');
+  const failure = await shell.openPath(found.file);
+  if (failure) throw new Error(`Could not open the floorplan: ${failure}`);
   return true;
 }

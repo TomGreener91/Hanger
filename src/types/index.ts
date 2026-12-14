@@ -164,13 +164,13 @@ export interface UpdateState {
   error?: string;
 }
 
-/** A project's floorplan as published on the share by `npm run floorplan`. */
+/** The floorplan committed in a project's clone (`floorplan/map.html`). */
 export interface FloorplanInfo {
   available: boolean;
-  generatedAt?: string;
-  /** Commit the map was generated from; absent for a repo without git. */
+  /** Commit date, or the file's modified time when it isn't committed. */
+  updatedAt?: string;
   commit?: string;
-  /** The working tree had uncommitted changes when it was generated. */
-  dirty?: boolean;
-  generatedBy?: string;
+  author?: string;
+  /** New or changed since the last commit, so teammates don't have this version. */
+  uncommitted?: boolean;
 }

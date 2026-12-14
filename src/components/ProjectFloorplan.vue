@@ -4,18 +4,22 @@
     <div class="border-border/80 bg-surface/80 flex items-center gap-3 rounded-lg border px-3 py-2">
       <MapIcon class="text-primary-fg size-4 shrink-0" />
       <p class="text-text-muted min-w-0 flex-1 text-xs" aria-live="polite">
-        <template v-if="isLoading">Checking the share...</template>
+        <template v-if="!project.localPath">Clone this project to see its floorplan.</template>
+        <template v-else-if="isLoading">Looking for a floorplan...</template>
         <span v-else-if="loadError" class="text-warning">{{ loadError }}</span>
         <template v-else-if="info?.available">
-          Generated {{ generatedAgo }}
-          <template v-if="info.generatedBy"> by {{ info.generatedBy }}</template>
+          Updated {{ updatedAgo }}
+          <template v-if="info.author"> by {{ info.author }}</template>
           <template v-if="info.commit">
-            from commit <code class="font-mono">{{ info.commit }}</code>
-            <span v-if="info.dirty" class="text-warning">(with uncommitted changes)</span>
+            in commit <code class="font-mono">{{ info.commit }}</code>
           </template>
+          <span v-if="info.uncommitted" class="text-warning">(not committed yet)</span>
         </template>
         <template v-else>
-          Not published yet. Run <code class="font-mono">npm run floorplan</code> in the project.
+          No <code class="font-mono">floorplan/map.html</code> in this clone. Run
+          <code class="font-mono">/floorplan</code> in Claude Code, then
+          <code class="font-mono">node floorplan/serve.mjs --export floorplan/map.html</code> and
+          commit it.
         </template>
       </p>
       <button v-if="info?.available" class="btn-secondary shrink-0" @click="open">
@@ -38,14 +42,14 @@
   const noticeStore = useNoticeStore();
   const info = ref<FloorplanInfo | null>(null);
   const isLoading = ref(false);
-  // Shown in the card, not the app banner: an offline share shouldn't alarm every Overview visit
+  // Shown in the card, not the app banner: this shouldn't alarm every Overview visit
   const loadError = ref('');
 
-  const generatedAgo = computed(() =>
-    info.value?.generatedAt ? formatTimeAgo(info.value.generatedAt) : 'at an unknown time',
+  const updatedAgo = computed(() =>
+    info.value?.updatedAt ? formatTimeAgo(info.value.updatedAt) : 'at an unknown time',
   );
 
-  /** Ask the share whether a floorplan has been published. */
+  /** Look for a floorplan in the clone. */
   async function load() {
     const projectId = project.id;
     isLoading.value = true;
@@ -67,6 +71,6 @@
     portalService.openFloorplan(project.id).catch((err: unknown) => noticeStore.showError(err));
   }
 
-  watch(() => project.id, load);
+  watch(() => [project.id, project.localPath], load);
   onMounted(load);
 </script>

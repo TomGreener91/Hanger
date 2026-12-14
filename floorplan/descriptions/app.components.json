@@ -78,7 +78,7 @@
     },
     "src/components/ProjectFloorplan.vue": {
       "name": "Floorplan section",
-      "description": "Shows on Overview when the floorplan was published and opens it in the browser."
+      "description": "Shows on Overview when the project's floorplan last changed and opens it in the browser."
     }
   }
 }

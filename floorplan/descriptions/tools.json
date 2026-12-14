@@ -1,8 +1,8 @@
 {
   "files": {
     "scripts/floorplan.mjs": {
-      "name": "Floorplan publisher",
-      "description": "Rebuilds this map, refuses to publish if files lack descriptions, and copies it to the project's share folder."
+      "name": "Floorplan exporter",
+      "description": "Rebuilds this map and exports it to floorplan/map.html, refusing if files lack descriptions."
     },
     "scripts/health-check.js": {
       "name": "Project health check",

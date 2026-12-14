@@ -210,18 +210,18 @@ export const portalService = {
     );
   },
 
-  /** Whether a floorplan has been published to the share for this project. */
+  /** Whether the project's clone has a floorplan, and which commit last changed it. */
   getFloorplan(projectId: string): Promise<FloorplanInfo> {
     if (ipc) return ipc.getFloorplan(projectId);
     return Promise.resolve({
       available: true,
-      generatedAt: new Date(Date.now() - 3_600_000).toISOString(),
+      updatedAt: new Date(Date.now() - 3_600_000).toISOString(),
       commit: '5aa7580',
-      generatedBy: 'alice',
+      author: 'alice',
     });
   },
 
-  /** Open the shared floorplan in the default browser. */
+  /** Open the clone's floorplan in the default browser. */
   openFloorplan(projectId: string): Promise<boolean> {
     if (ipc) return ipc.openFloorplan(projectId);
     logger.info('[Mock] Open floorplan for:', projectId);

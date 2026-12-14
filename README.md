@@ -47,29 +47,27 @@ Commit this in each project's repo root. The app only writes it when you registe
 
 ## Where things are stored
 
-| What                                                   | Where                                                                      |
-| ------------------------------------------------------ | -------------------------------------------------------------------------- |
-| Settings (share root, project list)                    | `%APPDATA%\Hangar\config.json`                                             |
-| Per-machine sync state, local bookmarks, local backups | `%APPDATA%\Hangar\project-state\<projectId>\`                              |
-| Shared secrets / server backups                        | `<share root>\<remoteFolder>\secrets\` and `secrets\.history\`             |
-| Shared bookmarks                                       | `<share root>\<remoteFolder>\portal.json`                                  |
-| Published floorplan                                    | `<share root>\<remoteFolder>\floorplan\index.html` + `floorplan.meta.json` |
+| What                                                   | Where                                                          |
+| ------------------------------------------------------ | -------------------------------------------------------------- |
+| Settings (share root, project list)                    | `%APPDATA%\Hangar\config.json`                                 |
+| Per-machine sync state, local bookmarks, local backups | `%APPDATA%\Hangar\project-state\<projectId>\`                  |
+| Shared secrets / server backups                        | `<share root>\<remoteFolder>\secrets\` and `secrets\.history\` |
+| Shared bookmarks                                       | `<share root>\<remoteFolder>\portal.json`                      |
 
 The share root is per machine and never in git: set it in **Settings** (sidebar) on each PC, typing a path or using Browse, so a work machine on `O:\...` and a dev machine on `\\server\share\...` can each point at their own folder. A machine with no config opens Settings on first launch. Only `remoteFolder` (the subfolder name under the root) comes from the committed `.hangar.json`, so it's the same for everyone. It must be a single folder name (no `\`, `/` or leading `.`), and when the manifest sets it, it replaces the project's registered folder on every machine.
 
 ## Floorplan
 
-Each project can publish an architecture map (made with the `floorplan` Claude skill) to its share folder. The project's **Overview** page shows when it was generated and from which commit, and opens it in the browser. Hangar only reads and opens it.
+A project can commit an architecture map (made with the `floorplan` Claude skill) at `floorplan/map.html`. The project's **Overview** page shows which commit last changed it and opens it in the browser. It needs a local clone, not the share.
 
-To (re)publish, run in the project repo:
+To create or update it, run inside the project repo:
 
 ```
-npm run floorplan              # refresh, build, export, copy to the share
-npm run floorplan -- --dry-run # everything except the copy
-npm run floorplan -- --force   # publish even with undescribed files
+npm run floorplan              # in Hangar: refresh, build, export
+node <Hangar clone>/scripts/floorplan.mjs   # the same, from any other project
 ```
 
-The scan, build and export are mechanical. If new files still lack descriptions the command stops and says so; run `/floorplan` in Claude Code to fill them in, then run it again. The skill ignores the whole `floorplan/` folder, so commit the source once with `git add -f floorplan/architecture.json floorplan/descriptions`; git keeps tracking those afterwards and everyone regenerates from the same source. The skill folder is found under `~/.claude/skills/floorplan` (or set `FLOORPLAN_SKILL`).
+If new files lack descriptions the command stops and says so (`--force` overrides); run `/floorplan` in Claude Code, then run it again. The skill ignores the whole `floorplan/` folder, so add the committed parts once with `git add -f floorplan/map.html floorplan/architecture.json floorplan/descriptions`. A merge conflict in `map.html` is fixed by regenerating it, never by hand.
 
 ## Security notes
 
