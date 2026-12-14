@@ -12,6 +12,7 @@ import type {
   SecretResolution,
   SyncDirection,
 } from '../src/types';
+import { getCloseBehavior, isCloseBehavior, setCloseBehavior } from './lib/closeBehavior';
 import {
   openExternalSafe,
   readJson,
@@ -315,6 +316,11 @@ export function registerIpcHandlers(getWindow: () => BrowserWindow | null): void
   handleWrite('app:save-config', (_, config: unknown) =>
     saveConfig(requireObject<AppConfig>(config, 'config')),
   );
+  ipcMain.handle('window:get-close-behavior', () => getCloseBehavior());
+  ipcMain.handle('window:set-close-behavior', async (_, behavior: unknown) => {
+    if (!isCloseBehavior(behavior)) throw new Error('Invalid close behavior');
+    await setCloseBehavior(behavior);
+  });
   ipcMain.handle('dialog:select-directory', async () => {
     const win = getWindow();
     if (!win) return null;

@@ -45,6 +45,37 @@
       </section>
 
       <section
+        v-if="!isMac"
+        class="card flex flex-wrap items-center justify-between gap-4 p-5"
+        aria-labelledby="close-heading"
+      >
+        <div class="min-w-0 space-y-1">
+          <h3 id="close-heading">Close Behavior</h3>
+          <p class="muted">Choose what happens when you click the window close button.</p>
+        </div>
+        <fieldset
+          class="border-border bg-bg-base flex rounded-lg border p-0.5"
+          aria-labelledby="close-heading"
+        >
+          <label
+            v-for="option in CLOSE_OPTIONS"
+            :key="option.value"
+            class="text-text-muted hover:text-text-strong has-checked:bg-surface-hover has-checked:text-text-strong has-focus-visible:ring-primary-fg cursor-pointer rounded-md px-3 py-1.5 text-xs transition has-focus-visible:ring-2"
+          >
+            <input
+              v-model="closeBehavior"
+              type="radio"
+              name="close-behavior"
+              :value="option.value"
+              class="sr-only"
+              @change="handleCloseBehaviorChange"
+            />
+            {{ option.label }}
+          </label>
+        </fieldset>
+      </section>
+
+      <section
         class="card flex flex-wrap items-center justify-between gap-4 p-5"
         aria-labelledby="about-heading"
       >
@@ -119,7 +150,7 @@
 </template>
 
 <script setup lang="ts">
-  import { computed, onMounted, ref, watch } from 'vue';
+  import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
   import {
     Bug,
     Download,
@@ -130,6 +161,7 @@
     RotateCw,
     ScrollText,
   } from '@lucide/vue';
+  import type { CloseBehavior } from '@/types';
   import { portalService } from '@/services/portal.service';
   import { useConfigStore } from '@/stores/config.store';
   import { useHubStore } from '@/stores/hub.store';
@@ -200,6 +232,24 @@
     }
   }
 
+  // macOS keeps apps alive after the window closes, so the option only exists on Windows and Linux
+  const isMac = navigator.userAgent.includes('Mac');
+  const CLOSE_OPTIONS: { value: CloseBehavior; label: string }[] = [
+    { value: 'ask', label: 'Ask each time' },
+    { value: 'tray', label: 'Minimize to tray' },
+    { value: 'quit', label: 'Quit app' },
+  ];
+  const closeBehavior = ref<CloseBehavior>('ask');
+
+  async function handleCloseBehaviorChange() {
+    try {
+      await portalService.setCloseBehavior(closeBehavior.value);
+    } catch (err) {
+      noticeStore.showError(err, 'Could not save close behavior');
+      closeBehavior.value = await portalService.getCloseBehavior();
+    }
+  }
+
   async function openLink(url: string) {
     try {
       await portalService.openUrl(url);
@@ -208,5 +258,13 @@
     }
   }
 
-  onMounted(() => void updateStore.load());
+  const stopCloseBehaviorUpdates = portalService.onCloseBehavior(
+    (value) => (closeBehavior.value = value),
+  );
+  onUnmounted(stopCloseBehaviorUpdates);
+
+  onMounted(() => {
+    void updateStore.load();
+    void portalService.getCloseBehavior().then((value) => (closeBehavior.value = value));
+  });
 </script>

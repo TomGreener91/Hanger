@@ -1,6 +1,7 @@
 import type { Api, ScriptExitEvent, ScriptOutputEvent } from '../../electron/preload';
 import type {
   AppConfig,
+  CloseBehavior,
   ConflictResolution,
   DiffResult,
   FileSyncResult,
@@ -35,6 +36,7 @@ declare global {
 
 const ipc = window.api;
 if (!ipc) seedMockPreferences();
+let mockCloseBehavior: CloseBehavior = 'ask';
 
 /** Strip Vue reactive proxies, which can't cross the IPC structured-clone boundary. */
 const plain = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
@@ -54,6 +56,22 @@ export const portalService = {
     if (ipc) return ipc.saveAppConfig(plain(config));
     mockState.config = plain(config);
     return Promise.resolve({ config: plain(config) });
+  },
+
+  /** What the window's close button does: ask, minimise to tray, or quit. */
+  getCloseBehavior(): Promise<CloseBehavior> {
+    return ipc ? ipc.getCloseBehavior() : Promise.resolve(mockCloseBehavior);
+  },
+
+  /** Choose what the window's close button does. */
+  async setCloseBehavior(behavior: CloseBehavior): Promise<void> {
+    if (ipc) return ipc.setCloseBehavior(behavior);
+    mockCloseBehavior = behavior;
+  },
+
+  /** Subscribe to close behavior changes; returns an unsubscribe function. */
+  onCloseBehavior(callback: (behavior: CloseBehavior) => void): () => void {
+    return ipc ? ipc.onCloseBehavior(callback) : () => undefined;
   },
 
   /** Sync status of every tracked file in a project. */
