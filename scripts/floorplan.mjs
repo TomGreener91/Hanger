@@ -1,5 +1,5 @@
 // Regenerate this project's floorplan and publish it to the team share, where Hangar's
-// Floorplan tab opens it from.
+// Overview page opens it from.
 //
 //   npm run floorplan                 refresh, build, export, publish
 //   npm run floorplan -- --dry-run    do everything except write to the share
@@ -145,10 +145,7 @@ const runNode = (script, scriptArgs, cwd) =>
 
 const root = git(process.cwd(), 'rev-parse', '--show-toplevel') ?? process.cwd();
 const mapDir = path.join(root, 'floorplan');
-if (
-  !fs.existsSync(path.join(mapDir, 'architecture.json')) ||
-  !fs.existsSync(path.join(mapDir, 'graph.json'))
-) {
+if (!fs.existsSync(path.join(mapDir, 'architecture.json'))) {
   fail(
     'No floorplan here yet. Run /floorplan in Claude Code once to create it, then use this command to republish.',
   );
@@ -157,15 +154,33 @@ if (
 const skill = findSkill();
 const shareDir = dryRun ? null : resolveShareFolder(root);
 
-console.log('Refreshing the floorplan…');
-let refresh;
-try {
-  refresh = JSON.parse(
-    runNode(path.join(skill, 'scripts', 'refresh.mjs'), [root, '--json', '--unattended'], root),
-  );
-} catch (err) {
-  fail(`Refresh failed: ${err.stdout ? String(err.stdout).slice(0, 2000) : err.message}`);
+/** Run a skill script that reports as JSON, failing with its own output when it can't. */
+function runSkill(name, scriptArgs) {
+  try {
+    return JSON.parse(runNode(path.join(skill, 'scripts', name), scriptArgs, root));
+  } catch (err) {
+    return fail(`${name} failed: ${err.stdout ? String(err.stdout).slice(0, 2000) : err.message}`);
+  }
 }
+
+/** A fresh clone has only the committed source (no graph.json), so there is nothing to refresh. */
+function buildFromSource() {
+  runSkill('scan.mjs', [root, '--json']);
+  const build = runSkill('build.mjs', [root, '--json']);
+  const next = [];
+  if (build.files?.unassigned > 0) {
+    next.push({ code: 'assign_new_files', text: 'Add them in architecture.json.' });
+  }
+  if (!build.descriptions?.complete) {
+    next.push({ code: 'describe', text: 'Run describe.mjs to list them.' });
+  }
+  return { ok: build.ok !== false, errors: build.errors ?? [], next, build };
+}
+
+console.log('Refreshing the floorplan…');
+const refresh = fs.existsSync(path.join(mapDir, 'graph.json'))
+  ? runSkill('refresh.mjs', [root, '--json', '--unattended'])
+  : buildFromSource();
 
 const blockers = (refresh.next ?? []).filter((item) => item.code in BLOCKING);
 if (!refresh.ok || blockers.length) {

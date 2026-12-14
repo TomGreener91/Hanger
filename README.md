@@ -59,7 +59,7 @@ The share root is per machine and never in git: set it in **Settings** (sidebar)
 
 ## Floorplan
 
-Each project can publish an architecture map (made with the `floorplan` Claude skill) to its share folder. The **Floorplan** tab shows when it was generated and from which commit, and opens it in the browser. Hangar only reads and opens it.
+Each project can publish an architecture map (made with the `floorplan` Claude skill) to its share folder. The project's **Overview** page shows when it was generated and from which commit, and opens it in the browser. Hangar only reads and opens it.
 
 To (re)publish, run in the project repo:
 

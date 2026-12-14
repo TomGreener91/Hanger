@@ -8,10 +8,6 @@
       "name": "Docs tab",
       "description": "Shows the project's README safely cleaned of scripts, with a button to open it in WebStorm."
     },
-    "src/views/ProjectFloorplanView.vue": {
-      "name": "Floorplan tab",
-      "description": "Shows whether a floorplan is published on the share, when it was made, and opens it in the browser."
-    },
     "src/views/ProjectGitView.vue": {
       "name": "Git tab",
       "description": "Shows the project's branch, changed files and remote, and can fetch from the remote."

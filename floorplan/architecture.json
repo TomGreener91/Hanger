@@ -20,7 +20,7 @@
       "parent": "app",
       "label": "Pages",
       "kind": "feature",
-      "summary": "One page per tab: projects list, overview, git, secrets, scripts, floorplan, docs and settings.",
+      "summary": "One page per tab: projects list, overview, git, secrets, scripts, docs and settings.",
       "paths": ["src/views/**", "src/router/**"]
     },
     {
@@ -187,8 +187,8 @@
       "title": "Opening a project's floorplan",
       "steps": [
         {
-          "node": "src/views/ProjectFloorplanView.vue",
-          "note": "The Floorplan tab asks whether a map has been published."
+          "node": "src/components/ProjectFloorplan.vue",
+          "note": "The floorplan section on Overview asks whether a map has been published."
         },
         {
           "node": "src/services/portal.service.ts",
@@ -249,9 +249,9 @@
       "note": "Including npm run floorplan, which rebuilds this map and publishes it."
     },
     {
-      "node": "src/views/ProjectFloorplanView.vue",
+      "node": "src/components/ProjectFloorplan.vue",
       "title": "Start with a screen",
-      "note": "A small, complete example of a tab, from click to share folder."
+      "note": "A small, complete example of a feature, from click to share folder."
     }
   ]
 }

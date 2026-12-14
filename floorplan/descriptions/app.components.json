@@ -62,7 +62,7 @@
     },
     "src/components/ProjectSidebar.vue": {
       "name": "Project sidebar",
-      "description": "The left-hand list of projects with each project's tabs (Overview, Git, Secrets, Scripts, Floorplan, Docs)."
+      "description": "The left-hand list of projects with each project's tabs (Overview, Git, Secrets, Scripts, Docs)."
     },
     "src/components/ProjectStatusIcons.vue": {
       "name": "Status icons",
@@ -75,6 +75,10 @@
     "src/components/TagInput.vue": {
       "name": "Tag input",
       "description": "A text box that turns typed words into project tags."
+    },
+    "src/components/ProjectFloorplan.vue": {
+      "name": "Floorplan section",
+      "description": "Shows on Overview when the floorplan was published and opens it in the browser."
     }
   }
 }
