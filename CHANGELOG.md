@@ -1,3 +1,10 @@
+# [1.3.0](https://github.com/TomGreener91/Hanger/compare/v1.2.2...v1.3.0) (2026-12-14)
+
+
+### Features
+
+* minimize to the system tray when closing the window ([0034225](https://github.com/TomGreener91/Hanger/commit/0034225f7c47278d641c286f9908618a54bdd5f1))
+
 ## [1.2.2](https://github.com/TomGreener91/Hanger/compare/v1.2.1...v1.2.2) (2026-12-11)
 
 
