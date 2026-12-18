@@ -65,3 +65,7 @@ The share root is per machine and never in git: set it in **Settings** (sidebar)
 - Local files reach the share only through an explicit push or Track file, never as a side effect of saving settings.
 - The Scripts tab runs `npm run <script>` without injecting `.env` values; tools load their own files. Script names containing shell characters are refused.
 - Only one instance runs at a time; launching again focuses the open window.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
