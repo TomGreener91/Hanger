@@ -1,0 +1,56 @@
+{
+  "files": {
+    "src/types/index.ts": {
+      "name": "Shared data shapes",
+      "description": "Defines the data passed between screens and engine: projects, sync results, bookmarks, updates and floorplans."
+    },
+    "src/utils/ansi.ts": {
+      "name": "Console colors",
+      "description": "Turns coloured terminal output from scripts into safe, styled text for display."
+    },
+    "src/utils/bookmarkIcons.ts": {
+      "name": "Bookmark service guess",
+      "description": "Works out whether a link is GitHub, Slack, Notion and so on, to pick its icon."
+    },
+    "src/utils/git.ts": {
+      "name": "Git address helpers",
+      "description": "Cleans up git addresses so the same repository is recognised however it was typed."
+    },
+    "src/utils/gitStatus.ts": {
+      "name": "Git status reader",
+      "description": "Turns git's status output into a branch, how far ahead or behind it is, and a list of changes."
+    },
+    "src/utils/linkMerge.ts": {
+      "name": "Bookmark merge",
+      "description": "Combines two people's bookmark edits against their last agreed list and reports true conflicts."
+    },
+    "src/utils/logger.ts": {
+      "name": "Logger",
+      "description": "A small logging helper with levels so debug messages can be turned off."
+    },
+    "src/utils/manifest.ts": {
+      "name": "Default tracking settings",
+      "description": "The starting list of files a new project tracks until the team edits it."
+    },
+    "src/utils/projectHealth.ts": {
+      "name": "Project health summary",
+      "description": "Boils a project's files down to one status: conflict, needs push, needs pull or in sync."
+    },
+    "src/utils/secretParser.ts": {
+      "name": "Settings file reader",
+      "description": "Reads variables from .env-style files and compares local and shared versions variable by variable."
+    },
+    "src/utils/splash.ts": {
+      "name": "Loading screen remover",
+      "description": "Fades out the loading screen once the app is ready."
+    },
+    "src/utils/tags.ts": {
+      "name": "Tag cleanup",
+      "description": "Trims, limits and de-duplicates project tags, ignoring capital letters."
+    },
+    "src/utils/time.ts": {
+      "name": "Time ago wording",
+      "description": "Turns a date into words like \"3 hours ago\"."
+    }
+  }
+}

@@ -5,6 +5,7 @@ import type {
   ConflictResolution,
   DiffResult,
   FileSyncResult,
+  FloorplanInfo,
   GitStatus,
   LinkSyncResult,
   ProjectLink,
@@ -89,6 +90,10 @@ export const api = {
     ipcRenderer.invoke('project:get-scripts', localPath),
   getReadme: (localPath: string): Promise<string> =>
     ipcRenderer.invoke('project:get-readme', localPath),
+  getFloorplan: (projectId: string): Promise<FloorplanInfo> =>
+    ipcRenderer.invoke('project:get-floorplan', projectId),
+  openFloorplan: (projectId: string): Promise<boolean> =>
+    ipcRenderer.invoke('project:open-floorplan', projectId),
   getLinks: (projectId: string): Promise<{ links: ProjectLink[]; serverSynced: boolean }> =>
     ipcRenderer.invoke('project:get-links', projectId),
   saveLinks: (projectId: string, links: ProjectLink[]): Promise<LinkSyncResult> =>

@@ -1,0 +1,16 @@
+{
+  "files": {
+    "scripts/floorplan.mjs": {
+      "name": "Floorplan exporter",
+      "description": "Rebuilds this map and exports it to floorplan/map.html, refusing if files lack descriptions."
+    },
+    "scripts/health-check.js": {
+      "name": "Project health check",
+      "description": "Audits the repo for setup and dependency problems and writes a report."
+    },
+    "scripts/sandbox.mjs": {
+      "name": "Practice share",
+      "description": "Creates a throwaway share and two pretend teammates so sync can be tried without touching real data."
+    }
+  }
+}

@@ -26,7 +26,7 @@
           <Trash2 class="size-3.5" />
           <span>Delete</span>
         </button>
-        <button class="btn-secondary" title="Reload bookmarks" @click="refreshAll">
+        <button class="btn-secondary" title="Reload bookmarks and floorplan" @click="refreshAll">
           <RefreshCw class="text-primary-fg size-3.5" />
           <span>Refresh</span>
         </button>
@@ -74,6 +74,8 @@
         </div>
       </section>
 
+      <ProjectFloorplan :key="refreshCount" :project="project" />
+
       <ProjectBookmarks :key="`${refreshCount}-${hubStore.revision}`" :project="project" />
     </div>
 
@@ -119,6 +121,7 @@
   import DeleteProjectModal from '@/components/DeleteProjectModal.vue';
   import EditProjectModal from '@/components/EditProjectModal.vue';
   import ProjectBookmarks from '@/components/ProjectBookmarks.vue';
+  import ProjectFloorplan from '@/components/ProjectFloorplan.vue';
   import { portalService } from '@/services/portal.service';
   import { useConfigStore } from '@/stores/config.store';
   import { useHubStore } from '@/stores/hub.store';

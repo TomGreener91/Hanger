@@ -1,0 +1,16 @@
+{
+  "files": {
+    "electron/lib/projects.ts": {
+      "name": "Projects and share setup",
+      "description": "Loads settings, merges them with the share's project list, finds each project's share folder and checks the share is reachable."
+    },
+    "electron/lib/secretsSync.ts": {
+      "name": "Secrets sync engine",
+      "description": "Scans, compares, merges and copies tracked settings files between a clone and the share, with backups before overwriting."
+    },
+    "electron/lib/writeGuard.ts": {
+      "name": "Write guard",
+      "description": "Makes an update restart wait until in-progress writes to disk or the share have finished."
+    }
+  }
+}

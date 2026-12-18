@@ -1,0 +1,40 @@
+{
+  "files": {
+    "src/router/index.ts": {
+      "name": "Page routes",
+      "description": "Maps each address to its page, including every project tab, using hash links so the packaged app works."
+    },
+    "src/views/ProjectDocsView.vue": {
+      "name": "Docs tab",
+      "description": "Shows the project's README safely cleaned of scripts, with a button to open it in WebStorm."
+    },
+    "src/views/ProjectGitView.vue": {
+      "name": "Git tab",
+      "description": "Shows the project's branch, changed files and remote, and can fetch from the remote."
+    },
+    "src/views/ProjectLayout.vue": {
+      "name": "Project page frame",
+      "description": "Finds the project named in the address and passes it to whichever tab is open."
+    },
+    "src/views/ProjectOverviewView.vue": {
+      "name": "Overview tab",
+      "description": "The project's landing page with its health summary, bookmarks and quick actions."
+    },
+    "src/views/ProjectScriptsView.vue": {
+      "name": "Scripts tab",
+      "description": "Lists the project's npm scripts and runs them with live console output."
+    },
+    "src/views/ProjectSecretsView.vue": {
+      "name": "Secrets tab",
+      "description": "Lists every tracked settings file and lets you push, pull or compare it with the shared copy."
+    },
+    "src/views/ProjectsView.vue": {
+      "name": "Projects page",
+      "description": "All registered projects as cards or a list, with search, tags, grouping and the add, clone and delete actions."
+    },
+    "src/views/SettingsView.vue": {
+      "name": "Settings page",
+      "description": "Where each computer picks its shared network folder and checks for or installs app updates."
+    }
+  }
+}
