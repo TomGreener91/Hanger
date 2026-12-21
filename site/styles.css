@@ -1,0 +1,705 @@
+/* Hangar site: the app's own "Night Hangar" tokens (see DESIGN.md), scaled up for a landing page */
+/* stylelint-disable no-descending-specificity -- nav, footer and fine-print links are separate components */
+:root {
+  --primary: #3f32f1;
+  --accent: #be02f8;
+  --primary-fg: #9a92ff;
+  --success: #05e560;
+  --bg-console: #081014;
+  --bg-base: #0e1b22;
+  --bg-subtle: #12222b;
+  --surface: #182d38;
+  --surface-hover: #1f3947;
+  --border: #274758;
+  --border-strong: #4a7388;
+  --text-strong: #fff;
+  --text-main: #bedae5;
+  --text-muted: color-mix(in oklab, #bedae5 74%, transparent);
+  --sans:
+    'Segoe UI Variable Text', 'Segoe UI', -apple-system, blinkmacsystemfont, roboto, helvetica,
+    arial, sans-serif;
+  --display:
+    'Segoe UI Variable Display', 'Segoe UI', -apple-system, blinkmacsystemfont, roboto, helvetica,
+    arial, sans-serif;
+  --mono: ui-monospace, 'Cascadia Code', consolas, 'Liberation Mono', monospace;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+
+  color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 80px;
+}
+
+body {
+  margin: 0;
+  background: var(--bg-base);
+  color: var(--text-main);
+  font: 400 1rem/1.6 var(--sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: color-mix(in oklab, var(--primary) 55%, transparent);
+  color: var(--text-strong);
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--bg-base);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 999px;
+  border: 2px solid var(--bg-base);
+}
+
+a {
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--primary-fg);
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+
+h1,
+h2,
+h3 {
+  color: var(--text-strong);
+  font-family: var(--display);
+  text-wrap: balance;
+  margin: 0;
+}
+
+p {
+  margin: 0;
+}
+
+code,
+.mono {
+  font-family: var(--mono);
+  font-size: 0.9em;
+}
+
+p code,
+li code {
+  padding: 0.1em 0.35em;
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--text-strong);
+}
+
+.sprite {
+  position: absolute;
+}
+
+.icon {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.wrap {
+  width: min(1160px, 100% - 48px);
+  margin-inline: auto;
+}
+
+/* Buttons: the app's primary gradient and secondary navy, at landing-page size */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 12px 22px;
+  border-radius: 10px;
+  font-weight: 600;
+  text-decoration: none;
+  transition:
+    filter 0.2s,
+    background-color 0.2s,
+    border-color 0.2s,
+    transform 0.2s var(--ease-out);
+}
+
+.btn-primary {
+  background: linear-gradient(90deg, var(--primary), var(--accent));
+  color: var(--text-strong);
+  box-shadow:
+    0 8px 20px -8px rgb(63 50 241 / 60%),
+    0 2px 4px -2px rgb(63 50 241 / 40%);
+}
+
+.btn-primary:hover {
+  filter: brightness(1.12);
+}
+
+.btn-secondary {
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text-main);
+}
+
+.btn-secondary:hover {
+  background: var(--surface-hover);
+  color: var(--text-strong);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .btn:active {
+    transform: scale(0.98);
+  }
+}
+
+.btn-sm {
+  min-height: 38px;
+  padding: 8px 16px;
+  font-size: 0.875rem;
+}
+
+.btn-lg {
+  min-height: 56px;
+  padding: 14px 28px;
+  font-size: 1.0625rem;
+}
+
+/* Nav */
+.nav {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: color-mix(in oklab, var(--bg-base) 88%, transparent);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--border);
+}
+
+.nav-row {
+  display: flex;
+  align-items: center;
+  gap: 32px;
+  height: 64px;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-strong);
+  font-weight: 700;
+  font-size: 1.0625rem;
+  text-decoration: none;
+}
+
+.brand-tile {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+  background: linear-gradient(135deg, var(--primary), var(--accent));
+}
+
+.brand-tile-lg {
+  width: 56px;
+  height: 56px;
+  border-radius: 13px;
+}
+
+.nav-links {
+  display: flex;
+  gap: 28px;
+  margin-left: auto;
+  font-size: 0.9375rem;
+}
+
+.nav-links a {
+  text-decoration: none;
+  color: var(--text-muted);
+  transition: color 0.2s;
+}
+
+.nav-links a:hover {
+  color: var(--text-strong);
+}
+
+/* Hero */
+.hero {
+  padding: 96px 0 56px;
+  text-align: center;
+}
+
+.hero h1 {
+  font-size: clamp(2.5rem, 5.6vw, 4.5rem);
+  line-height: 1.04;
+  letter-spacing: -0.03em;
+  font-weight: 700;
+}
+
+.lede {
+  max-width: 62ch;
+  margin: 24px auto 0;
+  font-size: 1.1875rem;
+  color: var(--text-main);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 36px;
+}
+
+.release-line {
+  margin-top: 16px;
+  font-size: 0.875rem;
+  color: var(--text-muted);
+}
+
+.release-line [data-version] {
+  font-family: var(--mono);
+  color: var(--primary-fg);
+}
+
+.promises {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px 28px;
+  margin: 28px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.9375rem;
+}
+
+.promises li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.promises .icon {
+  color: var(--success);
+}
+
+/* App window frame around every screenshot */
+.window {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--bg-console);
+  box-shadow: 0 40px 80px -32px rgb(0 0 0 / 70%);
+}
+
+.window img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.showcase {
+  margin-top: 8px;
+  margin-bottom: 0;
+  position: relative;
+}
+
+/* The floodlight: the brand gradient lights the app from behind, the one place it leaves a button */
+.showcase::before {
+  content: '';
+  position: absolute;
+  inset: 8% 10% auto;
+  height: 70%;
+  background: radial-gradient(
+    closest-side,
+    rgb(63 50 241 / 35%),
+    rgb(190 2 248 / 12%),
+    transparent
+  );
+  filter: blur(40px);
+  z-index: -1;
+}
+
+.showcase figcaption {
+  margin-top: 14px;
+  text-align: center;
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .showcase .window {
+    animation: rise 0.9s var(--ease-out) both 0.1s;
+  }
+
+  @keyframes rise {
+    from {
+      opacity: 0.4;
+      transform: translateY(28px) scale(0.98);
+    }
+  }
+}
+
+section h2 {
+  font-size: clamp(1.875rem, 3.4vw, 2.75rem);
+  line-height: 1.12;
+  letter-spacing: -0.025em;
+  max-width: 22ch;
+}
+
+/* How it works */
+.how {
+  display: grid;
+  grid-template-columns: 1.05fr 1fr;
+  gap: 32px 64px;
+  align-items: start;
+  padding: 140px 0 0;
+}
+
+.how h2 {
+  grid-column: 1 / -1;
+}
+
+.steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+  display: grid;
+  gap: 28px;
+}
+
+.steps li {
+  counter-increment: step;
+  display: grid;
+  grid-template-columns: 36px 1fr;
+  gap: 4px 16px;
+}
+
+.steps li::before {
+  content: counter(step);
+  grid-row: span 2;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1px solid var(--border-strong);
+  color: var(--primary-fg);
+  font: 600 0.875rem var(--mono);
+}
+
+.steps h3 {
+  font-size: 1.1875rem;
+  line-height: 32px;
+}
+
+.steps p {
+  color: var(--text-main);
+  max-width: 52ch;
+}
+
+.code-card {
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--bg-console);
+  overflow: hidden;
+}
+
+.code-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px 10px 18px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-subtle);
+  font-size: 0.875rem;
+  color: var(--text-strong);
+}
+
+.copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text-main);
+  font: inherit;
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+
+.copy:hover {
+  background: var(--surface-hover);
+  color: var(--text-strong);
+}
+
+.copy .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.code-card pre {
+  margin: 0;
+  padding: 20px 22px;
+  overflow-x: auto;
+  font: 0.875rem/1.7 var(--mono);
+  color: var(--text-main);
+}
+
+/* Features: alternating rows, copy beside its screenshot */
+.features {
+  padding: 140px 0 0;
+}
+
+.feature {
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+  gap: 56px;
+  align-items: center;
+  margin-top: 88px;
+}
+
+.feature.flip {
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr);
+}
+
+.feature.flip .feature-copy {
+  order: 2;
+}
+
+.feature h3 {
+  font-size: 1.625rem;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+.feature-copy p {
+  margin-top: 14px;
+  max-width: 48ch;
+}
+
+.ticks {
+  margin: 20px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 10px;
+  font-size: 0.9375rem;
+}
+
+.ticks li {
+  position: relative;
+  padding-left: 26px;
+}
+
+.ticks li::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 0.5em;
+  width: 12px;
+  height: 7px;
+  border-left: 2px solid var(--success);
+  border-bottom: 2px solid var(--success);
+  transform: rotate(-45deg);
+}
+
+/* FAQ */
+.faq {
+  max-width: 820px;
+  padding: 160px 0 0;
+}
+
+.faq h2 {
+  margin-bottom: 28px;
+}
+
+.faq details {
+  border-bottom: 1px solid var(--border);
+}
+
+.faq summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 22px 0;
+  cursor: pointer;
+  list-style: none;
+  color: var(--text-strong);
+  font-size: 1.0625rem;
+  font-weight: 600;
+}
+
+.faq summary::-webkit-details-marker {
+  display: none;
+}
+
+.faq summary .icon {
+  color: var(--primary-fg);
+  transition: transform 0.25s var(--ease-out);
+}
+
+.faq details[open] summary .icon {
+  transform: rotate(45deg);
+}
+
+.faq details p {
+  padding: 0 0 24px;
+  max-width: 68ch;
+}
+
+/* Download */
+.download {
+  padding: 160px 0 120px;
+}
+
+.download-card {
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  padding: 64px 32px;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background: var(--bg-subtle);
+  text-align: center;
+}
+
+.download-card h2 {
+  margin-top: 6px;
+  max-width: none;
+}
+
+.release-meta {
+  display: flex;
+  gap: 10px;
+  font-family: var(--mono);
+  font-size: 0.9375rem;
+  color: var(--primary-fg);
+}
+
+.release-meta [data-published]:not(:empty)::before {
+  content: '· ';
+  color: var(--text-muted);
+}
+
+.download-card .btn {
+  margin-top: 12px;
+}
+
+.fine {
+  font-size: 0.875rem;
+  color: var(--text-muted);
+}
+
+.fine a {
+  color: var(--primary-fg);
+  text-underline-offset: 3px;
+}
+
+/* Footer */
+.footer {
+  border-top: 1px solid var(--border);
+  background: var(--bg-console);
+}
+
+.footer-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 20px 40px;
+  padding: 36px 0;
+  font-size: 0.9375rem;
+}
+
+.footer-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.footer-links {
+  display: flex;
+  gap: 24px;
+  margin-left: auto;
+}
+
+.footer-links a {
+  color: var(--text-muted);
+  text-decoration: none;
+}
+
+.footer-links a:hover {
+  color: var(--text-strong);
+}
+
+.footer-by {
+  color: var(--text-muted);
+}
+
+@media (width <= 900px) {
+  .nav-links {
+    display: none;
+  }
+
+  .nav-row .btn {
+    margin-left: auto;
+  }
+
+  .hero {
+    padding-top: 64px;
+  }
+
+  .hero h1 br {
+    display: none;
+  }
+
+  .how,
+  .feature,
+  .feature.flip {
+    grid-template-columns: 1fr;
+  }
+
+  .feature {
+    gap: 28px;
+    margin-top: 72px;
+  }
+
+  .feature.flip .feature-copy {
+    order: 0;
+  }
+
+  .how,
+  .features {
+    padding-top: 104px;
+  }
+
+  .faq,
+  .download {
+    padding-top: 112px;
+  }
+
+  .footer-links {
+    margin-left: 0;
+  }
+}
