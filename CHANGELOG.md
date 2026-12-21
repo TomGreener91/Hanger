@@ -1,3 +1,10 @@
+# [1.4.0](https://github.com/TomGreener91/Hanger/compare/v1.3.0...v1.4.0) (2026-12-21)
+
+
+### Features
+
+* **site:** add a github pages landing page with a release-stamped download link ([89dd5a8](https://github.com/TomGreener91/Hanger/commit/89dd5a8c12d78d30c95c85385a371e39d952ef1b))
+
 # [1.3.0](https://github.com/TomGreener91/Hanger/compare/v1.2.2...v1.3.0) (2026-12-14)
 
 
