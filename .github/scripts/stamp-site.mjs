@@ -4,8 +4,8 @@ import { readFileSync, writeFileSync } from 'node:fs';
 
 const [htmlPath, releasePath] = process.argv.slice(2);
 const release = JSON.parse(readFileSync(releasePath, 'utf8'));
-const installer = release.assets.find((asset) => asset.name.endsWith('.Setup.exe'));
-if (!installer) throw new Error(`Release ${release.tag_name} has no .Setup.exe asset yet`);
+const installer = release.assets.find((asset) => /^Hangar-Setup-.+\.exe$/.test(asset.name));
+if (!installer) throw new Error(`Release ${release.tag_name} has no Hangar-Setup-*.exe asset yet`);
 
 const version = release.tag_name;
 const published = new Date(release.published_at).toLocaleDateString('en-GB', {
