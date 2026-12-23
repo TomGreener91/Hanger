@@ -1,7 +1,7 @@
 <template>
   <BaseModal
     size="2xl"
-    title="How to update the floorplan"
+    title="How to set up and update the floorplan"
     :subtitle="project.name"
     @close="emit('close')"
   >
@@ -10,9 +10,23 @@
     </template>
 
     <div class="space-y-3 p-5 text-xs">
+      <h3 class="text-text-strong font-semibold">1. Install the floorplan skill (once)</h3>
       <p class="text-text-muted">
-        Hangar doesn't run this itself. Open this project's folder in Claude Code or Antigravity and
-        paste the prompt below. It rebuilds the map, commits it and pushes it for the team.
+        You need Node.js 18 or newer. Run the lines for your agent in a terminal, then start a new
+        session. The source is at
+        <span class="font-mono select-all">{{ SKILL_URL }}</span>
+      </p>
+      <div v-for="agent in INSTALLS" :key="agent.name" class="space-y-1">
+        <h4 class="text-text-main font-medium">{{ agent.name }}</h4>
+        <pre
+          class="border-border bg-bg-base text-text-strong rounded-lg border p-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap select-all"
+          >{{ agent.commands }}</pre>
+      </div>
+
+      <h3 class="text-text-strong pt-2 font-semibold">2. Update the map</h3>
+      <p class="text-text-muted">
+        Hangar doesn't run this itself. Open this project's folder in your agent and paste the
+        prompt below. It rebuilds the map, commits it and pushes it for the team.
       </p>
       <pre
         class="border-border bg-bg-base text-text-strong rounded-lg border p-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap select-all"
@@ -39,6 +53,21 @@
 
   defineProps<{ project: ProjectEntry }>();
   const emit = defineEmits<{ (e: 'close'): void }>();
+
+  const SKILL_URL = 'https://github.com/TomGreener91/floorplan';
+  const INSTALLS = [
+    { name: 'Antigravity', commands: `agy plugin install ${SKILL_URL}` },
+    {
+      name: 'Claude Code',
+      commands: `claude plugin marketplace add TomGreener91/floorplan
+claude plugin install floorplan@floorplan`,
+    },
+    {
+      name: 'Codex',
+      commands: `codex plugin marketplace add TomGreener91/floorplan
+codex plugin add floorplan@floorplan`,
+    },
+  ];
 
   // floorplan/ ignores itself, hence the -f
   const PROMPT = `Update this project's floorplan, then commit and push it.

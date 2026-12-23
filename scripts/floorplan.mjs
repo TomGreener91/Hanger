@@ -42,6 +42,17 @@ const git = (cwd, ...args) => {
   }
 };
 
+/** Where `claude plugin install` put the plugin; its folder name carries the version. */
+function claudePluginSkill(home) {
+  try {
+    const file = path.join(home, '.claude', 'plugins', 'installed_plugins.json');
+    const installs = JSON.parse(fs.readFileSync(file, 'utf8')).plugins['floorplan@floorplan'];
+    return path.join(installs[0].installPath, 'skills', 'floorplan');
+  } catch {
+    return null;
+  }
+}
+
 function findSkill() {
   const home = os.homedir();
   const candidates = [
@@ -49,6 +60,8 @@ function findSkill() {
     path.join(home, '.claude', 'skills', 'floorplan'),
     path.join(home, '.gemini', 'config', 'skills', 'floorplan'),
     path.join(home, '.gemini', 'antigravity-cli', 'skills', 'floorplan'),
+    claudePluginSkill(home),
+    path.join(home, '.gemini', 'config', 'plugins', 'floorplan', 'skills', 'floorplan'),
   ].filter(Boolean);
   const found = candidates.find((dir) => fs.existsSync(path.join(dir, 'scripts', 'refresh.mjs')));
   if (!found) {
