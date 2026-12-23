@@ -468,10 +468,14 @@ it('a merge that may not be written to the share changes nothing locally', async
 });
 
 describe('a missing key file on a PC that never saw the share', () => {
-  const otherVault = () => path.join(sb.share, 'payroll', 'vault', '.env');
+  const other = (rel: string) => path.join(sb.share, 'payroll', rel);
 
-  it("creates and writes nothing plain beside another project's vault", async () => {
-    await writeRaw(otherVault(), encrypted('P=1\n'));
+  it.each([
+    ['project.json', 'project.json', '{}'],
+    ['a secrets placeholder but no project.json', 'secrets', PLACEHOLDER],
+  ])('creates and writes nothing plain beside a vault with %s', async (_, marker, content) => {
+    await writeRaw(other('vault/.env'), encrypted('P=1\n'));
+    await writeText(other(marker), content);
     await writeText(sb.local('.env'), 'A=1\n');
     const result = await saveConfig({ globalNetworkRoot: sb.share, projects: [projectEntry(sb)] });
 
@@ -494,7 +498,9 @@ describe('a missing key file on a PC that never saw the share', () => {
     expect(await readText(sb.remote(''))).toBe(PLACEHOLDER);
   });
 
-  it('is not triggered by ordinary folders and files on the share', async () => {
+  it('is not triggered by unrelated folders, even one named vault', async () => {
+    await writeText(other('vault/notes.txt'), 'x');
+    await writeText(other('secrets/readme.txt'), 'x');
     await writeText(path.join(sb.share, 'photos', 'team.txt'), 'x');
     await writeText(path.join(sb.share, 'notes.txt'), 'x');
     await registerProject(sb);

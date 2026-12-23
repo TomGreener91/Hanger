@@ -90,6 +90,18 @@ async function readShareState(shareRoot: string, projectRoot: string) {
 }
 
 /**
+ * Whether a folder on the share is a Hangar project with a vault. The folder name alone isn't enough:
+ * the drive holds other teams' files, and an unrelated `vault` must not lock an unencrypted share.
+ */
+async function isEncryptedProject(folder: string): Promise<boolean> {
+  // Shares hold unrelated folders this user may not be allowed to open
+  const stat = (name: string) => fs.promises.stat(path.join(folder, name)).catch(() => null);
+  if (!(await stat(VAULT_FOLDER))?.isDirectory()) return false;
+  const [projectJson, secrets] = await Promise.all([stat('project.json'), stat(PLAIN_FOLDER)]);
+  return projectJson !== null || (secrets?.isFile() ?? false);
+}
+
+/**
  * Whether any project on the share has a vault, which means a missing key file was lost rather than
  * never made. Looks across the whole share, so it runs once per operation and not per write.
  */
@@ -98,13 +110,7 @@ async function hasVaultAnywhere(shareRoot: string): Promise<boolean> {
   const found = await Promise.all(
     entries
       .filter((entry) => entry.isDirectory())
-      .map((entry) =>
-        fs.promises.stat(path.join(shareRoot, entry.name, VAULT_FOLDER)).then(
-          (stat) => stat.isDirectory(),
-          // Shares hold unrelated folders this user may not be allowed to open
-          () => false,
-        ),
-      ),
+      .map((entry) => isEncryptedProject(path.join(shareRoot, entry.name))),
   );
   return found.includes(true);
 }
