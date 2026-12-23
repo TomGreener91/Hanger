@@ -1,8 +1,11 @@
 import fs from 'fs';
 import path from 'path';
-import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { BrowserWindow } from 'electron';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ipcMain, shell, type IpcHandler } from './__mocks__/electron';
 import { registerIpcHandlers } from './ipc';
+import { KEY_FILE, readKeyFile, writeKeyFile } from './lib/keyFile';
+import { forgetStored } from './lib/keyStore';
 import { loadConfig, saveConfig } from './lib/projects';
 import {
   createSandbox,
@@ -18,7 +21,12 @@ import {
   writeText,
 } from './test/sandbox';
 
-registerIpcHandlers(() => null);
+// Only the installed app updates itself, so nothing here reaches the real package
+vi.mock('electron-updater', () => ({ default: { autoUpdater: {} } }));
+
+const send = vi.fn<(channel: string, payload: unknown) => void>();
+const appWindow = { isDestroyed: () => false, webContents: { send } };
+registerIpcHandlers(() => appWindow as unknown as BrowserWindow);
 const handlers = new Map<string, IpcHandler>(ipcMain.handle.mock.calls);
 
 /** Call a handler the way the renderer would, turning synchronous throws into rejections. */
@@ -34,6 +42,7 @@ beforeEach(async () => {
   sb = await createSandbox();
   shell.openExternal.mockClear();
   shell.openPath.mockClear();
+  send.mockClear();
 });
 afterEach(() => disposeSandbox(sb));
 afterAll(() => removeUserData());
@@ -154,5 +163,140 @@ describe('delete from share', () => {
   it('refuses an unknown project', async () => {
     await saveConfig({ globalNetworkRoot: sb.share, projects: [] });
     await expect(invoke('project:delete-remote', PROJECT_ID)).rejects.toThrow(/not found/);
+  });
+});
+
+describe('share encryption', () => {
+  const PASSPHRASE = 'correct horse battery';
+  const NEXT = 'another long passphrase';
+  const secret = { passphrase: PASSPHRASE };
+  const newRecoveryKey = () => invoke('encryption:new-recovery-key') as Promise<string>;
+  const status = () => invoke('encryption:get-status');
+
+  /** A registered project with one secret, on a share with encryption turned on. */
+  async function enable(): Promise<string> {
+    await registerProject(sb);
+    await writeText(sb.remote('.env'), 'A=1\n');
+    const recoveryKey = await newRecoveryKey();
+    await expect(invoke('encryption:enable', PASSPHRASE, recoveryKey)).resolves.toEqual({
+      success: true,
+      failures: [],
+      skipped: [],
+    });
+    return recoveryKey;
+  }
+
+  it.each([
+    ['encryption:enable', [42, 'KEY'], /Invalid passphrase/],
+    ['encryption:enable', [PASSPHRASE, ''], /Invalid recovery key/],
+    ['encryption:unlock', [PASSPHRASE], /Invalid secret/],
+    ['encryption:unlock', [null], /Invalid secret/],
+    ['encryption:unlock', [{}], /Invalid secret/],
+    ['encryption:unlock', [{ passphrase: 42 }], /Invalid passphrase/],
+    ['encryption:unlock', [{ recoveryKey: ['K'] }], /Invalid recovery key/],
+    ['encryption:disable', [{ passphrase: PASSPHRASE, recoveryKey: 'K' }], /Invalid secret/],
+    ['encryption:resume', [[PASSPHRASE]], /Invalid secret/],
+    ['encryption:rotate-key', [{}, NEXT, 'K'], /Invalid secret/],
+    ['encryption:rotate-key', [secret, 42, 'K'], /Invalid new passphrase/],
+    ['encryption:rotate-key', [secret, NEXT, undefined], /Invalid recovery key/],
+    ['encryption:change-passphrase', [secret, { not: 'text' }], /Invalid new passphrase/],
+  ] as const)('%s rejects bad arguments %j', async (channel, args, error) => {
+    await registerProject(sb);
+    await expect(invoke(channel, ...args)).rejects.toThrow(error);
+  });
+
+  it.each([
+    ['encryption:get-status', []],
+    ['encryption:enable', [PASSPHRASE, 'K']],
+    ['encryption:disable', [secret]],
+    ['encryption:resume', [secret]],
+    ['encryption:rotate-key', [secret, NEXT, 'K']],
+    ['encryption:encrypt-plain-folders', []],
+    ['encryption:change-passphrase', [secret, NEXT]],
+    ['encryption:unlock', [secret]],
+    ['encryption:acknowledge-plain', []],
+  ] as const)('%s refuses to run without a share folder', async (channel, args) => {
+    await saveConfig({ globalNetworkRoot: '', projects: [] });
+    await expect(invoke(channel, ...args)).rejects.toThrow(/No network share folder/);
+  });
+
+  it('turns on, reporting progress and status', async () => {
+    await registerProject(sb);
+    await expect(status()).resolves.toEqual({ state: 'off', blocked: null, plainFolders: [] });
+
+    await enable();
+
+    await expect(status()).resolves.toEqual({ state: 'on', blocked: null, plainFolders: [] });
+    expect(send).toHaveBeenCalledWith('encryption:progress', { done: 1, total: 1 });
+  });
+
+  it('asks for the passphrase on a PC without the key, then lists plain folders', async () => {
+    const recoveryKey = await enable();
+    await forgetStored(sb.share);
+    await writeText(path.join(sb.share, 'old', 'project.json'), '{}');
+    await writeText(path.join(sb.share, 'old', 'secrets', '.env'), 'B=2\n');
+
+    await expect(status()).resolves.toEqual({
+      state: 'on',
+      blocked: 'needs-passphrase',
+      plainFolders: ['old'],
+    });
+
+    await invoke('encryption:unlock', { recoveryKey, passphrase: undefined });
+    await expect(status()).resolves.toMatchObject({ blocked: null });
+    await expect(invoke('encryption:encrypt-plain-folders')).resolves.toMatchObject({
+      success: true,
+    });
+    await expect(status()).resolves.toMatchObject({ plainFolders: [] });
+  });
+
+  it('reports a change in progress so it can be resumed', async () => {
+    await enable();
+    const change = { by: 'alice', startedAt: '2026-01-02T03:04:05.000Z' };
+    await writeKeyFile(sb.share, { ...(await readKeyFile(sb.share))!, state: 'enabling', change });
+
+    await expect(status()).resolves.toEqual({
+      state: 'enabling',
+      blocked: 'change-in-progress',
+      plainFolders: [],
+      change,
+    });
+    await expect(invoke('encryption:resume', secret)).resolves.toMatchObject({ success: true });
+    await expect(status()).resolves.toMatchObject({ state: 'on', blocked: null });
+  });
+
+  it('notices a key file that has gone, even on a PC that never used the share', async () => {
+    await enable();
+    await fs.promises.rm(path.join(sb.share, KEY_FILE));
+    const missing = { state: 'off', blocked: 'key-file-missing', plainFolders: [] };
+
+    await expect(status()).resolves.toEqual(missing);
+    await forgetStored(sb.share);
+    await expect(status()).resolves.toEqual(missing);
+  });
+
+  it('asks for confirmation after another PC turned encryption off', async () => {
+    await enable();
+    const file = (await readKeyFile(sb.share))!;
+    await writeKeyFile(sb.share, { ...file, state: 'off', activeKeyId: '' });
+
+    await expect(status()).resolves.toMatchObject({ state: 'off', blocked: 'confirm-plain' });
+    await invoke('encryption:acknowledge-plain');
+    await expect(status()).resolves.toMatchObject({ state: 'off', blocked: null });
+  });
+
+  it('changes the passphrase, replaces the key and turns off', async () => {
+    await enable();
+    await invoke('encryption:change-passphrase', secret, NEXT);
+    await expect(invoke('encryption:unlock', secret)).rejects.toThrow(/^Wrong passphrase$/);
+
+    const recoveryKey = await newRecoveryKey();
+    await expect(
+      invoke('encryption:rotate-key', { passphrase: NEXT }, PASSPHRASE, recoveryKey),
+    ).resolves.toMatchObject({ success: true });
+    await expect(invoke('encryption:disable', secret)).resolves.toMatchObject({ success: true });
+
+    await expect(status()).resolves.toEqual({ state: 'off', blocked: null, plainFolders: [] });
+    expect(await readText(sb.remote('.env'))).toBe('A=1\n');
   });
 });

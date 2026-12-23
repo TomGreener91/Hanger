@@ -32,6 +32,34 @@ export type ShareState = 'off' | 'enabling' | 'on' | 'rotating' | 'disabling';
 export type BlockReason =
   'needs-passphrase' | 'change-in-progress' | 'key-file-missing' | 'confirm-plain';
 
+/** Either of the two things that open an encrypted share. */
+export type ShareSecret = { passphrase: string } | { recoveryKey: string };
+
+export interface EncryptionStatus {
+  /** What the share's key file says; `off` when there is none. */
+  state: ShareState;
+  blocked: BlockReason | null;
+  /** Folders older versions left unencrypted, by path relative to the share; only while `on`. */
+  plainFolders: string[];
+  change?: { by: string; startedAt: string };
+}
+
+export interface ChangeProgress {
+  done: number;
+  total: number;
+}
+
+export interface ChangeResult {
+  success: boolean;
+  /** Files or folders left as they were, by path relative to the share. */
+  failures: { path: string; error: string }[];
+  /**
+   * Folders left alone because nothing shows they are Hangar projects: those with a plain `secrets`
+   * folder, when encrypting, and those this user can't open.
+   */
+  skipped: string[];
+}
+
 /** Which side wins for one conflicting variable. */
 export type SecretResolution = 'local' | 'remote';
 

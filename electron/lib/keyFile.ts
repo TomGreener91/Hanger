@@ -2,7 +2,7 @@
 // damaged file always throws: reading it as absent would let a PC write plain text.
 import fs from 'fs';
 import path from 'path';
-import type { ShareState } from '../../src/types';
+import type { ShareSecret, ShareState } from '../../src/types';
 import { parseJsonText, readOptional, requireDirectory, writeFileAtomic } from './files';
 import {
   type PassphraseWrap,
@@ -12,9 +12,7 @@ import {
   unwrapWithPassphrase,
 } from './vaultCrypto';
 
-export type { ShareState };
-
-export type ShareSecret = { passphrase: string } | { recoveryKey: string };
+export type { ShareSecret, ShareState };
 
 export interface WrappedKey {
   passphrase: PassphraseWrap;

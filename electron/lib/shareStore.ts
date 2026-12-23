@@ -113,7 +113,7 @@ async function isEncryptedProject(folder: string): Promise<boolean> {
  * Whether any project on the share has a vault, which means a missing key file was lost rather than
  * never made. Looks across the whole share, so it runs once per operation and not per write.
  */
-async function hasVaultAnywhere(shareRoot: string): Promise<boolean> {
+export async function hasVaultAnywhere(shareRoot: string): Promise<boolean> {
   const entries = await fs.promises.readdir(shareRoot, { withFileTypes: true });
   const found = await Promise.all(
     entries

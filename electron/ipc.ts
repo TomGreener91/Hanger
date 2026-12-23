@@ -10,9 +10,22 @@ import type {
   ProjectManifest,
   ProjectScript,
   SecretResolution,
+  ShareSecret,
   SyncDirection,
 } from '../src/types';
 import { getCloseBehavior, isCloseBehavior, setCloseBehavior } from './lib/closeBehavior';
+import {
+  acknowledgePlain,
+  changePassphrase,
+  type ChangeProgress,
+  disableEncryption,
+  enableEncryption,
+  encryptPlainFolders,
+  getEncryptionStatus,
+  resumeChange,
+  rotateKey,
+  unlockShare,
+} from './lib/encryptionAdmin';
 import {
   openExternalSafe,
   readJson,
@@ -47,6 +60,7 @@ import {
   initUpdater,
   installUpdate,
 } from './lib/updater';
+import { newRecoveryKey } from './lib/vaultCrypto';
 import { guardWrite } from './lib/writeGuard';
 import { parseGitStatus } from '../src/utils/gitStatus';
 
@@ -79,6 +93,24 @@ function optionalResolutions(value: unknown): Record<string, SecretResolution> |
     if (choice !== 'local' && choice !== 'remote') throw new Error('Invalid conflict choice');
   }
   return choices as Record<string, SecretResolution>;
+}
+
+/** A passphrase or a recovery key, never both, rebuilt so nothing else travels with it. */
+function requireSecret(value: unknown): ShareSecret {
+  const { passphrase, recoveryKey } = requireObject<Record<string, unknown>>(value, 'secret');
+  if ((passphrase === undefined) === (recoveryKey === undefined)) {
+    throw new Error('Invalid secret');
+  }
+  return passphrase === undefined
+    ? { recoveryKey: requireString(recoveryKey, 'recovery key') }
+    : { passphrase: requireString(passphrase, 'passphrase') };
+}
+
+/** The share from saved settings; the renderer never chooses which folder gets encrypted. */
+async function requireShareRoot(): Promise<string> {
+  const config = await loadConfigCached();
+  await assertShareReachable(config);
+  return config.globalNetworkRoot;
 }
 
 /** A folder that is some registered project's local clone. */
@@ -300,6 +332,54 @@ function handleWrite(
   ipcMain.handle(channel, (event, ...args: unknown[]) => guardWrite(() => handler(event, ...args)));
 }
 
+/** Register the handlers that read and change the share's encryption. */
+function registerEncryptionHandlers(send: (channel: string, payload: unknown) => void): void {
+  /** Pass a change's progress on to the window. */
+  const report = (progress: ChangeProgress) => send('encryption:progress', progress);
+
+  ipcMain.handle('encryption:get-status', async () =>
+    getEncryptionStatus(await requireShareRoot()),
+  );
+  ipcMain.handle('encryption:new-recovery-key', () => newRecoveryKey());
+  handleWrite('encryption:enable', async (_, passphrase: unknown, recoveryKey: unknown) => {
+    const next = requireString(passphrase, 'passphrase');
+    const recovery = requireString(recoveryKey, 'recovery key');
+    return enableEncryption(await requireShareRoot(), next, recovery, report);
+  });
+  handleWrite('encryption:disable', async (_, secret: unknown) => {
+    const current = requireSecret(secret);
+    return disableEncryption(await requireShareRoot(), current, report);
+  });
+  handleWrite('encryption:resume', async (_, secret: unknown) => {
+    const current = requireSecret(secret);
+    return resumeChange(await requireShareRoot(), current, report);
+  });
+  handleWrite(
+    'encryption:rotate-key',
+    async (_, secret: unknown, passphrase: unknown, recoveryKey: unknown) => {
+      const current = requireSecret(secret);
+      const next = requireString(passphrase, 'new passphrase');
+      const recovery = requireString(recoveryKey, 'recovery key');
+      return rotateKey(await requireShareRoot(), current, next, recovery, report);
+    },
+  );
+  handleWrite('encryption:encrypt-plain-folders', async () =>
+    encryptPlainFolders(await requireShareRoot(), report),
+  );
+  handleWrite('encryption:change-passphrase', async (_, secret: unknown, passphrase: unknown) => {
+    const current = requireSecret(secret);
+    const next = requireString(passphrase, 'new passphrase');
+    await changePassphrase(await requireShareRoot(), current, next);
+  });
+  handleWrite('encryption:unlock', async (_, secret: unknown) => {
+    const current = requireSecret(secret);
+    await unlockShare(await requireShareRoot(), current);
+  });
+  handleWrite('encryption:acknowledge-plain', async () =>
+    acknowledgePlain(await requireShareRoot()),
+  );
+}
+
 /** Register every renderer → main IPC handler. */
 export function registerIpcHandlers(getWindow: () => BrowserWindow | null): void {
   const send = (channel: string, payload: unknown) => {
@@ -307,6 +387,7 @@ export function registerIpcHandlers(getWindow: () => BrowserWindow | null): void
     if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
   };
 
+  registerEncryptionHandlers(send);
   initUpdater((state) => send('update:state', state));
   ipcMain.handle('update:get-state', () => getUpdateState());
   ipcMain.handle('update:check', () => checkForUpdate());

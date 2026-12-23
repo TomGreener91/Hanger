@@ -4,7 +4,13 @@
 import { randomUUID } from 'crypto';
 import fs from 'fs';
 import path from 'path';
-import type { ShareState } from '../../src/types';
+import type {
+  BlockReason,
+  ChangeProgress,
+  ChangeResult,
+  EncryptionStatus,
+  ShareState,
+} from '../../src/types';
 import {
   errorMessage,
   isMissing,
@@ -31,6 +37,7 @@ import {
 } from './keyStore';
 import {
   activeKey,
+  hasVaultAnywhere,
   lastSawEncrypted,
   PLACEHOLDER,
   PLAIN_FOLDER,
@@ -54,21 +61,7 @@ import {
   wrapWithPassphrase,
 } from './vaultCrypto';
 
-export interface ChangeProgress {
-  done: number;
-  total: number;
-}
-
-export interface ChangeResult {
-  success: boolean;
-  /** Files or folders left as they were, by path relative to the share. */
-  failures: { path: string; error: string }[];
-  /**
-   * Folders left alone because nothing shows they are Hangar projects: those with a plain `secrets`
-   * folder, when encrypting, and those this user can't open.
-   */
-  skipped: string[];
-}
+export type { ChangeProgress, ChangeResult };
 
 type OnProgress = (p: ChangeProgress) => void;
 
@@ -1130,4 +1123,35 @@ export async function acknowledgePlain(root: string): Promise<void> {
   if (!file) throw new ShareLockedError('key-file-missing');
   if (file.state !== 'off') throw new Error('Encryption is not off for this share');
   await saveLastState(root, 'off');
+}
+
+/** What this PC has to do, if anything, before it can use a share that has a key file. */
+function blockedBy(file: KeyFile, stored: StoredShare | null): BlockReason | null {
+  if (file.state === 'off') return lastSawEncrypted(stored) ? 'confirm-plain' : null;
+  if (file.state !== 'on') return 'change-in-progress';
+  try {
+    activeKey(file, stored);
+    return null;
+  } catch (err) {
+    if (err instanceof ShareLockedError) return err.reason;
+    throw err;
+  }
+}
+
+/** Where encryption stands on a share. Changes nothing, and throws for a damaged key file. */
+export async function getEncryptionStatus(root: string): Promise<EncryptionStatus> {
+  const file = await readKeyFile(root);
+  const stored = await loadStored(root);
+  if (!file) {
+    const lost = lastSawEncrypted(stored) || (await hasVaultAnywhere(root));
+    return { state: 'off', blocked: lost ? 'key-file-missing' : null, plainFolders: [] };
+  }
+  const { state, change } = file;
+  return {
+    state,
+    blocked: blockedBy(file, stored),
+    plainFolders: await listPlainFolders(root),
+    // Only the known fields, as anyone with share access can edit the file
+    ...(change && { change: { by: change.by, startedAt: change.startedAt } }),
+  };
 }

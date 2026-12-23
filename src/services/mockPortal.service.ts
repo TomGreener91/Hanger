@@ -1,5 +1,8 @@
 import type {
   AppConfig,
+  ChangeProgress,
+  ChangeResult,
+  EncryptionStatus,
   FileSyncItem,
   FileSyncResult,
   GitChange,
@@ -477,4 +480,53 @@ export function mockGitStatus(localPath: string): GitStatus {
 export function mockGitFetch(localPath: string): GitStatus {
   mockFetchedAt[projectIdForPath(localPath)] = new Date().toISOString();
   return mockGitStatus(localPath);
+}
+
+/**
+ * Share encryption in the preview; no secret is checked or kept. To see a blocked or half-finished
+ * screen, edit the starting value, e.g. `blocked: 'needs-passphrase'` or `state: 'enabling'`.
+ */
+const mockEncryption: EncryptionStatus = { state: 'off', blocked: null, plainFolders: [] };
+
+const progressListeners = new Set<(progress: ChangeProgress) => void>();
+
+/** A copy of the preview's encryption status, as IPC would deliver it. */
+export const mockGetEncryptionStatus = (): EncryptionStatus => ({
+  ...mockEncryption,
+  plainFolders: [...mockEncryption.plainFolders],
+});
+
+/** A fixed, obviously fake recovery key in the real format. */
+export const mockNewRecoveryKey = (): string => Array(13).fill('MOCK').join('-');
+
+/** Listen for the preview's progress events; returns an unsubscribe function. */
+export function mockOnEncryptionProgress(callback: (progress: ChangeProgress) => void): () => void {
+  progressListeners.add(callback);
+  return () => progressListeners.delete(callback);
+}
+
+/**
+ * Finish a change at once. Turning encryption on leaves one plain folder behind, so the preview
+ * shows that screen too.
+ */
+export function mockEncryptionChange(end: 'on' | 'off'): ChangeResult {
+  const turnedOn = end === 'on' && mockEncryption.state === 'off';
+  Object.assign(mockEncryption, {
+    state: end,
+    blocked: null,
+    plainFolders: turnedOn ? ['reporting-tool'] : [],
+    change: undefined,
+  });
+  progressListeners.forEach((listener) => listener({ done: 1, total: 1 }));
+  return { success: true, failures: [], skipped: [] };
+}
+
+/** Any secret unlocks the preview. */
+export function mockUnlockShare(): void {
+  if (mockEncryption.blocked === 'needs-passphrase') mockEncryption.blocked = null;
+}
+
+/** Clear the preview's "turned off elsewhere" warning. */
+export function mockAcknowledgePlainShare(): void {
+  if (mockEncryption.blocked === 'confirm-plain') mockEncryption.blocked = null;
 }
