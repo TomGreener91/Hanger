@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { app, BrowserWindow } from 'electron';
+import { app, BrowserWindow, Menu } from 'electron';
 import { openExternalSafe } from './lib/files';
 import { attachCloseHandling, loadCloseBehavior, revealWindow } from './lib/closeBehavior';
 import { stopAllScripts } from './lib/scriptRunner';
@@ -18,6 +18,9 @@ const instanceLabel = process.env.HANGAR_INSTANCE_LABEL;
 // Corporate SSL inspection (e.g. Zscaler) frequently resets HTTP/2 streams in Chromium's net stack,
 // causing net::ERR_HTTP2_PROTOCOL_ERROR in net.fetch and electron-updater.
 app.commandLine.appendSwitch('disable-http2');
+
+// Installed builds have no use for Electron's default File/Edit/View menu; dev keeps it for DevTools and reload
+if (!process.env.VITE_DEV_SERVER_URL) Menu.setApplicationMenu(null);
 
 let mainWindow: BrowserWindow | null = null;
 
