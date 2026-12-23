@@ -15,8 +15,16 @@ import { FLOORPLAN_PATH, getFloorplanInfo, openFloorplan } from './floorplan';
 
 let sb: Sandbox;
 
+const FIXTURE_CONFIG = [
+  'user.name=Alice',
+  'user.email=alice@example.com',
+  'commit.gpgsign=false',
+  'core.hooksPath=no-hooks',
+];
+
 const git = (...args: string[]) =>
-  execFileSync('git', ['-c', 'user.name=Alice', '-c', 'user.email=alice@example.com', ...args], {
+  // The developer's own signing and hooks must not reach these fixture commits
+  execFileSync('git', [...FIXTURE_CONFIG.flatMap((entry) => ['-c', entry]), ...args], {
     cwd: sb.repo,
     stdio: 'pipe',
   });
