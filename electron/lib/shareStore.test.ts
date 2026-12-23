@@ -412,6 +412,36 @@ describe('sync on an encrypted share', () => {
     expect(await readText(sb.local('.env.good'))).toBe('B=1\n');
   });
 
+  it('scan marks unreadable share files and still lists the good ones', async () => {
+    const tampered = encrypted('A=2\n');
+    tampered[tampered.length - 1] ^= 1;
+    await writeRaw(vault('.env'), tampered);
+    await writeText(sb.local('.env'), 'A=1\n');
+    await writeText(vault('Thumbs.db'), 'not encrypted');
+    await writeRaw(vault('.env.good'), encrypted('B=1\n'));
+
+    const { files } = await scanProject(PROJECT_ID);
+    const byPath = Object.fromEntries(files.map((f) => [f.relativePath, f]));
+
+    expect(files).toHaveLength(3);
+    expect(byPath['.env']).toMatchObject({
+      status: 'UNREADABLE',
+      localExists: true,
+      remoteExists: true,
+    });
+    expect(byPath['.env'].error).toMatch(/move it off the share.*push/);
+    expect(byPath['Thumbs.db']).toMatchObject({ status: 'UNREADABLE', localExists: false });
+    expect(byPath['.env.good']).toMatchObject({ status: 'REMOTE_ONLY' });
+    expect(byPath['.env.good'].error).toBeUndefined();
+  });
+
+  it('a lock still fails the whole scan', async () => {
+    await writeRaw(vault('.env'), encrypted('A=1\n'));
+    await setShare('rotating');
+
+    expect(await blockReason(scanProject(PROJECT_ID))).toBe('change-in-progress');
+  });
+
   it('scan warns about a plain secrets folder', async () => {
     await fs.promises.rm(sb.remote(''));
     await writeText(sb.remote('.env'), 'A=1\n');
@@ -435,6 +465,43 @@ it('a merge that may not be written to the share changes nothing locally', async
   expect(await readText(sb.local('.env'))).toBe('A=2\nB=1\n');
   expect(await readText(sb.remote('.env'))).toBe('A=1\nB=2\n');
   expect(await exists(sb.remote('.history'))).toBe(false);
+});
+
+describe('a missing key file on a PC that never saw the share', () => {
+  const otherVault = () => path.join(sb.share, 'payroll', 'vault', '.env');
+
+  it("creates and writes nothing plain beside another project's vault", async () => {
+    await writeRaw(otherVault(), encrypted('P=1\n'));
+    await writeText(sb.local('.env'), 'A=1\n');
+    const result = await saveConfig({ globalNetworkRoot: sb.share, projects: [projectEntry(sb)] });
+
+    expect(result.shareError).toMatch(/key file/);
+    expect(await blockReason(sync('.env', 'push'))).toBe('key-file-missing');
+    expect(await blockReason(syncAllFiles(PROJECT_ID, 'sync'))).toBe('key-file-missing');
+    expect(await blockReason(trackSecretFile(PROJECT_ID, '.env'))).toBe('key-file-missing');
+    expect(await exists(projectRoot())).toBe(false);
+    expect(await exists(sb.state('secrets-base/.env'))).toBe(false);
+  });
+
+  it('refuses writes when secrets is a file rather than a folder', async () => {
+    await writeText(sb.remote(''), PLACEHOLDER);
+    const store = await open();
+
+    expect(await blockReason(store.write('.env', Buffer.from('A=1\n')))).toBe('key-file-missing');
+    expect(await blockReason(store.backup('.env', Buffer.from('A=1\n')))).toBe('key-file-missing');
+    const result = await saveConfig({ globalNetworkRoot: sb.share, projects: [projectEntry(sb)] });
+    expect(result.shareError).toMatch(/key file/);
+    expect(await readText(sb.remote(''))).toBe(PLACEHOLDER);
+  });
+
+  it('is not triggered by ordinary folders and files on the share', async () => {
+    await writeText(path.join(sb.share, 'photos', 'team.txt'), 'x');
+    await writeText(path.join(sb.share, 'notes.txt'), 'x');
+    await registerProject(sb);
+    await (await open()).write('.env', Buffer.from('A=1\n'));
+
+    expect(await readText(sb.remote('.env'))).toBe('A=1\n');
+  });
 });
 
 describe('registering a project', () => {

@@ -79,12 +79,13 @@ const EXTRA_CLONES: ProjectEntry[] = EXTRA_CLONE_NAMES.map((name, index) => ({
 }));
 
 /** One tracked file in a given state, without sample contents, so sidebar dots vary. */
-const statusOnlyFile = (status: SyncStatus): FileSyncItem[] => [
+const statusOnlyFile = (status: SyncStatus, error?: string): FileSyncItem[] => [
   {
     relativePath: '.env',
     localExists: true,
     remoteExists: true,
     status,
+    error,
     localMtime: minutesAgo(45),
     remoteMtime: minutesAgo(20),
     localSize: 256,
@@ -212,6 +213,10 @@ export const mockState = {
     'mobile-api': statusOnlyFile('CONFLICT'),
     'order-service': statusOnlyFile('LOCAL_AHEAD'),
     'inventory-sync': statusOnlyFile('REMOTE_AHEAD'),
+    'gateway-api': statusOnlyFile(
+      'UNREADABLE',
+      'Could not read .env on the share: Not an encrypted Hangar file. If it is damaged or was not saved by Hangar, move it off the share, then push your copy again.',
+    ),
   } as Record<string, FileSyncItem[]>,
   fileContents: {
     // Only the server changed since the last sync, so Sync pulls
@@ -361,6 +366,7 @@ export function mockSyncFile(
 ): FileSyncResult {
   const item = mockState.files[projectId]?.find((f) => f.relativePath === relativePath);
   if (!item) return { success: false, error: `${relativePath} is not tracked` };
+  if (item.status === 'UNREADABLE') return { success: false, error: item.error };
 
   const contents = mockState.fileContents[relativePath];
   if (!contents) {

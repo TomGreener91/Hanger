@@ -1,7 +1,8 @@
 import type { FileSyncItem, ProjectEntry } from '@/types';
 
 /**
- * One project's overall sync state, worst first: a file changed on both sides, local changes to push,
+ * One project's overall sync state, worst first: a failed check or a share file that can't be read,
+ * a file changed on both sides, local changes to push,
  * server changes to pull, everything in sync. `unchecked` until a scan has run on this machine.
  */
 export type ProjectHealth = 'error' | 'conflict' | 'push' | 'pull' | 'in-sync' | 'unchecked';
@@ -12,6 +13,8 @@ export interface ProjectSyncSummary {
   /** Files that differ from the server, conflicts included. */
   outOfSync: number;
   conflicts: number;
+  /** Files on the share that couldn't be read; not part of `outOfSync`, as syncing can't fix them. */
+  unreadable: number;
   checkedAt: string;
   error?: string;
 }
@@ -21,13 +24,15 @@ export const isLinkedProject = (project: ProjectEntry) =>
 
 /** Reduce a scan to one summary; the worst file decides the project's health. */
 export function summariseFiles(files: FileSyncItem[]): ProjectSyncSummary {
+  const unreadable = files.filter((f) => f.status === 'UNREADABLE').length;
   const conflicts = files.filter((f) => f.status === 'CONFLICT').length;
   const push = files.filter((f) => f.status === 'LOCAL_AHEAD' || f.status === 'LOCAL_ONLY').length;
   const pull = files.filter(
     (f) => f.status === 'REMOTE_AHEAD' || f.status === 'REMOTE_ONLY',
   ).length;
   let health: ProjectHealth = 'in-sync';
-  if (conflicts) health = 'conflict';
+  if (unreadable) health = 'error';
+  else if (conflicts) health = 'conflict';
   else if (push) health = 'push';
   else if (pull) health = 'pull';
   return {
@@ -35,6 +40,7 @@ export function summariseFiles(files: FileSyncItem[]): ProjectSyncSummary {
     fileCount: files.length,
     outOfSync: conflicts + push + pull,
     conflicts,
+    unreadable,
     checkedAt: new Date().toISOString(),
   };
 }
@@ -46,7 +52,7 @@ export interface HealthBadge {
   signal: SecretsSignal;
   /** Text colour for the indicator icon and its count. */
   toneClass: string;
-  /** Files out of sync (conflicts included); shown beside the icon. */
+  /** Files out of sync (conflicts included), or unreadable ones on an error; shown beside the icon. */
   count: number;
   /** Short text label; status is never shown by colour alone. */
   label: string;
@@ -86,6 +92,15 @@ export function healthBadge(
   }
   switch (summary.health) {
     case 'error':
+      if (summary.unreadable) {
+        return {
+          signal: 'error',
+          toneClass: 'text-danger',
+          count: summary.unreadable,
+          label: `${summary.unreadable} unreadable`,
+          title: `${plural(summary.unreadable, 'file')} on the share can't be read; open Secrets for what to do`,
+        };
+      }
       return {
         signal: 'error',
         toneClass: 'text-danger',

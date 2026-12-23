@@ -86,6 +86,7 @@ export const useProjectStatusStore = defineStore('projectStatus', () => {
           fileCount: 0,
           outOfSync: 0,
           conflicts: 0,
+          unreadable: 0,
           checkedAt: new Date().toISOString(),
           error: err instanceof Error ? err.message : String(err),
         },

@@ -1,5 +1,12 @@
 export type SyncStatus =
-  'IN_SYNC' | 'LOCAL_AHEAD' | 'REMOTE_AHEAD' | 'LOCAL_ONLY' | 'REMOTE_ONLY' | 'CONFLICT';
+  | 'IN_SYNC'
+  | 'LOCAL_AHEAD'
+  | 'REMOTE_AHEAD'
+  | 'LOCAL_ONLY'
+  | 'REMOTE_ONLY'
+  | 'CONFLICT'
+  /** The share has the file but it can't be read or decrypted; `error` says why. */
+  | 'UNREADABLE';
 
 export interface FileSyncItem {
   relativePath: string;
@@ -12,6 +19,8 @@ export interface FileSyncItem {
   localSize?: number;
   remoteSize?: number;
   status: SyncStatus;
+  /** Why the share copy is `UNREADABLE`, and what to do about it. */
+  error?: string;
 }
 
 export type SyncDirection = 'push' | 'pull' | 'sync';

@@ -55,6 +55,8 @@ export interface ShareStore {
 /** What the share's state and this PC's keys allow at one moment. */
 interface ShareAccess {
   folder: typeof PLAIN_FOLDER | typeof VAULT_FOLDER;
+  /** No key file, and neither this PC nor this project suggests there should be one. */
+  keyFileAbsent: boolean;
   /** Share bytes to plain text. */
   unseal(data: Buffer): Buffer;
   /** Plain text to share bytes; throws when writing isn't allowed. */
@@ -87,6 +89,30 @@ async function readShareState(shareRoot: string, projectRoot: string) {
   return { file, stored, keyFileMissing: !file && (hasVault || lastSawEncrypted(stored)) };
 }
 
+/**
+ * Whether any project on the share has a vault, which means a missing key file was lost rather than
+ * never made. Looks across the whole share, so it runs once per operation and not per write.
+ */
+async function hasVaultAnywhere(shareRoot: string): Promise<boolean> {
+  const entries = await fs.promises.readdir(shareRoot, { withFileTypes: true });
+  const found = await Promise.all(
+    entries
+      .filter((entry) => entry.isDirectory())
+      .map((entry) =>
+        fs.promises.stat(path.join(shareRoot, entry.name, VAULT_FOLDER)).then(
+          (stat) => stat.isDirectory(),
+          // Shares hold unrelated folders this user may not be allowed to open
+          () => false,
+        ),
+      ),
+  );
+  return found.includes(true);
+}
+
+/** Whether `secrets` is a file, as an encrypted share leaves it, instead of a folder. */
+const hasPlaceholder = async (projectRoot: string): Promise<boolean> =>
+  (await statOptional(path.join(projectRoot, PLAIN_FOLDER)))?.isFile() ?? false;
+
 /** The active key, if this PC has it and has been given the current passphrase. */
 function activeKey(file: KeyFile, stored: StoredShare | null): Buffer {
   const key = stored?.keys.get(file.activeKeyId);
@@ -107,11 +133,16 @@ async function resolveAccess(shareRoot: string, projectRoot: string): Promise<Sh
 
   if (keyFileMissing) {
     if (!stored?.keys.size) throw new ShareLockedError('key-file-missing');
-    return { folder: VAULT_FOLDER, unseal, seal: refuse('key-file-missing') };
+    return {
+      folder: VAULT_FOLDER,
+      keyFileAbsent: false,
+      unseal,
+      seal: refuse('key-file-missing'),
+    };
   }
   if (!file || file.state === 'off') {
     const seal = lastSawEncrypted(stored) ? refuse('confirm-plain') : (data: Buffer) => data;
-    return { folder: PLAIN_FOLDER, unseal: requirePlain, seal };
+    return { folder: PLAIN_FOLDER, keyFileAbsent: !file, unseal: requirePlain, seal };
   }
 
   // Remembered even without the key, so a later missing key file or `off` is noticed on this PC
@@ -120,6 +151,7 @@ async function resolveAccess(shareRoot: string, projectRoot: string): Promise<Sh
   const key = activeKey(file, stored);
   return {
     folder: VAULT_FOLDER,
+    keyFileAbsent: false,
     unseal,
     seal: (data) => encryptBytes(data, key, file.activeKeyId),
   };
@@ -134,10 +166,16 @@ function historyName(rel: string): string {
 /** Open a project's secrets on the share, or throw `ShareLockedError` when they can't be read. */
 export async function openShareStore(shareRoot: string, projectRoot: string): Promise<ShareStore> {
   const access = await resolveAccess(shareRoot, projectRoot);
+  if (access.keyFileAbsent && (await hasVaultAnywhere(shareRoot))) {
+    throw new ShareLockedError('key-file-missing');
+  }
+  // Nothing can be read through a placeholder, so opening is harmless; only writes are refused
+  const refusesWrites = access.keyFileAbsent && (await hasPlaceholder(projectRoot));
   const root = path.join(projectRoot, access.folder);
 
   /** Protect bytes the way the share requires now, which may differ from when it was opened. */
   async function sealForNow(data: Buffer): Promise<Buffer> {
+    if (refusesWrites) throw new ShareLockedError('key-file-missing');
     // ponytail: a change starting between this check and the write is not seen; the share has no lock
     const current = await resolveAccess(shareRoot, projectRoot);
     if (current.folder !== access.folder) {
@@ -155,7 +193,10 @@ export async function openShareStore(shareRoot: string, projectRoot: string): Pr
       try {
         return { data: access.unseal(found.data), mtimeMs: found.mtimeMs };
       } catch (cause) {
-        throw new Error(`Could not read ${rel} on the share: ${errorMessage(cause)}`, { cause });
+        throw new Error(
+          `Could not read ${rel} on the share: ${errorMessage(cause)}. If it is damaged or was not saved by Hangar, move it off the share, then push your copy again.`,
+          { cause },
+        );
       }
     },
     async write(rel, data) {
@@ -178,7 +219,10 @@ export async function openShareStore(shareRoot: string, projectRoot: string): Pr
  */
 export async function ensureSecretsFolder(shareRoot: string, projectRoot: string): Promise<void> {
   const { file, keyFileMissing } = await readShareState(shareRoot, projectRoot);
-  if (keyFileMissing) throw new ShareLockedError('key-file-missing');
+  const looksEncrypted =
+    keyFileMissing ||
+    (!file && ((await hasPlaceholder(projectRoot)) || (await hasVaultAnywhere(shareRoot))));
+  if (looksEncrypted) throw new ShareLockedError('key-file-missing');
   const plainFolder = path.join(projectRoot, PLAIN_FOLDER);
   if (!file || file.state === 'off') {
     await fs.promises.mkdir(plainFolder, { recursive: true });

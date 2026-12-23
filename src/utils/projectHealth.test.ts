@@ -29,6 +29,19 @@ describe('summariseFiles', () => {
     ).toMatchObject({ health: 'conflict', conflicts: 1, outOfSync: 3 });
   });
 
+  it('counts an unreadable file as an error, never as in sync or something to push', () => {
+    expect(summariseFiles([file('UNREADABLE'), file('IN_SYNC')])).toMatchObject({
+      health: 'error',
+      unreadable: 1,
+      outOfSync: 0,
+    });
+    expect(summariseFiles([file('UNREADABLE'), file('CONFLICT')])).toMatchObject({
+      health: 'error',
+      conflicts: 1,
+      outOfSync: 1,
+    });
+  });
+
   it('treats a project with no tracked files as in sync', () => {
     expect(summariseFiles([])).toMatchObject({ health: 'in-sync', fileCount: 0 });
   });
@@ -50,6 +63,15 @@ describe('healthBadge', () => {
       toneClass: 'text-warning',
       count: 2,
       label: '1 both changed',
+    });
+  });
+
+  it('says how many files cannot be read', () => {
+    expect(healthBadge(linked, summariseFiles([file('UNREADABLE')]))).toMatchObject({
+      signal: 'error',
+      toneClass: 'text-danger',
+      count: 1,
+      label: '1 unreadable',
     });
   });
 

@@ -5,8 +5,9 @@
       :class="{ 'border-border border-b': isExpanded }"
     >
       <button
-        class="focus-visible:ring-primary-fg flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-md py-0.5 text-start focus-visible:ring-2 focus-visible:outline-none"
-        :aria-expanded="isExpanded"
+        class="focus-visible:ring-primary-fg flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-md py-0.5 text-start focus-visible:ring-2 focus-visible:outline-none disabled:cursor-default"
+        :disabled="isUnreadable"
+        :aria-expanded="isExpanded && !isUnreadable"
         @click="isExpanded = !isExpanded"
       >
         <component
@@ -19,13 +20,14 @@
         </span>
         <span class="badge shrink-0" :class="statusBadge.class">{{ statusBadge.label }}</span>
         <span
+          v-if="!isUnreadable"
           class="border-border bg-bg-base text-text-muted shrink-0 rounded-full border px-2 py-0.5 font-mono text-[11px]"
         >
           {{ secrets.length }} vars
         </span>
       </button>
 
-      <div v-if="!readOnly" class="flex shrink-0 items-center gap-2">
+      <div v-if="!readOnly && !isUnreadable" class="flex shrink-0 items-center gap-2">
         <button
           v-if="file.status !== 'IN_SYNC'"
           class="icon-btn hover:text-accent-fg"
@@ -47,7 +49,14 @@
       </div>
     </header>
 
-    <div v-if="isExpanded" class="bg-bg-subtle p-4">
+    <p
+      v-if="isUnreadable"
+      class="border-danger/40 bg-danger/15 text-text-main border-t px-5 py-3 text-xs"
+      role="alert"
+    >
+      {{ file.error }}
+    </p>
+    <div v-else-if="isExpanded" class="bg-bg-subtle p-4">
       <div class="mb-3 flex items-center justify-between text-xs">
         <span class="text-text-subtle font-mono text-[11px]">/ {{ file.relativePath }}</span>
         <div class="flex items-center gap-2">
@@ -257,6 +266,7 @@
       class: 'border-text-main/30 bg-text-main/15 text-text-main',
     },
     CONFLICT: { label: 'Both Changed', class: 'border-warning/30 bg-warning/15 text-warning' },
+    UNREADABLE: { label: 'Unreadable', class: 'border-danger/30 bg-danger/15 text-danger' },
   };
   const SECRET_STATUS: Record<
     ParsedSecret['status'],
@@ -301,8 +311,10 @@
   let loadSequence = 0;
 
   const isInSync = computed(() => file.status === 'IN_SYNC');
+  /** The share copy can't be compared, so nothing here can be shown, edited or synced. */
+  const isUnreadable = computed(() => file.status === 'UNREADABLE');
   const statusBadge = computed(() =>
-    readOnly
+    readOnly && !isUnreadable.value
       ? { label: 'Server Copy', class: 'border-primary/40 bg-primary/20 text-text-main' }
       : STATUS_BADGES[file.status],
   );
@@ -328,6 +340,7 @@
   /** Load both copies of the file and compare them key by key. */
   async function loadSecrets() {
     const sequence = ++loadSequence;
+    if (isUnreadable.value) return;
     try {
       const diff = await portalService.getFileDiff(projectId, file.relativePath);
       if (sequence !== loadSequence) return; // a newer load superseded this one

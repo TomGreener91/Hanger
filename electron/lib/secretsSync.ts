@@ -29,7 +29,7 @@ import {
   MANIFEST_FILE,
   type ProjectContext,
 } from './projects';
-import { openShareStore, type ShareStore } from './shareStore';
+import { openShareStore, ShareLockedError, type ShareStore } from './shareStore';
 
 const PLAIN_FOLDER_WARNING =
   "This share is encrypted, but the project also has a plain 'secrets' folder, probably from an older version of Hangar. Any files in it are not encrypted and are not synced.";
@@ -69,24 +69,36 @@ async function listTrackedFiles(ctx: ProjectContext, store: ShareStore): Promise
 const baseFile = (ctx: ProjectContext, relPath: string) =>
   resolveInside(path.join(ctx.stateDir, 'secrets-base'), relPath);
 
+/** The share copy, or why it can't be read; a locked share still throws, as no file is usable. */
+async function readShareCopy(store: ShareStore, relPath: string) {
+  try {
+    return { remote: await store.read(relPath) };
+  } catch (err) {
+    if (err instanceof ShareLockedError) throw err;
+    return { remote: null, error: errorMessage(err) };
+  }
+}
+
 /** Compare local, server and last-synced copies to label one tracked file. */
 async function fileStatus(
   ctx: ProjectContext,
   store: ShareStore,
   relPath: string,
 ): Promise<FileSyncItem> {
-  const [local, remote, base] = await Promise.all([
+  const [local, { remote, error }, base] = await Promise.all([
     ctx.project.localPath
       ? readOptional(resolveInside(ctx.project.localPath, relPath))
       : Promise.resolve(null),
-    store.read(relPath),
+    readShareCopy(store, relPath),
     readOptional(baseFile(ctx, relPath)),
   ]);
   const localHash = local ? sha256(local.data) : undefined;
   const remoteHash = remote ? sha256(remote.data) : undefined;
 
   let status: SyncStatus;
-  if (!local) status = 'REMOTE_ONLY';
+  // First, so a file that is there but unreadable never looks missing and ready to push
+  if (error !== undefined) status = 'UNREADABLE';
+  else if (!local) status = 'REMOTE_ONLY';
   else if (!remote) status = 'LOCAL_ONLY';
   else if (localHash === remoteHash) status = 'IN_SYNC';
   else if (base) {
@@ -102,7 +114,7 @@ async function fileStatus(
   return {
     relativePath: relPath,
     localExists: !!local,
-    remoteExists: !!remote,
+    remoteExists: !!remote || error !== undefined,
     localHash,
     remoteHash,
     localMtime: local ? new Date(local.mtimeMs).toISOString() : undefined,
@@ -110,6 +122,7 @@ async function fileStatus(
     localSize: local?.data.length,
     remoteSize: remote?.data.length,
     status,
+    error,
   };
 }
 
