@@ -44,6 +44,8 @@
         </form>
       </section>
 
+      <EncryptionSettings v-if="configStore.networkRoot" />
+
       <section
         v-if="!isMac"
         class="card flex flex-wrap items-center justify-between gap-4 p-5"
@@ -161,6 +163,7 @@
     RotateCw,
     ScrollText,
   } from '@lucide/vue';
+  import EncryptionSettings from '@/components/EncryptionSettings.vue';
   import type { CloseBehavior } from '@/types';
   import { portalService } from '@/services/portal.service';
   import { useConfigStore } from '@/stores/config.store';

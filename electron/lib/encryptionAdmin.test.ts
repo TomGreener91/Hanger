@@ -20,6 +20,7 @@ import {
   disableEncryption,
   enableEncryption,
   encryptPlainFolders,
+  getEncryptionStatus,
   listPlainFolders,
   resumeChange,
   rotateKey,
@@ -875,6 +876,14 @@ describe('unlockShare and acknowledgePlain', () => {
     expect(await loadStored(sb.share)).toBeNull();
   });
 
+  it('does not unlock while this PC is changing encryption', async () => {
+    await put('billing/project.json', '{}');
+    await setShare('on');
+    const change = disableEncryption(sb.share, recovery);
+    await expect(unlockShare(sb.share, recovery)).rejects.toThrow(/already being changed/);
+    expect((await change).success).toBe(true);
+  });
+
   it('accepts plain text only when encryption was turned off on purpose', async () => {
     await put('billing/project.json', '{}');
     await setShare('off');
@@ -890,6 +899,20 @@ describe('unlockShare and acknowledgePlain', () => {
     await fsp.rm(at(KEY_FILE));
     await expect(acknowledgePlain(sb.share)).rejects.toMatchObject({ reason: 'key-file-missing' });
     expect((await loadStored(sb.share))?.lastState).toBe('on');
+  });
+});
+
+describe('getEncryptionStatus', () => {
+  it('still gives the state when the share cannot be searched for plain folders', async () => {
+    await setShare('on');
+    vi.spyOn(fsp, 'readdir').mockRejectedValue(new Error('EBUSY: resource busy'));
+
+    expect(await getEncryptionStatus(sb.share)).toEqual({
+      state: 'on',
+      blocked: null,
+      plainFolders: [],
+      plainFoldersError: expect.stringContaining('EBUSY') as string,
+    });
   });
 });
 

@@ -3,12 +3,12 @@ import { defineStore } from 'pinia';
 import { logger } from '@/utils/logger';
 
 export interface Notice {
-  kind: 'error' | 'info';
+  kind: 'error' | 'warning' | 'info';
   text: string;
 }
 
 /** Strip Electron's "Error invoking remote method 'x': Error:" prefix from IPC failures. */
-function readableMessage(err: unknown): string {
+export function readableMessage(err: unknown): string {
   const raw = err instanceof Error ? err.message : String(err);
   return raw.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '');
 }

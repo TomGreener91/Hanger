@@ -31,6 +31,8 @@ import {
   mockGitStatus,
   mockNewRecoveryKey,
   mockOnEncryptionProgress,
+  mockResumeEncryption,
+  mockShareWarning,
   mockState,
   mockSyncFile,
   mockTrackSecretFile,
@@ -86,16 +88,18 @@ export const portalService = {
   },
 
   /** Sync status of every tracked file in a project. */
-  scanProject(projectId: string): Promise<ProjectScanResult> {
+  async scanProject(projectId: string): Promise<ProjectScanResult> {
     if (ipc) return ipc.scanProject(projectId);
     const project = mockState.config.projects.find((p) => p.id === projectId);
+    const shareWarning = mockShareWarning(project?.remoteFolder ?? projectId);
     (mockState.files[projectId] ?? []).forEach(refreshMockStatus);
-    return Promise.resolve({
+    return {
       projectId,
       localRoot: project?.localPath ?? `C:\\projects\\${projectId}`,
       remoteRoot: `${mockState.config.globalNetworkRoot}\\${project?.remoteFolder ?? projectId}\\secrets`,
       files: plain(mockState.files[projectId] ?? []),
-    });
+      shareWarning,
+    };
   },
 
   /** Local and server content of one tracked file. */
@@ -335,7 +339,7 @@ export const portalService = {
 
   /** Whether the share is encrypted, and what this PC must do before using it. */
   getEncryptionStatus(): Promise<EncryptionStatus> {
-    return ipc ? ipc.getEncryptionStatus() : Promise.resolve(mockGetEncryptionStatus());
+    return ipc ? ipc.getEncryptionStatus() : mockGetEncryptionStatus();
   },
 
   /** A recovery key to show the user before turning encryption on or replacing the key. */
@@ -346,20 +350,19 @@ export const portalService = {
   /** Encrypt every project on the share. */
   enableEncryption(passphrase: string, recoveryKey: string): Promise<ChangeResult> {
     if (ipc) return ipc.enableEncryption(passphrase, recoveryKey);
-    return Promise.resolve(mockEncryptionChange('on'));
+    return mockEncryptionChange('enabling');
   },
 
   /** Put every project's secrets back as plain text. */
   disableEncryption(secret: ShareSecret): Promise<ChangeResult> {
     if (ipc) return ipc.disableEncryption(plain(secret));
-    return Promise.resolve(mockEncryptionChange('off'));
+    return mockEncryptionChange('disabling', secret);
   },
 
   /** Finish a change that stopped partway. */
   resumeEncryption(secret: ShareSecret): Promise<ChangeResult> {
     if (ipc) return ipc.resumeEncryption(plain(secret));
-    const stopped = mockGetEncryptionStatus().state;
-    return Promise.resolve(mockEncryptionChange(stopped === 'disabling' ? 'off' : 'on'));
+    return mockResumeEncryption(secret);
   },
 
   /** Replace the key, passphrase and recovery key, and encrypt every file again. */
@@ -369,23 +372,23 @@ export const portalService = {
     recoveryKey: string,
   ): Promise<ChangeResult> {
     if (ipc) return ipc.rotateEncryptionKey(plain(secret), next, recoveryKey);
-    return Promise.resolve(mockEncryptionChange('on'));
+    return mockEncryptionChange('rotating', secret);
   },
 
   /** Encrypt the folders older versions wrote as plain text. */
   encryptPlainFolders(): Promise<ChangeResult> {
     if (ipc) return ipc.encryptPlainFolders();
-    return Promise.resolve(mockEncryptionChange('on'));
+    return mockEncryptionChange('on');
   },
 
   /** Give the share a new passphrase without touching any file. */
   changePassphrase(secret: ShareSecret, next: string): Promise<void> {
-    return ipc ? ipc.changePassphrase(plain(secret), next) : Promise.resolve(mockUnlockShare());
+    return ipc ? ipc.changePassphrase(plain(secret), next) : mockUnlockShare(secret);
   },
 
   /** Check a passphrase or recovery key and remember the share's key on this PC. */
   unlockShare(secret: ShareSecret): Promise<void> {
-    return ipc ? ipc.unlockShare(plain(secret)) : Promise.resolve(mockUnlockShare());
+    return ipc ? ipc.unlockShare(plain(secret)) : mockUnlockShare(secret);
   },
 
   /** Accept that encryption was turned off, so this PC may write plain text again. */

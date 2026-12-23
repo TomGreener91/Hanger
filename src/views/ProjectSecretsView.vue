@@ -47,6 +47,15 @@
       </div>
     </header>
 
+    <NoticeBanner v-for="notice in shareNotices" :key="notice.text" :notice="notice">
+      <RouterLink
+        :to="{ name: 'settings' }"
+        class="text-primary-fg focus-visible:ring-primary-fg shrink-0 rounded font-semibold underline underline-offset-2 focus-visible:ring-2 focus-visible:outline-none"
+      >
+        Open Settings
+      </RouterLink>
+    </NoticeBanner>
+
     <LocalRepoRequired
       v-if="!isLinked"
       banner
@@ -86,12 +95,14 @@
           {{
             secretsStore.isLoading
               ? 'Scanning for secret files...'
-              : isLinked
-                ? 'No configuration files tracked yet.'
-                : 'No files on the share for this project yet.'
+              : encryptionStore.isLocked
+                ? "This project's secrets can't be read from the share right now."
+                : isLinked
+                  ? 'No configuration files tracked yet.'
+                  : 'No files on the share for this project yet.'
           }}
         </p>
-        <template v-if="!secretsStore.isLoading && isLinked">
+        <template v-if="!secretsStore.isLoading && isLinked && !encryptionStore.isLocked">
           <p class="text-text-subtle mx-auto max-w-md text-[11px]">
             Files matching
             <code class="bg-bg-base text-text-strong rounded px-1.5 py-0.5 font-mono">.env*</code>
@@ -125,21 +136,37 @@
 </template>
 
 <script setup lang="ts">
-  import { computed, ref, watch } from 'vue';
+  import { computed, onMounted, ref, watch } from 'vue';
   import { Boxes, FilePlus, RefreshCw, Search } from '@lucide/vue';
   import AddSecretFileModal from '@/components/AddSecretFileModal.vue';
   import LocalRepoRequired from '@/components/LocalRepoRequired.vue';
+  import NoticeBanner from '@/components/NoticeBanner.vue';
   import SecretFileCard from '@/components/SecretFileCard.vue';
+  import { useEncryptionStore } from '@/stores/encryption.store';
+  import type { Notice } from '@/stores/notice.store';
   import { useSecretsStore } from '@/stores/secrets.store';
   import type { ProjectEntry } from '@/types';
+  import { BLOCK_TEXT } from '@/utils/encryptionText';
 
   const { project } = defineProps<{ project: ProjectEntry }>();
 
+  const encryptionStore = useEncryptionStore();
   const secretsStore = useSecretsStore();
   const search = ref('');
   const isAddModalOpen = ref(false);
 
   const isLinked = computed(() => !!project.localPath && !project.isRemoteOnly);
+
+  /** What stops or limits syncing with the share, each fixed from Settings. */
+  const shareNotices = computed<Notice[]>(() => {
+    const blocked = encryptionStore.status?.blocked;
+    return [blocked && BLOCK_TEXT[blocked], secretsStore.shareWarning]
+      .filter((text) => !!text)
+      .map((text) => ({ kind: 'warning', text: text as string }));
+  });
+
+  // A share that only refuses writes still scans, so the scan alone would not show it
+  onMounted(() => void encryptionStore.refresh());
 
   // Not cloned here still lists the share's copies; linking or cloning rescans against the repo
   watch(

@@ -21,6 +21,7 @@
   import AddProjectModal from '@/components/AddProjectModal.vue';
   import { useConfigStore } from '@/stores/config.store';
   import { useSecretsStore } from '@/stores/secrets.store';
+  import { useEncryptionStore } from '@/stores/encryption.store';
   import { useHubStore } from '@/stores/hub.store';
   import { useProjectStatusStore } from '@/stores/projectStatus.store';
   import { useUiStore } from '@/stores/ui.store';
@@ -79,6 +80,10 @@
     // Commits and edits made in the IDE show up when you switch back; other clones wait for Check All
     if (typeof route.params.projectId === 'string') {
       void useProjectStatusStore().checkGit(route.params.projectId);
+    }
+    // Reads through the share, so only where the result is shown
+    if (route.name === 'project-secrets' || route.name === 'settings') {
+      void useEncryptionStore().refresh();
     }
     if (route.name === 'project-secrets' && !secretsStore.isSyncing && !secretsStore.isLoading) {
       void secretsStore.refresh();

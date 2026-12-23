@@ -1109,12 +1109,15 @@ export async function listPlainFolders(root: string): Promise<string[]> {
 }
 
 /** Check a passphrase or recovery key and remember the share's key on this PC. */
-export async function unlockShare(root: string, secret: ShareSecret): Promise<void> {
-  const file = await readKeyFile(root);
-  if (!file) throw new ShareLockedError('key-file-missing');
-  const keys = await unlockKeys(file, secret);
-  const { state, passphraseVersion } = file;
-  await saveStored(root, { lastState: state, passphraseVersion, keys });
+export function unlockShare(root: string, secret: ShareSecret): Promise<void> {
+  // A change saves this PC's keys too, and an older set must not replace them
+  return exclusively(async () => {
+    const file = await readKeyFile(root);
+    if (!file) throw new ShareLockedError('key-file-missing');
+    const keys = await unlockKeys(file, secret);
+    const { state, passphraseVersion } = file;
+    await saveStored(root, { lastState: state, passphraseVersion, keys });
+  });
 }
 
 /** Accept that encryption was turned off, so this PC may write plain text to the share again. */
@@ -1138,6 +1141,17 @@ function blockedBy(file: KeyFile, stored: StoredShare | null): BlockReason | nul
   }
 }
 
+/** Plain folders for the status. Not being able to look must not hide the rest of the status. */
+async function plainFolderStatus(
+  root: string,
+): Promise<Pick<EncryptionStatus, 'plainFolders' | 'plainFoldersError'>> {
+  try {
+    return { plainFolders: await listPlainFolders(root) };
+  } catch (err) {
+    return { plainFolders: [], plainFoldersError: errorMessage(err) };
+  }
+}
+
 /** Where encryption stands on a share. Changes nothing, and throws for a damaged key file. */
 export async function getEncryptionStatus(root: string): Promise<EncryptionStatus> {
   const file = await readKeyFile(root);
@@ -1147,10 +1161,12 @@ export async function getEncryptionStatus(root: string): Promise<EncryptionStatu
     return { state: 'off', blocked: lost ? 'key-file-missing' : null, plainFolders: [] };
   }
   const { state, change } = file;
+  const blocked = blockedBy(file, stored);
   return {
     state,
-    blocked: blockedBy(file, stored),
-    plainFolders: await listPlainFolders(root),
+    blocked,
+    // They can't be encrypted until this PC is unlocked, so there is no reason to scan before that
+    ...(blocked ? { plainFolders: [] } : await plainFolderStatus(root)),
     // Only the known fields, as anyone with share access can edit the file
     ...(change && { change: { by: change.by, startedAt: change.startedAt } }),
   };

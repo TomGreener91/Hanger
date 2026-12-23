@@ -239,11 +239,11 @@ describe('share encryption', () => {
     await expect(status()).resolves.toEqual({
       state: 'on',
       blocked: 'needs-passphrase',
-      plainFolders: ['old'],
+      plainFolders: [],
     });
 
     await invoke('encryption:unlock', { recoveryKey, passphrase: undefined });
-    await expect(status()).resolves.toMatchObject({ blocked: null });
+    await expect(status()).resolves.toMatchObject({ blocked: null, plainFolders: ['old'] });
     await expect(invoke('encryption:encrypt-plain-folders')).resolves.toMatchObject({
       success: true,
     });

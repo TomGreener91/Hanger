@@ -39,8 +39,13 @@ export interface EncryptionStatus {
   /** What the share's key file says; `off` when there is none. */
   state: ShareState;
   blocked: BlockReason | null;
-  /** Folders older versions left unencrypted, by path relative to the share; only while `on`. */
+  /**
+   * Folders older versions left unencrypted, by path relative to the share; only while `on` and
+   * unlocked.
+   */
   plainFolders: string[];
+  /** Why the share could not be checked for `plainFolders`. */
+  plainFoldersError?: string;
   change?: { by: string; startedAt: string };
 }
 

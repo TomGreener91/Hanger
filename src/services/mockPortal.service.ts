@@ -10,6 +10,7 @@ import type {
   ProjectEntry,
   ProjectLink,
   SecretResolution,
+  ShareSecret,
   SyncDirection,
   SyncStatus,
 } from '@/types';
@@ -482,19 +483,66 @@ export function mockGitFetch(localPath: string): GitStatus {
   return mockGitStatus(localPath);
 }
 
+/** Every encryption screen, by the name used in `?encryption=<name>`. */
+const ENCRYPTION_SCREENS: Record<string, Partial<EncryptionStatus>> = {
+  on: { state: 'on' },
+  'needs-passphrase': { state: 'on', blocked: 'needs-passphrase' },
+  enabling: { state: 'enabling', blocked: 'change-in-progress' },
+  disabling: { state: 'disabling', blocked: 'change-in-progress' },
+  rotating: { state: 'rotating', blocked: 'change-in-progress' },
+  'confirm-plain': { blocked: 'confirm-plain' },
+  'key-file-missing': { blocked: 'key-file-missing' },
+  'plain-folders': { state: 'on', plainFolders: ['billing-platform', '.trash\\old-api'] },
+  'plain-folders-error': { state: 'on', plainFoldersError: 'EBUSY: resource busy' },
+};
+
+const MOCK_FAILURES = [
+  { path: 'billing-platform\\secrets\\.env', error: 'EBUSY: resource busy or locked' },
+  { path: 'gateway-api\\secrets\\config.json', error: 'It is encrypted with another key' },
+];
+const MOCK_SKIPPED = ['Marketing Assets', 'Finance'];
+
+/** A preview option from the page's address, e.g. `/?encryption=rotating#/settings`. */
+const previewOption = (name: string): string =>
+  (import.meta.env.DEV && new URLSearchParams(globalThis.location?.search).get(name)) || '';
+
 /**
- * Share encryption in the preview; no secret is checked or kept. To see a blocked or half-finished
- * screen, edit the starting value, e.g. `blocked: 'needs-passphrase'` or `state: 'enabling'`.
+ * Share encryption in the preview; no secret is kept, and any secret works unless it contains
+ * "wrong". `?encryption=` picks the starting screen from `ENCRYPTION_SCREENS`, or `error` for a status
+ * that can't be read. `&encryption-result=` sets how the first change ends: `refused` (nothing
+ * started), `partial` (stops partway), `dropped` (stops partway with an error) or `skipped`.
  */
-const mockEncryption: EncryptionStatus = { state: 'off', blocked: null, plainFolders: [] };
+const mockEncryption: EncryptionStatus = {
+  state: 'off',
+  blocked: null,
+  plainFolders: [],
+  ...ENCRYPTION_SCREENS[previewOption('encryption')],
+};
+if (mockEncryption.blocked === 'change-in-progress') {
+  mockEncryption.change = { by: 'alice', startedAt: minutesAgo(25) };
+}
+let nextChangeResult = previewOption('encryption-result');
 
 const progressListeners = new Set<(progress: ChangeProgress) => void>();
 
 /** A copy of the preview's encryption status, as IPC would deliver it. */
-export const mockGetEncryptionStatus = (): EncryptionStatus => ({
-  ...mockEncryption,
-  plainFolders: [...mockEncryption.plainFolders],
-});
+export function mockGetEncryptionStatus(): Promise<EncryptionStatus> {
+  if (previewOption('encryption') === 'error') {
+    const keyFile = `${mockState.config.globalNetworkRoot}\\.hangar-key.json`;
+    return Promise.reject(new Error(`${keyFile} is damaged or unsupported`));
+  }
+  return Promise.resolve({ ...mockEncryption, plainFolders: [...mockEncryption.plainFolders] });
+}
+
+/** What a scan of one project meets on the share: an error when locked, or a warning to show. */
+export function mockShareWarning(remoteFolder: string): string | undefined {
+  if (mockEncryption.blocked && mockEncryption.blocked !== 'confirm-plain') {
+    throw new Error('The secrets on this share cannot be read');
+  }
+  return mockEncryption.plainFolders.includes(remoteFolder)
+    ? "This share is encrypted, but the project also has a plain 'secrets' folder, probably from an older version of Hangar. Any files in it are not encrypted and are not synced."
+    : undefined;
+}
 
 /** A fixed, obviously fake recovery key in the real format. */
 export const mockNewRecoveryKey = (): string => Array(13).fill('MOCK').join('-');
@@ -505,25 +553,67 @@ export function mockOnEncryptionProgress(callback: (progress: ChangeProgress) =>
   return () => progressListeners.delete(callback);
 }
 
-/**
- * Finish a change at once. Turning encryption on leaves one plain folder behind, so the preview
- * shows that screen too.
- */
-export function mockEncryptionChange(end: 'on' | 'off'): ChangeResult {
-  const turnedOn = end === 'on' && mockEncryption.state === 'off';
-  Object.assign(mockEncryption, {
-    state: end,
-    blocked: null,
-    plainFolders: turnedOn ? ['reporting-tool'] : [],
-    change: undefined,
-  });
-  progressListeners.forEach((listener) => listener({ done: 1, total: 1 }));
-  return { success: true, failures: [], skipped: [] };
+/** Refuse a secret containing "wrong", so the preview can show that error. */
+function checkMockSecret(secret?: ShareSecret): void {
+  if (!secret) return;
+  const isPassphrase = 'passphrase' in secret;
+  const typed = isPassphrase ? secret.passphrase : secret.recoveryKey;
+  if (typed.toLowerCase().includes('wrong')) {
+    throw new Error(isPassphrase ? 'Wrong passphrase' : 'Wrong recovery key');
+  }
 }
 
-/** Any secret unlocks the preview. */
-export function mockUnlockShare(): void {
-  if (mockEncryption.blocked === 'needs-passphrase') mockEncryption.blocked = null;
+/**
+ * Run a change with visible progress. Turning encryption on leaves one plain folder behind, so the
+ * preview shows that screen too.
+ */
+export async function mockEncryptionChange(
+  during: 'enabling' | 'disabling' | 'rotating' | 'on',
+  secret?: ShareSecret,
+): Promise<ChangeResult> {
+  checkMockSecret(secret);
+  const outcome = nextChangeResult;
+  nextChangeResult = '';
+  if (outcome === 'refused') {
+    return { success: false, failures: MOCK_FAILURES, skipped: MOCK_SKIPPED };
+  }
+
+  const wasOff = mockEncryption.state === 'off';
+  const change = { by: 'you', startedAt: new Date().toISOString() };
+  if (during !== 'on') {
+    Object.assign(mockEncryption, { state: during, blocked: 'change-in-progress', change });
+  }
+  const total = 24;
+  for (let done = 0; done <= total; done++) {
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    progressListeners.forEach((listener) => listener({ done, total }));
+    if (outcome === 'dropped' && done === total / 2) {
+      throw new Error('ENETUNREACH: the network share is not reachable');
+    }
+  }
+  if (outcome === 'partial') return { success: false, failures: MOCK_FAILURES, skipped: [] };
+
+  Object.assign(mockEncryption, {
+    state: during === 'disabling' ? 'off' : 'on',
+    blocked: null,
+    plainFolders: wasOff ? ['reporting-tool'] : [],
+    change: undefined,
+  });
+  return { success: true, failures: [], skipped: outcome === 'skipped' ? MOCK_SKIPPED : [] };
+}
+
+/** Finish whichever change the preview is partway through. */
+export function mockResumeEncryption(secret: ShareSecret): Promise<ChangeResult> {
+  const { state } = mockEncryption;
+  return mockEncryptionChange(state === 'off' ? 'on' : state, secret);
+}
+
+/** Unlock the preview, or change its passphrase, which leaves this PC unlocked too. */
+export function mockUnlockShare(secret: ShareSecret): Promise<void> {
+  return Promise.resolve().then(() => {
+    checkMockSecret(secret);
+    if (mockEncryption.blocked === 'needs-passphrase') mockEncryption.blocked = null;
+  });
 }
 
 /** Clear the preview's "turned off elsewhere" warning. */
