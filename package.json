@@ -2,9 +2,10 @@
   "name": "hangar",
   "productName": "Hangar",
   "private": true,
-  "version": "1.2.1",
+  "version": "1.4.0",
   "description": "Hangar: a desktop developer-operations portal that syncs project secrets with a team network share and gives every project a launch hub",
   "author": "Greener Games",
+  "license": "MIT",
   "type": "module",
   "main": "dist-electron/main.js",
   "engines": {

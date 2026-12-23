@@ -149,6 +149,9 @@ export interface DiffResult {
   remoteContent: string;
 }
 
+/** What the window's close button does. 'ask' prompts once, then remembers the answer. */
+export type CloseBehavior = 'ask' | 'tray' | 'quit';
+
 export type UpdateStatus =
   'idle' | 'checking' | 'up-to-date' | 'available' | 'downloading' | 'ready' | 'error';
 

@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type {
   AppConfig,
+  CloseBehavior,
   ConflictResolution,
   DiffResult,
   FileSyncResult,
@@ -41,6 +42,11 @@ export const api = {
   getAppConfig: (): Promise<AppConfig> => ipcRenderer.invoke('app:get-config'),
   saveAppConfig: (config: AppConfig): Promise<SaveConfigResult> =>
     ipcRenderer.invoke('app:save-config', config),
+  getCloseBehavior: (): Promise<CloseBehavior> => ipcRenderer.invoke('window:get-close-behavior'),
+  setCloseBehavior: (behavior: CloseBehavior): Promise<void> =>
+    ipcRenderer.invoke('window:set-close-behavior', behavior),
+  onCloseBehavior: (callback: (behavior: CloseBehavior) => void) =>
+    subscribe('window:close-behavior', callback),
   scanProject: (projectId: string): Promise<ProjectScanResult> =>
     ipcRenderer.invoke('project:scan', projectId),
   getFileDiff: (projectId: string, relativePath: string): Promise<DiffResult> =>

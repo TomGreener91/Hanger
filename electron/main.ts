@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { app, BrowserWindow } from 'electron';
 import { openExternalSafe } from './lib/files';
+import { attachCloseHandling, loadCloseBehavior, revealWindow } from './lib/closeBehavior';
 import { stopAllScripts } from './lib/scriptRunner';
 import { registerIpcHandlers } from './ipc';
 
@@ -47,6 +48,7 @@ function createWindow(): void {
   });
 
   mainWindow.once('ready-to-show', () => mainWindow?.show());
+  attachCloseHandling(mainWindow, iconPath, mainWindow.getTitle());
 
   // Keep the instance label instead of the page's <title>
   if (instanceLabel) mainWindow.on('page-title-updated', (event) => event.preventDefault());
@@ -75,12 +77,11 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on('second-instance', () => {
-    if (!mainWindow) return;
-    if (mainWindow.isMinimized()) mainWindow.restore();
-    mainWindow.focus();
+    revealWindow();
   });
 
-  void app.whenReady().then(() => {
+  void app.whenReady().then(async () => {
+    await loadCloseBehavior();
     app.setName('Hangar');
     // Matches appId in electron-builder.yml so the taskbar groups the window with its shortcuts
     app.setAppUserModelId('co.uk.greenergames.hangar');

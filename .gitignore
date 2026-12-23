@@ -45,3 +45,6 @@ coverage
 health-report.md
 health-report.json
 .claude
+
+# Local Gemini CLI hooks (written by the Impeccable installer)
+.gemini/

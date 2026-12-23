@@ -1,3 +1,25 @@
+# [1.4.0](https://github.com/TomGreener91/Hanger/compare/v1.3.0...v1.4.0) (2026-12-21)
+
+
+### Features
+
+* **site:** add a github pages landing page with a release-stamped download link ([89dd5a8](https://github.com/TomGreener91/Hanger/commit/89dd5a8c12d78d30c95c85385a371e39d952ef1b))
+
+# [1.3.0](https://github.com/TomGreener91/Hanger/compare/v1.2.2...v1.3.0) (2026-12-14)
+
+
+### Features
+
+* minimize to the system tray when closing the window ([0034225](https://github.com/TomGreener91/Hanger/commit/0034225f7c47278d641c286f9908618a54bdd5f1))
+
+## [1.2.2](https://github.com/TomGreener91/Hanger/compare/v1.2.1...v1.2.2) (2026-12-11)
+
+
+### Bug Fixes
+
+* refine updater error messaging and clean up project card/sidebar UI ([6876930](https://github.com/TomGreener91/Hanger/commit/6876930d2aa54dfe82ec993a2d1dc88f580892de))
+* retry transient EPERM/EBUSY renames on Windows network shares ([5aa7580](https://github.com/TomGreener91/Hanger/commit/5aa75800df10f0e70287bf6a79eab9f6a7a8f150))
+
 ## [1.2.1](https://github.com/TomGreener91/Hanger/compare/v1.2.0...v1.2.1) (2026-12-11)
 
 
