@@ -1,5 +1,5 @@
 import { randomBytes } from 'crypto';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import {
   decryptBytes,
   encryptBytes,
@@ -14,6 +14,7 @@ import {
   unwrapWithPassphrase,
   wrapWithKey,
   wrapWithPassphrase,
+  type PassphraseWrap,
 } from './vaultCrypto';
 
 const key = newDataKey();
@@ -50,7 +51,7 @@ describe('keys', () => {
     expect(recoveryKeyBytes(` ${recoveryKey.replaceAll('-', ' ')} `)).toEqual(bytes);
   });
 
-  it.each(['', 'ABCD-EFGH', `${'A'.repeat(51)}1`, 'A'.repeat(53)])(
+  it.each(['', 'ABCD-EFGH', `${'A'.repeat(51)}1`, 'A'.repeat(53), `${'A'.repeat(51)}B`])(
     'rejects %j as a recovery key',
     (value) => {
       expect(() => recoveryKeyBytes(value)).toThrow(/recovery key/i);
@@ -161,5 +162,123 @@ describe('wrapping with a key', () => {
     const tag = Buffer.from(sealed.tag, 'base64').subarray(0, 4).toString('base64');
 
     expect(() => unwrapWithKey({ ...sealed, tag }, key)).toThrow();
+  });
+});
+
+/** Base64 of the given number of zero bytes, to stand in for a field of the wrong size. */
+const zeros = (length: number) => Buffer.alloc(length).toString('base64');
+
+/** Values a damaged or edited file could hold where base64 of a fixed size belongs. */
+const corruptions = (length: number): unknown[] => [
+  undefined,
+  null,
+  42,
+  [],
+  '',
+  zeros(length - 1),
+  zeros(length + 1),
+  `!${zeros(length)}`,
+];
+
+describe('damaged key file', () => {
+  const passphrase = 'correct-horse-battery';
+  let wrap: PassphraseWrap;
+
+  beforeAll(async () => {
+    wrap = await wrapWithPassphrase(key, passphrase);
+  });
+
+  /** The error from unlocking a wrap holding whatever an edited key file might. */
+  const failure = (changed: unknown) =>
+    unwrapWithPassphrase(changed as PassphraseWrap, passphrase).then(
+      () => 'unlocked',
+      (error: Error) => error.message,
+    );
+
+  it.each([
+    ['a huge p', { p: 1_000_000 }],
+    ['a slow p', { p: 130_000 }],
+    ['a low N', { N: 2 }],
+    ['a high N', { N: 2 ** 18 }],
+    ['another r', { r: 1 }],
+    ['no N', { N: undefined }],
+    ['no r', { r: undefined }],
+    ['no p', { p: undefined }],
+    ['a string N', { N: String(2 ** 17) }],
+    ['a string r', { r: '8' }],
+    ['a string p', { p: '1' }],
+  ])('refuses %s before deriving', async (_name, change) => {
+    await expect(failure({ ...wrap, ...change })).resolves.toMatch(
+      /key file is damaged or unsupported/i,
+    );
+  });
+
+  it.each([
+    ['iv', 12],
+    ['tag', 16],
+    ['salt', 16],
+    ['data', 32],
+  ])('reports a corrupt %s as damage, not a wrong passphrase', async (field, length) => {
+    for (const value of corruptions(length)) {
+      const message = await failure({ ...wrap, [field]: value });
+
+      expect(message, String(value)).toMatch(/key file is damaged or unsupported/i);
+      expect(message).not.toMatch(/wrong passphrase/i);
+    }
+  });
+
+  it.each([null, undefined, 'wrap'])('reports %j in place of a wrap as damage', async (value) => {
+    await expect(failure(value)).resolves.toMatch(/key file is damaged or unsupported/i);
+  });
+
+  it.each([
+    ['iv', 12],
+    ['tag', 16],
+    ['data', 32],
+  ])('rejects a corrupt %s when unwrapping with a key', (field, length) => {
+    const sealed = wrapWithKey(key, key);
+
+    for (const value of corruptions(length)) {
+      expect(
+        () => unwrapWithKey({ ...sealed, [field]: value as string }, key),
+        String(value),
+      ).toThrow(/key file is damaged or unsupported/i);
+    }
+  });
+});
+
+describe('damaged file header', () => {
+  const iv = zeros(12);
+
+  /** An encrypted-looking file with the given text as its header. */
+  const withHeader = (header: string) =>
+    Buffer.concat([Buffer.from(`HGRENC1 ${header}\n`), Buffer.alloc(32)]);
+
+  it.each([
+    'not json',
+    '',
+    'null',
+    '7',
+    '{}',
+    JSON.stringify({ keyId, iv }),
+    JSON.stringify({ v: '2', keyId, iv }),
+    JSON.stringify({ v: 0, keyId, iv }),
+    JSON.stringify({ v: 1, iv }),
+    JSON.stringify({ v: 1, keyId: 'DEADBEEF', iv }),
+    JSON.stringify({ v: 1, keyId: 'abc', iv }),
+    JSON.stringify({ v: 1, keyId: '__proto__', iv }),
+    JSON.stringify({ v: 1, keyId: 12345678, iv }),
+    ...corruptions(12).map((value) => JSON.stringify({ v: 1, keyId, iv: value })),
+  ])('calls %j invalid', (header) => {
+    expect(() => keyIdOf(withHeader(header))).toThrow('Damaged encrypted file: header is invalid');
+    expect(() => decryptBytes(withHeader(header), keyFor)).toThrow(
+      'Damaged encrypted file: header is invalid',
+    );
+  });
+
+  it('asks for an update only for a later format version', () => {
+    expect(() => keyIdOf(withHeader(JSON.stringify({ v: 2 })))).toThrow(
+      /needs a newer version of Hangar/,
+    );
   });
 });

@@ -26,6 +26,9 @@ const MIN_PASSPHRASE_LENGTH = 12;
 const MAGIC = Buffer.from('HGRENC1 ');
 const BASE32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 const RECOVERY_KEY_LENGTH = Math.ceil((KEY_BYTES * 8) / 5);
+const KEY_ID_PATTERN = /^[0-9a-f]{8}$/;
+const DAMAGED_KEY_FILE = 'The key file is damaged or unsupported';
+const DAMAGED_HEADER = 'Damaged encrypted file: header is invalid';
 
 /** A fresh key for encrypting files; passphrases only ever wrap it. */
 export const newDataKey = (): Buffer => randomBytes(KEY_BYTES);
@@ -67,6 +70,8 @@ export function recoveryKeyBytes(recoveryKey: string): Buffer {
       bytes.push((value >> bits) & 0xff);
     }
   }
+  // Leftover bits are always zero in a generated key, so anything else is a typo
+  if (value & ((1 << bits) - 1)) throw new Error('That is not a valid recovery key');
   return Buffer.from(bytes);
 }
 
@@ -103,25 +108,42 @@ export function wrapWithKey(key: Buffer, wrappingKey: Buffer): Sealed {
   return { iv: iv.toString('base64'), tag: tag.toString('base64'), data: data.toString('base64') };
 }
 
+/**
+ * Decode a field read from the share. Node's decoder skips junk silently, so the text must also
+ * be exactly what encoding those bytes would give.
+ */
+function decodeBase64(value: unknown, length: number, problem: string): Buffer {
+  if (typeof value === 'string') {
+    const bytes = Buffer.from(value, 'base64');
+    if (bytes.length === length && bytes.toString('base64') === value) return bytes;
+  }
+  throw new Error(problem);
+}
+
+/** Check a stored wrap's shape up front, so damage is never mistaken for a wrong secret. */
+function decodeSealed(sealed: Sealed) {
+  return {
+    iv: decodeBase64(sealed?.iv, IV_BYTES, DAMAGED_KEY_FILE),
+    tag: decodeBase64(sealed?.tag, TAG_BYTES, DAMAGED_KEY_FILE),
+    data: decodeBase64(sealed?.data, KEY_BYTES, DAMAGED_KEY_FILE),
+  };
+}
+
 /** Recover what `wrapWithKey` stored; throws if the wrapping key is wrong. */
 export function unwrapWithKey(sealed: Sealed, wrappingKey: Buffer): Buffer {
-  return open(
-    Buffer.from(sealed.data, 'base64'),
-    wrappingKey,
-    Buffer.from(sealed.iv, 'base64'),
-    Buffer.from(sealed.tag, 'base64'),
-  );
+  const { data, iv, tag } = decodeSealed(sealed);
+  return open(data, wrappingKey, iv, tag);
 }
 
 /** Slow, salted derivation so a copied key file is costly to guess against. */
-function deriveKey(
-  passphrase: string,
-  salt: Buffer,
-  { N, r, p }: { N: number; r: number; p: number },
-): Promise<Buffer> {
+function deriveKey(passphrase: string, salt: Buffer): Promise<Buffer> {
   return new Promise((resolve, reject) => {
-    scrypt(passphrase, salt, KEY_BYTES, { N, r, p, maxmem: SCRYPT_MAX_MEMORY }, (error, key) =>
-      error ? reject(error) : resolve(key),
+    scrypt(
+      passphrase,
+      salt,
+      KEY_BYTES,
+      { ...SCRYPT_COST, maxmem: SCRYPT_MAX_MEMORY },
+      (error, key) => (error ? reject(error) : resolve(key)),
     );
   });
 }
@@ -129,19 +151,26 @@ function deriveKey(
 /** Lock the data key behind the team passphrase, recording the cost used. */
 export async function wrapWithPassphrase(key: Buffer, passphrase: string): Promise<PassphraseWrap> {
   const salt = randomBytes(SALT_BYTES);
-  const derived = await deriveKey(normalisePassphrase(passphrase), salt, SCRYPT_COST);
+  const derived = await deriveKey(normalisePassphrase(passphrase), salt);
   return { ...wrapWithKey(key, derived), salt: salt.toString('base64'), ...SCRYPT_COST };
 }
 
-/** Unlock the data key with the cost stored beside it, so the defaults can change later. */
+/**
+ * Unlock the data key. The stored cost must match ours: anyone with share access can edit it,
+ * and a large value would tie up the PC for hours.
+ */
 export async function unwrapWithPassphrase(
   wrap: PassphraseWrap,
   passphrase: string,
 ): Promise<Buffer> {
-  const salt = Buffer.from(wrap.salt, 'base64');
-  const derived = await deriveKey(normalisePassphrase(passphrase), salt, wrap);
+  if (wrap?.N !== SCRYPT_COST.N || wrap.r !== SCRYPT_COST.r || wrap.p !== SCRYPT_COST.p) {
+    throw new Error(DAMAGED_KEY_FILE);
+  }
+  const salt = decodeBase64(wrap.salt, SALT_BYTES, DAMAGED_KEY_FILE);
+  const { data, iv, tag } = decodeSealed(wrap);
+  const derived = await deriveKey(normalisePassphrase(passphrase), salt);
   try {
-    return unwrapWithKey(wrap, derived);
+    return open(data, derived, iv, tag);
   } catch (cause) {
     throw new Error('Wrong passphrase', { cause });
   }
@@ -161,18 +190,32 @@ export function encryptBytes(plain: Buffer, key: Buffer, keyId: string): Buffer 
 /** Tells encrypted share files from plain ones written before encryption or by old apps. */
 export const isEncrypted = (data: Buffer): boolean => data.subarray(0, MAGIC.length).equals(MAGIC);
 
+/** Parse the header's JSON without letting a parser error reach the user. */
+function parseHeaderFields(json: string): Record<string, unknown> {
+  try {
+    return (JSON.parse(json) ?? {}) as Record<string, unknown>;
+  } catch (cause) {
+    throw new Error(DAMAGED_HEADER, { cause });
+  }
+}
+
 /** Split off and validate the header line of an encrypted file. */
 function readHeader(data: Buffer) {
   if (!isEncrypted(data)) throw new Error('Not an encrypted Hangar file');
   const end = data.indexOf('\n') + 1;
   if (end === 0) throw new Error('Damaged encrypted file: header is incomplete');
-  const fields: unknown = JSON.parse(data.toString('utf-8', MAGIC.length, end));
-  const { v, keyId, iv } = (fields ?? {}) as Record<string, unknown>;
-  if (v !== 1) throw new Error('This encrypted file needs a newer version of Hangar');
-  if (typeof keyId !== 'string' || typeof iv !== 'string') {
-    throw new Error('Damaged encrypted file: header is invalid');
+  const { v, keyId, iv } = parseHeaderFields(data.toString('utf-8', MAGIC.length, end));
+  if (typeof v === 'number' && v > 1) {
+    throw new Error('This encrypted file needs a newer version of Hangar');
   }
-  return { keyId, iv: Buffer.from(iv, 'base64'), header: data.subarray(0, end) };
+  if (v !== 1 || typeof keyId !== 'string' || !KEY_ID_PATTERN.test(keyId)) {
+    throw new Error(DAMAGED_HEADER);
+  }
+  return {
+    keyId,
+    iv: decodeBase64(iv, IV_BYTES, DAMAGED_HEADER),
+    header: data.subarray(0, end),
+  };
 }
 
 /** Which key a file was encrypted with, without needing that key. */
