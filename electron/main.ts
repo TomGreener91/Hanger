@@ -48,7 +48,10 @@ function createWindow(): void {
   });
 
   mainWindow.once('ready-to-show', () => mainWindow?.show());
-  attachCloseHandling(mainWindow, iconPath, mainWindow.getTitle());
+  // The .ico carries the single-deck cut for tray sizes; the .png is the three-deck master
+  const trayIconPath =
+    process.platform === 'win32' ? path.join(path.dirname(iconPath), 'icon.ico') : iconPath;
+  attachCloseHandling(mainWindow, trayIconPath, mainWindow.getTitle());
 
   // Keep the instance label instead of the page's <title>
   if (instanceLabel) mainWindow.on('page-title-updated', (event) => event.preventDefault());

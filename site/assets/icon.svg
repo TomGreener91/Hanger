@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <title>Hangar</title>
+  <!-- Three stacked decks of a project, with the H on the roof deck -->
+  <rect width="512" height="512" rx="104" fill="#1b1d2a" />
+  <path fill="#8ea2ff" d="M256 228l192 96-192 96-192-96z" />
+  <path fill="#5566d8" d="M64 324l192 96v40l-192-96z" />
+  <path fill="#3b479e" d="M448 324l-192 96v40l192-96z" />
+  <path fill="#8ea2ff" d="M256 140l192 96-192 96-192-96z" />
+  <path fill="#5566d8" d="M64 236l192 96v40l-192-96z" />
+  <path fill="#3b479e" d="M448 236l-192 96v40l192-96z" />
+  <path fill="#ffb86b" d="M256 52l192 96-192 96-192-96z" />
+  <path fill="#d9853a" d="M64 148l192 96v40l-192-96z" />
+  <path fill="#b86c2a" d="M448 148l-192 96v40l192-96z" />
+  <path fill="#1b1d2a" transform="matrix(1.05 .525 -1.05 .525 256 148)" d="M-62-62h36v44h52v-44h36V62H26V18h-52v44h-36z" />
+</svg>
