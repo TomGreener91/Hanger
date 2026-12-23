@@ -50,9 +50,7 @@
    git add -f floorplan/architecture.json floorplan/descriptions floorplan/map.html
    If floorplan/custom-flows.json exists, add it the same way. Stage nothing else in floorplan/.
 5. Commit only those files as "docs: update floorplan", even if other changes are already staged.
-6. Push the current branch. If the push is rejected, stop and tell me; don't force it.
-
-Don't add anything to CLAUDE.local.md.`;
+6. Push the current branch. If the push is rejected, stop and tell me; don't force it.`;
 
   const isCopied = ref(false);
   const copyError = ref('');
