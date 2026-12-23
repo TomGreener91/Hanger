@@ -663,11 +663,11 @@ describe('disableEncryption', () => {
   );
 
   it.each([
-    ['a folder it cannot open', 'private'],
+    ['a registered folder it cannot open', 'private'],
     ['a registered folder the share does not list', 'hidden'],
   ])('is refused, and never finishes, with %s', async (_, name) => {
     await seedEncrypted();
-    await put('projects.json', JSON.stringify([{ id: 'x', remoteFolder: 'hidden' }]));
+    await put('projects.json', JSON.stringify([{ id: 'hidden' }, { id: 'private' }]));
     await put('private/vault/.env', seal('P=1\n'));
     await setShare('on');
     denyStat(name);
@@ -683,6 +683,33 @@ describe('disableEncryption', () => {
     vi.restoreAllMocks();
     expect(result.failures).toMatchObject([{ path: name }]);
     expect(await readKeyFile(sb.share)).toMatchObject({ state: 'disabling', activeKeyId: KEY_ID });
+  });
+});
+
+describe("another team's folder that cannot be opened", () => {
+  beforeEach(() => put('hr/vault/a.txt', 'private'));
+
+  it('is skipped by name when turning encryption on and off', async () => {
+    await seed();
+    denyStat('hr');
+    const skipped = { success: true, failures: [], skipped: ['hr'] };
+
+    expect(await enable()).toEqual(skipped);
+    expect(await disableEncryption(sb.share, recovery)).toEqual(skipped);
+    expect(await stateNow()).toBe('off');
+    expect(await readText(at('billing/secrets/.env'))).toBe('A=1\n');
+  });
+
+  it('is skipped when only a file inside it is refused', async () => {
+    await seedEncrypted();
+    await setShare('on');
+    const real = fsp.open;
+    vi.spyOn(fsp, 'open').mockImplementation((file, ...rest) =>
+      file === at('hr/vault/a.txt') ? Promise.reject(denied()) : real(file, ...rest),
+    );
+
+    const result = await disableEncryption(sb.share, recovery);
+    expect(result).toEqual({ success: true, failures: [], skipped: ['hr'] });
   });
 });
 

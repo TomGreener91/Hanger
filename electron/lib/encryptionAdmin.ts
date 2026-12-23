@@ -47,7 +47,10 @@ export interface ChangeResult {
   success: boolean;
   /** Files or folders left as they were, by path relative to the share. */
   failures: { path: string; error: string }[];
-  /** Folders with a `secrets` folder left plain because nothing shows they are Hangar projects. */
+  /**
+   * Folders left alone because nothing shows they are Hangar projects: those with a plain `secrets`
+   * folder, when encrypting, and those this user can't open.
+   */
   skipped: string[];
 }
 
@@ -192,14 +195,6 @@ async function isHangarFolder(
   return holdsEncryptedFiles(path.join(dir, VAULT_FOLDER));
 }
 
-/** How hard to look for Hangar folders that nothing else identifies. */
-interface SearchOptions {
-  /** Also report folders this user can't open. Implies `searchVaults`. */
-  thorough?: boolean;
-  /** Look for encrypted files inside every unknown `vault` folder. */
-  searchVaults?: boolean;
-}
-
 /** What a look over the share found. */
 interface Findings {
   projects: string[];
@@ -207,22 +202,23 @@ interface Findings {
   failures: ChangeResult['failures'];
   /** Folders with a `secrets` folder that are not known to be Hangar's, by relative path. */
   others: string[];
+  /** Unregistered folders this user can't open, by relative path. */
+  denied: string[];
 }
 
 /**
- * Every Hangar project folder on the share, trashed ones included. `thorough` also looks inside every
- * unknown `vault` folder and reports folders this user can't open: slow, and strict, but needed
- * before the share's files stop being decrypted.
+ * Every Hangar project folder on the share, trashed ones included. `searchVaults` also looks for
+ * encrypted files inside every unknown `vault` folder: slow, but needed before the share's files stop
+ * being decrypted.
  */
 async function findProjects(
   root: string,
   registered: Map<string, string>,
-  options: SearchOptions = {},
+  searchVaults = false,
 ): Promise<Findings> {
-  const thorough = options.thorough ?? false;
-  const searchVaults = options.searchVaults ?? thorough;
   const failures: ChangeResult['failures'] = [];
   const others: string[] = [];
+  const denied: string[] = [];
   const listed = new Set<string>();
 
   /** Hangar folders directly inside `base`. */
@@ -244,11 +240,11 @@ async function findProjects(
           }
           return [];
         } catch (err) {
-          // Shares hold unrelated folders this user may not be allowed to open
-          const denied = ['EPERM', 'EACCES'].includes((err as NodeJS.ErrnoException).code ?? '');
-          if (known || thorough || !denied) {
-            failures.push({ path: path.relative(root, dir), error: errorMessage(err) });
-          }
+          const folder = path.relative(root, dir);
+          const code = (err as NodeJS.ErrnoException).code ?? '';
+          // Other teams' folders must not block a change, and the kept keys open anything missed
+          if (!known && ['EPERM', 'EACCES'].includes(code)) denied.push(folder);
+          else failures.push({ path: folder, error: errorMessage(err) });
           return [];
         }
       }),
@@ -269,7 +265,7 @@ async function findProjects(
     );
     if (error) failures.push({ path: name, error });
   }
-  return { projects, failures, others };
+  return { projects, failures, others, denied };
 }
 
 /** The key file, provided this change is still the one it describes. */
@@ -475,7 +471,7 @@ async function isUnfinished(change: Change, project: string): Promise<boolean> {
 async function convertShare(change: Change): Promise<ChangeResult> {
   const registered = await registeredFolders(change.root);
   const encrypting = change.to === VAULT_FOLDER;
-  const search = () => findProjects(change.root, registered, { thorough: !encrypting });
+  const search = () => findProjects(change.root, registered, !encrypting);
   let found = await search();
   for (const project of found.projects) {
     // A folder that can't be listed is reported when it is converted
@@ -487,7 +483,7 @@ async function convertShare(change: Change): Promise<ChangeResult> {
   for (let pass = 1; ; pass++) {
     change.failures.push(...found.failures);
     for (const project of found.projects) await convertProject(change, project);
-    const skipped = encrypting ? found.others : [];
+    const skipped = [...(encrypting ? found.others : []), ...found.denied];
     if (change.failures.length) return { success: false, failures: change.failures, skipped };
 
     found = await search();
@@ -622,10 +618,10 @@ async function requireOff(root: string): Promise<KeyFile | null> {
  */
 async function precheck(
   root: string,
-  options: SearchOptions,
+  encrypting: boolean,
   inspect: (project: string, fail: (file: string, error: string) => void) => Promise<void>,
 ): Promise<ChangeResult | null> {
-  const found = await findProjects(root, await registeredFolders(root), options);
+  const found = await findProjects(root, await registeredFolders(root), true);
   const failures = [...found.failures];
   /** Record a problem by its path on the share. */
   const fail = (file: string, error: string): void => {
@@ -643,13 +639,13 @@ async function precheck(
       fail(project, errorMessage(err));
     }
   }
-  const skipped = options.thorough ? [] : found.others;
+  const skipped = [...(encrypting ? found.others : []), ...found.denied];
   return failures.length ? { success: false, failures, skipped } : null;
 }
 
 /** What would stop encryption being turned on, including files that only a lost key can read. */
 const checkBeforeEnabling = (root: string, file: KeyFile | null): Promise<ChangeResult | null> =>
-  precheck(root, { searchVaults: true }, async (project, fail) => {
+  precheck(root, true, async (project, fail) => {
     const vault = path.join(project, VAULT_FOLDER);
     if ((await walk(vault)).files.length) {
       if (!file) throw new ShareLockedError('key-file-missing');
@@ -666,7 +662,7 @@ const checkBeforeEnabling = (root: string, file: KeyFile | null): Promise<Change
 
 /** What would stop encryption being turned off. */
 const checkBeforeDisabling = (root: string): Promise<ChangeResult | null> =>
-  precheck(root, { thorough: true }, async (project, fail) => {
+  precheck(root, false, async (project, fail) => {
     const vault = await walk(path.join(project, VAULT_FOLDER));
     for (const link of vault.links) fail(link, LINK_ERROR);
   });
