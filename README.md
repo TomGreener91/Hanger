@@ -82,11 +82,11 @@ Limits to tell the team:
 - File server backups and shadow copies may still hold plain versions.
 - Anyone who had access may have kept a copy. Replacing the key does not undo that; change the real secrets.
 - Losing both the passphrase and the recovery key makes the encrypted files and history unreadable.
-- The key file keeps earlier keys, after turning encryption off or replacing the key, each still locked by the passphrase and recovery key of its time. Those no longer open current files, but they do open older copies and backups.
+- The key file keeps earlier keys, after turning encryption off or replacing the key, each still locked by the last passphrase used with it and by its recovery key. Those do not open files on the current key, but they do open older copies and backups.
 
 ### When something is stuck
 
-- **A file cannot be read** (damaged, locked, or not saved by Hangar): the change stops and names it. Move it somewhere safe off the share, then **Resume** (or try again). A change cannot be cancelled, only finished, and nobody can sync until it is.
+- **A file cannot be read** (damaged, locked, or not saved by Hangar): Hangar names it. Close whatever has it open, then **Resume** (or try again). If it still cannot be read, move it somewhere safe off the share first. A change that has started cannot be cancelled, only finished, and nobody can sync until it is. If the check beforehand refused (**Nothing was changed**), nobody is blocked.
 - **The error says an earlier copy was kept at `.hangar-key.json.bak`:** saving the key file failed. Make sure nobody is changing encryption, move any damaged `.hangar-key.json` somewhere safe off the share, rename the `.bak` to `.hangar-key.json`, then **Check Again**. It is the earlier version, so the passphrase may be the previous one, and a change may need **Resume**.
 - **The error says the `.bak` holds a key that the key file does not:** move the `.bak` somewhere safe off the share and keep it, as it may be the only way to open some files.
 
@@ -96,7 +96,7 @@ Limits to tell the team:
 npm run decrypt -- <share root> <file or project folder> <output folder>
 ```
 
-It prompts for the passphrase or recovery key, only reads the share, never overwrites a file, and refuses an output folder inside the share. The second path may be relative to the share root. Unlike the app it tries every key in the key file (and its `.bak`), so an old passphrase or recovery key opens files left on an old key. For a `.bak` that was moved away, copy it to an empty folder as `.hangar-key.json`, use that folder as the share root and give the file's full path.
+It prompts for the passphrase or recovery key, only reads the share, never overwrites a file, and refuses to write inside the share root or under any folder holding `.hangar-key.json` or `projects.json`. In Git Bash, run it from PowerShell or with `winpty`. The second path may be relative to the share root. Unlike the app it tries every key in the key file (and its `.bak`), so files left on an old key open with the last passphrase used with that key, or its recovery key. For a project folder, files from `vault\` keep their paths and any still in `secrets\` go under `from-secrets-folder\`. Files that were never encrypted are copied as they are and marked `(was not encrypted)`. Links are not followed; they are listed and the exit code is 1. For a `.bak` that was moved away, copy it to an empty folder as `.hangar-key.json`, use that folder as the share root and give the file's full path.
 
 ## Floorplan
 
