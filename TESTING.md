@@ -104,3 +104,25 @@ README renders with the table and code block. No alert appears, the `javascript:
 ## 11. One window per settings folder
 
 Run `npm run sandbox:alice` again while Alice is open: the existing window is focused instead of a second one starting.
+
+## 12. Encryption
+
+Start from a sandbox where both teammates have synced Billing API (sections 1 and 2). Passphrases need 12 characters or more.
+
+1. **Turn on.** Alice: **Settings → Encryption → Turn On**, choose a passphrase, **Continue**, copy the recovery key somewhere, tick **I have saved this**, **Turn On Encryption**. Expect the badge **On**, `share\billing-api\vault\` holding the files and history, `share\billing-api\secrets` as a one-line file, and `share\.hangar-key.json`.
+2. **Unlock.** Click into Bob's window: **Secrets** says the share is encrypted. **Settings** → **Unlock** with the passphrase. A wrong one is refused. Secrets then shows the files **In Sync**, and a change still syncs both ways.
+3. **Decrypt script.** Expect the output to match Alice's file (`fc.exe` reports no differences):
+
+   ```powershell
+   $box = "$env:TEMP\hangar-sandbox"
+   npm run decrypt -- "$box\share" billing-api "$box\decrypted"
+   fc.exe "$box\decrypted\.env" "$box\alice\repos\billing-api\.env"
+   ```
+
+4. **Change passphrase.** Alice: **Change Passphrase**. Bob is asked to **Unlock** again: the old passphrase is refused and the new one works. Before unlocking, Bob can instead use **Forgot Passphrase** with the recovery key to set another.
+5. **Replace key.** Alice: **Replace Key**, with a new passphrase and recovery key. Bob unlocks with the new passphrase. In the script, the new passphrase decrypts everything and the previous one reports each file as using a key it does not open (use a new output folder each time).
+6. **Turn off.** Alice: **Turn Off**, tick the acknowledgement, **Turn Off Encryption**. Expect `secrets\` to be a folder again and `vault\` gone. Bob's **Settings** offers **Continue Without Encryption**; until then he can't push.
+
+### Required before release
+
+**Not yet done:** on a real network share, turn encryption on with the new build, then open the same share with the previously released Hangar and try to sync and push. It must fail on the `secrets` file: no plain text written to the share, and no encrypted bytes in a local file. The local sandbox does not prove this.

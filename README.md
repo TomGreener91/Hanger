@@ -18,6 +18,7 @@ Electron desktop app (Vue 3, Vite, Tailwind 4, Pinia, TypeScript) for syncing pr
 | `npm run lint`             | ESLint, Stylelint, Prettier                                           |
 | `npm run type-check`       | `vue-tsc`                                                             |
 | `npm run doctor`           | Project health report                                                 |
+| `npm run decrypt`          | Decrypt files from an encrypted share (see [Encryption](#encryption)) |
 
 ## Layout
 
@@ -53,8 +54,49 @@ Commit this in each project's repo root. The app only writes it when you registe
 | Per-machine sync state, local bookmarks, local backups | `%APPDATA%\Hangar\project-state\<projectId>\`                  |
 | Shared secrets / server backups                        | `<share root>\<remoteFolder>\secrets\` and `secrets\.history\` |
 | Shared bookmarks                                       | `<share root>\<remoteFolder>\portal.json`                      |
+| Encrypted secrets and history, when turned on          | `<share root>\<remoteFolder>\vault\`                           |
+| Encryption key file                                    | `<share root>\.hangar-key.json`                                |
+| This PC's unlocked share keys (protected by Windows)   | `%APPDATA%\Hangar\`                                            |
 
 The share root is per machine and never in git: set it in **Settings** (sidebar) on each PC, typing a path or using Browse, so a work machine on `O:\...` and a dev machine on `\\server\share\...` can each point at their own folder. A machine with no config opens Settings on first launch. Only `remoteFolder` (the subfolder name under the root) comes from the committed `.hangar.json`, so it's the same for everyone. It must be a single folder name (no `\`, `/` or leading `.`), and when the manifest sets it, it replaces the project's registered folder on every machine.
+
+## Encryption
+
+Optional and off by default. A team turns it on in **Settings → Encryption** for its whole share: one team passphrase, entered once per PC, and a recovery key to keep in the team's password manager. The same section changes the passphrase, replaces the key and turns encryption off.
+
+| Encryption | Secrets              | History                       |
+| ---------- | -------------------- | ----------------------------- |
+| Off        | `<project>\secrets\` | `<project>\secrets\.history\` |
+| On         | `<project>\vault\`   | `<project>\vault\.history\`   |
+
+While it is on, `secrets` is a file telling older versions to update, and `<share root>\.hangar-key.json` holds the data key, locked by the passphrase and by the recovery key. That older versions are stopped by the file has not yet been checked on a real network share (see `TESTING.md`).
+
+### What's protected
+
+- **Encrypted (AES-256-GCM):** tracked files and their history on the share, in Hangar project folders. Turning it on lists any other folder with `secrets` as skipped.
+- **Not encrypted:** local files, merge bases and local backups; `projects.json`, `project.json` and `portal.json`; file and project names.
+- **Not prevented:** someone who can write to the share can still delete or damage files, or swap two encrypted ones.
+
+Limits to tell the team:
+
+- File server backups and shadow copies may still hold plain versions.
+- Anyone who had access may have kept a copy. Replacing the key does not undo that; change the real secrets.
+- Losing both the passphrase and the recovery key makes the encrypted files and history unreadable.
+- The key file keeps earlier keys, after turning encryption off or replacing the key, each still locked by the passphrase and recovery key of its time. Those no longer open current files, but they do open older copies and backups.
+
+### When something is stuck
+
+- **A file cannot be read** (damaged, locked, or not saved by Hangar): the change stops and names it. Move it somewhere safe off the share, then **Resume** (or try again). A change cannot be cancelled, only finished, and nobody can sync until it is.
+- **The error says an earlier copy was kept at `.hangar-key.json.bak`:** saving the key file failed. Make sure nobody is changing encryption, move any damaged `.hangar-key.json` somewhere safe off the share, rename the `.bak` to `.hangar-key.json`, then **Check Again**. It is the earlier version, so the passphrase may be the previous one, and a change may need **Resume**.
+- **The error says the `.bak` holds a key that the key file does not:** move the `.bak` somewhere safe off the share and keep it, as it may be the only way to open some files.
+
+### Decrypting by hand
+
+```
+npm run decrypt -- <share root> <file or project folder> <output folder>
+```
+
+It prompts for the passphrase or recovery key, only reads the share, never overwrites a file, and refuses an output folder inside the share. The second path may be relative to the share root. Unlike the app it tries every key in the key file (and its `.bak`), so an old passphrase or recovery key opens files left on an old key. For a `.bak` that was moved away, copy it to an empty folder as `.hangar-key.json`, use that folder as the share root and give the file's full path.
 
 ## Floorplan
 
@@ -74,7 +116,7 @@ If new files lack descriptions the command stops and says so (`--force` override
 - Every page in the window gets `window.api`, so inside Electron the CSP allows no inline script and the window can't navigate away; links open in the browser. README HTML is also sanitised with DOMPurify.
 - Sync paths from the renderer or a repo's manifest are confined to the project folder / share root. README and script reads are limited to registered project folders; git status and manifest detection read any existing folder (Add Project needs that).
 - git and Windows Terminal run without a shell. Clone accepts only http(s)/ssh/git/file URLs, `user@host:path` or a local path, because the remote can come from the shared `projects.json`.
-- Deleting a project from the share moves its folder to `<share root>\.trash\`; nothing on the share is hard-deleted.
+- Deleting a project from the share moves its folder to `<share root>\.trash\`; deleting never hard-deletes. Changing encryption does remove the old form of each file, after reading the new one back.
 - Local files reach the share only through an explicit push or Track file, never as a side effect of saving settings.
 - The Scripts tab runs `npm run <script>` without injecting `.env` values; tools load their own files. Script names containing shell characters are refused.
 - Only one instance runs at a time; launching again focuses the open window.

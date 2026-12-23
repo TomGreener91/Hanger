@@ -1,0 +1,180 @@
+// Debug tool: decrypt one file, or a whole project folder, from an encrypted share. It only reads
+// the share.
+//
+//   npm run decrypt -- <share root> <file or project folder> <output folder>
+//
+// The second path may be relative to the share root. The passphrase or recovery key is prompted for.
+// Unlike the app it also uses the earlier keys kept in the key file, so an old passphrase or
+// recovery key still opens files left on the key it belonged to.
+import fs from 'node:fs';
+import path from 'node:path';
+import { createInterface } from 'node:readline';
+import { Writable } from 'node:stream';
+import {
+  decryptBytes,
+  isEncrypted,
+  keyIdOf,
+  recoveryKeyBytes,
+  unwrapWithKey,
+  unwrapWithPassphrase,
+} from '../electron/lib/vaultCrypto.ts';
+
+const KEY_FILE = '.hangar-key.json';
+const USAGE = 'Usage: npm run decrypt -- <share root> <file or project folder> <output folder>';
+/** npm runs scripts from the Hangar folder, so relative paths start where the user typed them. */
+const CWD = process.env.INIT_CWD || process.cwd();
+
+const statOf = (file) => fs.statSync(file, { throwIfNoEntry: false });
+
+/** The real location of a path that may not exist yet, so links can't hide where it is. */
+function realLocation(target) {
+  if (statOf(target)) return fs.realpathSync.native(target);
+  const parent = path.dirname(target);
+  return parent === target ? target : path.join(realLocation(parent), path.basename(target));
+}
+
+function isInside(root, target) {
+  const rel = path.relative(root.toLowerCase(), target.toLowerCase());
+  return rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+}
+
+/** The key file and the backup a failed save can leave; either may hold a key the other lacks. */
+function readKeyFiles(shareRoot) {
+  const found = [];
+  for (const name of [KEY_FILE, `${KEY_FILE}.bak`]) {
+    const file = path.join(shareRoot, name);
+    if (!statOf(file)) continue;
+    try {
+      const parsed = JSON.parse(fs.readFileSync(file, 'utf-8').replace(/^\uFEFF/, ''));
+      if (parsed?.version !== 1 || !parsed.keys) throw new Error('unsupported format');
+      found.push(parsed);
+    } catch (err) {
+      console.error(`Ignoring ${file}: ${err.message}`);
+    }
+  }
+  if (!found.length) throw new Error(`No usable ${KEY_FILE} in ${shareRoot}`);
+  return found;
+}
+
+/** Ask on the terminal without echoing what is typed. Piped input is read as one line. */
+function askSecret(question) {
+  process.stderr.write(question);
+  const silent = new Writable({ write: (_chunk, _encoding, done) => done() });
+  const input = createInterface({
+    input: process.stdin,
+    output: silent,
+    terminal: Boolean(process.stdin.isTTY),
+    historySize: 0,
+  });
+  return new Promise((resolve, reject) => {
+    input.question('', (answer) => {
+      resolve(answer);
+      input.close();
+    });
+    input.on('close', () => {
+      process.stderr.write('\n');
+      reject(new Error('Nothing was entered'));
+    });
+  });
+}
+
+/** Every key the secret opens, by key ID. Each key has its own passphrase and recovery wrap. */
+async function unlock(keyFiles, secret) {
+  const keys = new Map();
+  let recovery;
+  try {
+    recovery = recoveryKeyBytes(secret);
+  } catch {
+    // Not shaped like a recovery key, so it can only be a passphrase
+  }
+  for (const keyFile of keyFiles) {
+    for (const [keyId, wrapped] of Object.entries(keyFile.keys)) {
+      if (keys.has(keyId)) continue;
+      try {
+        keys.set(
+          keyId,
+          recovery
+            ? unwrapWithKey(wrapped.recovery, recovery)
+            : await unwrapWithPassphrase(wrapped.passphrase, secret),
+        );
+      } catch {
+        // This secret belongs to another key
+      }
+    }
+  }
+  // Part-way through replacing the key, the old one is also sealed by the new one
+  for (const { previous, activeKeyId } of keyFiles) {
+    const active = keys.get(activeKeyId);
+    if (previous && active) keys.set(previous.keyId, unwrapWithKey(previous, active));
+  }
+  return keys;
+}
+
+/** Files under a folder, without following links or picking up unfinished writes. */
+function filesIn(dir) {
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) return filesIn(full);
+    return entry.isFile() && !entry.name.startsWith('.~') ? [full] : [];
+  });
+}
+
+/** What to decrypt, and each file's path under the output folder. */
+function plan(target) {
+  if (!statOf(target)) throw new Error(`Not found: ${target}`);
+  if (!statOf(target).isDirectory()) return [[target, path.basename(target)]];
+  const under = (dir, prefix) =>
+    filesIn(dir).map((file) => [file, path.join(prefix, path.relative(dir, file))]);
+  const vault = path.join(target, 'vault');
+  const secrets = path.join(target, 'secrets');
+  if (!statOf(vault)?.isDirectory() && !statOf(secrets)?.isDirectory()) return under(target, '');
+  return [
+    ...(statOf(vault)?.isDirectory() ? under(vault, '') : []),
+    // Left by an older version or an unfinished change, and kept apart so names can't collide
+    ...(statOf(secrets)?.isDirectory() ? under(secrets, 'from-secrets-folder') : []),
+  ];
+}
+
+async function main(args) {
+  if (args.length !== 3) throw new Error(USAGE);
+  const shareRoot = path.resolve(CWD, args[0]);
+  const target = path.resolve(shareRoot, args[1]);
+  const output = path.resolve(CWD, args[2]);
+  if (isInside(realLocation(shareRoot), realLocation(output))) {
+    throw new Error('The output folder must be outside the share, as it will hold plain text');
+  }
+
+  const keyFiles = readKeyFiles(shareRoot);
+  const files = plan(target);
+  if (!files.length) throw new Error(`No files to decrypt in ${target}`);
+  const keys = await unlock(keyFiles, await askSecret('Passphrase or recovery key: '));
+  if (!keys.size) throw new Error('That passphrase or recovery key does not open any key');
+
+  let written = 0;
+  for (const [source, rel] of files) {
+    try {
+      const data = fs.readFileSync(source);
+      if (isEncrypted(data) && !keys.has(keyIdOf(data))) {
+        throw new Error(
+          `it uses key ${keyIdOf(data)}, which this does not open. Try the passphrase or recovery key from when it was saved`,
+        );
+      }
+      const plain = isEncrypted(data) ? decryptBytes(data, (keyId) => keys.get(keyId)) : data;
+      const destination = path.join(output, rel);
+      fs.mkdirSync(path.dirname(destination), { recursive: true });
+      // Never overwrites, so pointing this at a repository can't replace a local file
+      fs.writeFileSync(destination, plain, { flag: 'wx' });
+      console.log(`${rel}${isEncrypted(data) ? '' : ' (was not encrypted)'}`);
+      written++;
+    } catch (err) {
+      console.error(`${source}: ${err.message}`);
+      process.exitCode = 1;
+    }
+  }
+  console.log(`${written} of ${files.length} files written to ${output}`);
+}
+
+main(process.argv.slice(2)).catch((err) => {
+  console.error(err.message);
+  process.exitCode = 1;
+});

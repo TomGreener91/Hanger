@@ -21,6 +21,7 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "floorplan": "node scripts/floorplan.mjs",
+    "decrypt": "node scripts/decrypt.mjs",
     "sandbox": "node scripts/sandbox.mjs setup",
     "sandbox:alice": "node scripts/sandbox.mjs launch alice",
     "sandbox:bob": "node scripts/sandbox.mjs launch bob",
