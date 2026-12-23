@@ -14,6 +14,7 @@ import {
   updateJsonFile,
   writeJson,
 } from './files';
+import { ensureSecretsFolder } from './shareStore';
 
 // Resolved on use, not at import, so main can redirect userData first (HANGAR_USER_DATA)
 const configFile = () => path.join(app.getPath('userData'), 'config.json');
@@ -38,7 +39,6 @@ export interface ProjectContext {
   project: ProjectEntry;
   manifest: ProjectManifest;
   remoteProjectRoot: string;
-  remoteSecretsRoot: string;
   stateDir: string;
 }
 
@@ -253,7 +253,7 @@ export async function ensureServerProjectStructure(
 
   const remoteFolder = project.remoteFolder || project.id;
   const remoteProjectRoot = remoteProjectRootFor(networkRoot, remoteFolder);
-  await fs.promises.mkdir(path.join(remoteProjectRoot, 'secrets'), { recursive: true });
+  await ensureSecretsFolder(networkRoot, remoteProjectRoot);
 
   await updateJsonFile<Record<string, unknown>>(
     path.join(remoteProjectRoot, 'project.json'),
@@ -539,7 +539,6 @@ export async function getProjectContext(projectId: string): Promise<ProjectConte
     project,
     manifest,
     remoteProjectRoot,
-    remoteSecretsRoot: path.join(remoteProjectRoot, 'secrets'),
     stateDir: resolveInside(stateDir(), project.id.replace(/[^\w.-]/g, '_')),
   };
 }

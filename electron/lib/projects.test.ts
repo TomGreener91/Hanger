@@ -348,7 +348,7 @@ describe('share helpers', () => {
     const ctx = await getProjectContext(PROJECT_ID);
 
     expect(ctx.stateDir).toBe(path.join(userDataDir, 'project-state', PROJECT_ID));
-    expect(ctx.remoteSecretsRoot).toBe(sb.remote(''));
+    expect(ctx.remoteProjectRoot).toBe(path.join(sb.share, REMOTE_FOLDER));
   });
 
   it('explains a missing or unreachable share', async () => {

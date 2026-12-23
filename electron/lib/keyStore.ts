@@ -28,9 +28,18 @@ const shareId = (root: string): string => path.resolve(root).toLowerCase();
 /** A corrupt store throws: reading it as empty would forget that a share was encrypted. */
 const readStore = async (): Promise<StoreFile> => (await readJson<StoreFile>(storeFile())) ?? {};
 
+let queue: Promise<unknown> = Promise.resolve();
+
+/** Run store access one at a time: every share is in one file, so overlapping updates lose changes. */
+function inTurn<T>(run: () => Promise<T>): Promise<T> {
+  const result = queue.then(run);
+  queue = result.catch(() => undefined);
+  return result;
+}
+
 /** What was last saved for this share, or null if this PC has never used it. */
 export async function loadStored(root: string): Promise<StoredShare | null> {
-  const entry = (await readStore())[shareId(root)];
+  const entry = (await inTurn(readStore))[shareId(root)];
   if (!entry) return null;
   const keys = new Map<string, Buffer>();
   for (const [keyId, sealed] of Object.entries(entry.keys)) {
@@ -56,16 +65,32 @@ export async function saveStored(root: string, share: StoredShare): Promise<void
     ]),
   );
   const { lastState, passphraseVersion } = share;
-  const store = await readStore();
-  await writeJson(storeFile(), {
-    ...store,
-    [shareId(root)]: { lastState, passphraseVersion, keys },
+  await inTurn(async () => {
+    const store = await readStore();
+    await writeJson(storeFile(), {
+      ...store,
+      [shareId(root)]: { lastState, passphraseVersion, keys },
+    });
+  });
+}
+
+/**
+ * Record the state a share was seen in and nothing else. Stored keys stay as they are on disk, so
+ * this can't undo an unlock happening at the same time, and a share seen without one has no keys.
+ */
+export async function saveLastState(root: string, lastState: ShareState): Promise<void> {
+  await inTurn(async () => {
+    const store = await readStore();
+    const entry = store[shareId(root)] ?? { lastState, passphraseVersion: 0, keys: {} };
+    await writeJson(storeFile(), { ...store, [shareId(root)]: { ...entry, lastState } });
   });
 }
 
 /** Drop everything remembered about a share. */
 export async function forgetStored(root: string): Promise<void> {
-  const store = await readStore();
-  delete store[shareId(root)];
-  await writeJson(storeFile(), store);
+  await inTurn(async () => {
+    const store = await readStore();
+    delete store[shareId(root)];
+    await writeJson(storeFile(), store);
+  });
 }

@@ -19,6 +19,10 @@ export type SyncDirection = 'push' | 'pull' | 'sync';
 /** Where a share is in turning encryption on, off, or replacing its key. */
 export type ShareState = 'off' | 'enabling' | 'on' | 'rotating' | 'disabling';
 
+/** Why secrets on the share can't be read or written right now. */
+export type BlockReason =
+  'needs-passphrase' | 'change-in-progress' | 'key-file-missing' | 'confirm-plain';
+
 /** Which side wins for one conflicting variable. */
 export type SecretResolution = 'local' | 'remote';
 
@@ -145,6 +149,8 @@ export interface ProjectScanResult {
   localRoot: string;
   remoteRoot: string;
   files: FileSyncItem[];
+  /** Something on the share needs attention, though the files could be read. */
+  shareWarning?: string;
 }
 
 export interface DiffResult {

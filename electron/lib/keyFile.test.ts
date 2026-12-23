@@ -260,6 +260,16 @@ describe('stored keys', () => {
     expect(await loadStored(sb.repo)).toEqual(share);
   });
 
+  it('keeps every change when several are made at once', async () => {
+    const share: StoredShare = { lastState: 'on', passphraseVersion: 1, keys: new Map() };
+    const roots = ['a', 'b', 'c', 'd'].map((name) => path.join(sb.root, name));
+    await saveStored(sb.share, share);
+    await Promise.all([...roots.map((root) => saveStored(root, share)), forgetStored(sb.share)]);
+
+    expect(await Promise.all(roots.map(loadStored))).toEqual(roots.map(() => share));
+    expect(await loadStored(sb.share)).toBeNull();
+  });
+
   it('refuses to save when the OS cannot protect the key', async () => {
     safeStorage.isEncryptionAvailable.mockReturnValueOnce(false);
     const share: StoredShare = { lastState: 'on', passphraseVersion: 1, keys: new Map() };
