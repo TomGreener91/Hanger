@@ -45,8 +45,8 @@ Success means secrets never travel over chat, a new machine or teammate is set u
 ## Brand Commitments
 
 - **Name:** Hangar (chosen 2026-10-10). It replaces "CD Dev Project Management" and "CD Projects"; nothing user-facing should carry the old names.
-- **Mark:** a barrel-vault hangar whose doorway is cut out as an H, in white on an indigo-to-violet (#3F32F1 → #BE02F8) rounded tile. `public/icon.svg` is the master, and `public/icon-small.svg` is the cut for 16–32px (larger H, no apron). The navbar and favicon use the small cut; `icon.png` and the multi-size `icon.ico` are rendered from both.
-- **Identity:** the existing dark navy/indigo/violet theme stays (decided 2026-10-10). A site-wide redesign is deferred; until then, new work follows DESIGN.md.
+- **Mark:** three stacked decks with an H on the apricot (#FFB86B) roof deck, over indigo decks on a dark (#1B1D2A) rounded tile. `public/icon.svg` is the master, and `public/icon-small.svg` is the cut for 16–32px (a single deck). The navbar and favicon use the small cut; `icon.png` and the multi-size `icon.ico` are rendered from both.
+- **Identity:** the dark navy theme stays, with indigo for actions and apricot for the brand only (decided 2026-12-23). A layered information layout was considered and deferred; new work follows DESIGN.md.
 
 ## Evidence on Hand
 

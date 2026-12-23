@@ -1,9 +1,9 @@
 /* Hangar site: the app's own "Night Hangar" tokens (see DESIGN.md), scaled up for a landing page */
 /* stylelint-disable no-descending-specificity -- nav, footer and fine-print links are separate components */
 :root {
-  --primary: #3f32f1;
-  --accent: #be02f8;
-  --primary-fg: #9a92ff;
+  --primary: #5566d8;
+  --brand: #ffb86b;
+  --primary-fg: #8ea2ff;
   --success: #05e560;
   --bg-console: #081014;
   --bg-base: #0e1b22;
@@ -140,11 +140,11 @@ li code {
 }
 
 .btn-primary {
-  background: linear-gradient(90deg, var(--primary), var(--accent));
+  background: var(--primary);
   color: var(--text-strong);
   box-shadow:
-    0 8px 20px -8px rgb(63 50 241 / 60%),
-    0 2px 4px -2px rgb(63 50 241 / 40%);
+    0 8px 20px -8px rgb(85 102 216 / 60%),
+    0 2px 4px -2px rgb(85 102 216 / 40%);
 }
 
 .btn-primary:hover {
@@ -212,14 +212,11 @@ li code {
   place-items: center;
   width: 30px;
   height: 30px;
-  border-radius: 7px;
-  background: linear-gradient(135deg, var(--primary), var(--accent));
 }
 
 .brand-tile-lg {
   width: 56px;
   height: 56px;
-  border-radius: 13px;
 }
 
 .nav-links {
@@ -328,8 +325,8 @@ li code {
   height: 70%;
   background: radial-gradient(
     closest-side,
-    rgb(63 50 241 / 35%),
-    rgb(190 2 248 / 12%),
+    rgb(85 102 216 / 35%),
+    rgb(255 184 107 / 10%),
     transparent
   );
   filter: blur(40px);

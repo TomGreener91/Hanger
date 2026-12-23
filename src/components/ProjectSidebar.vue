@@ -5,17 +5,18 @@
       class="focus-visible:ring-primary-fg flex h-13 shrink-0 items-center gap-2.5 px-4 focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset"
       aria-label="Hangar, all projects"
     >
-      <span
-        class="from-primary to-accent flex size-6 items-center justify-center rounded bg-linear-to-br text-white"
-      >
-        <!-- Hangar mark; same glyph as public/icon-small.svg -->
-        <svg viewBox="0 0 512 512" class="size-6" fill="currentColor" aria-hidden="true">
-          <path
-            fill-rule="evenodd"
-            d="M56 448V224A200 152 0 0 1 456 224V448ZM144 448V208h80v80h64v-80h80v240h-80v-88h-64v88Z"
-          />
-        </svg>
-      </span>
+      <!-- Hangar mark; same artwork as public/icon-small.svg -->
+      <svg viewBox="0 0 512 512" class="size-6" aria-hidden="true">
+        <rect width="512" height="512" rx="104" fill="#1b1d2a" />
+        <path fill="#ffb86b" d="M256 96l224 112-224 112L32 208z" />
+        <path fill="#d9853a" d="M32 208l224 112v96L32 304z" />
+        <path fill="#b86c2a" d="M480 208L256 320v96l224-112z" />
+        <path
+          fill="#1b1d2a"
+          transform="matrix(1.55 .775 -1.55 .775 256 208)"
+          d="M-62-62h36v44h52v-44h36V62H26V18h-52v44h-36z"
+        />
+      </svg>
       <span class="text-text-strong text-sm font-bold tracking-tight">Hangar</span>
     </RouterLink>
 
@@ -212,10 +213,10 @@
   // Every tab is always shown; ones that need a clone explain how to get one
   const TABS = [
     { routeName: 'project-overview', label: 'Overview', icon: LayoutDashboard, needsClone: false },
+    { routeName: 'project-docs', label: 'Docs', icon: BookOpen, needsClone: true },
     { routeName: 'project-git', label: 'Git', icon: GitBranch, needsClone: true },
     { routeName: 'project-secrets', label: 'Secrets', icon: Boxes, needsClone: true },
     { routeName: 'project-scripts', label: 'Scripts', icon: Terminal, needsClone: true },
-    { routeName: 'project-docs', label: 'Docs', icon: BookOpen, needsClone: true },
   ];
   const APP_VERSION = import.meta.env.APP_VERSION;
 
