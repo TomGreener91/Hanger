@@ -1,9 +1,11 @@
 import path from 'path';
-import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
+import fs from 'fs';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { safeStorage, userDataDir } from '../__mocks__/electron';
 import {
   createSandbox,
   disposeSandbox,
+  exists,
   readText,
   removeUserData,
   type Sandbox,
@@ -105,6 +107,10 @@ describe('readKeyFile', () => {
     expect(await readKeyFile(sb.share)).toBeNull();
   });
 
+  it('throws when the share itself cannot be reached', async () => {
+    await expect(readKeyFile(path.join(sb.root, 'missing'))).rejects.toThrow(/Folder not found/);
+  });
+
   it.each(['', '{', '{}', 'null', '[]'])('throws for %j', async (content) => {
     await writeRawKeyFile(content);
     await expect(readKeyFile(sb.share)).rejects.toThrow(KEY_FILE);
@@ -148,6 +154,81 @@ describe('readKeyFile', () => {
       await writeRawKeyFile(JSON.stringify(content));
       await expect(readKeyFile(sb.share), JSON.stringify(content)).rejects.toThrow(/damaged/);
     }
+  });
+});
+
+describe('key file backup', () => {
+  const mainFile = () => path.join(sb.share, KEY_FILE);
+  const backupFile = () => `${mainFile()}.bak`;
+
+  afterEach(() => vi.restoreAllMocks());
+
+  /** An existing key file, with its exact text and a changed version to write over it. */
+  async function existingKeyFile() {
+    const { file } = await encryptedShare();
+    await writeKeyFile(sb.share, file);
+    const next: KeyFile = { ...file, passphraseVersion: 2 };
+    return { next, original: await readText(mainFile()) };
+  }
+
+  /** Stand in for the rename that replaces the main key file; other renames go through. */
+  function interceptReplace(replace: () => Promise<void>) {
+    const rename = fs.promises.rename;
+    vi.spyOn(fs.promises, 'rename').mockImplementation((from, to) =>
+      to === mainFile() ? replace() : rename(from, to),
+    );
+  }
+
+  it('leaves no backup after a successful overwrite', async () => {
+    const { next } = await existingKeyFile();
+    await writeKeyFile(sb.share, next);
+
+    expect(await readKeyFile(sb.share)).toEqual(next);
+    expect(await exists(backupFile())).toBe(false);
+  });
+
+  it('keeps the old content in the backup when the write fails part way', async () => {
+    const { next, original } = await existingKeyFile();
+    interceptReplace(async () => {
+      await fs.promises.writeFile(mainFile(), '{');
+      throw Object.assign(new Error('share dropped'), { code: 'EIO' });
+    });
+
+    await expect(writeKeyFile(sb.share, next)).rejects.toThrow('share dropped');
+    expect(await readText(backupFile())).toBe(original);
+    await expect(readKeyFile(sb.share)).rejects.toThrow(`${KEY_FILE}.bak`);
+  });
+
+  it('keeps the backup when the new file does not read back as written', async () => {
+    const { next, original } = await existingKeyFile();
+    interceptReplace(() => fs.promises.writeFile(mainFile(), '{'));
+
+    await expect(writeKeyFile(sb.share, next)).rejects.toThrow(`${KEY_FILE}.bak`);
+    expect(await readText(backupFile())).toBe(original);
+  });
+
+  it('never replaces the backup with a damaged main file', async () => {
+    const { next, original } = await existingKeyFile();
+    await writeText(backupFile(), original);
+    await writeRawKeyFile('{');
+    interceptReplace(() => Promise.reject(new Error('share dropped')));
+
+    await expect(writeKeyFile(sb.share, next)).rejects.toThrow('share dropped');
+    expect(await readText(backupFile())).toBe(original);
+  });
+
+  it.each([
+    ['absent', null],
+    ['corrupt', '{'],
+    ['misshapen', '{}'],
+  ])('names the backup when the main file is %s', async (_, content) => {
+    const { original } = await existingKeyFile();
+    await writeText(backupFile(), original);
+    if (content === null) await fs.promises.rm(mainFile());
+    else await writeRawKeyFile(content);
+
+    await expect(readKeyFile(sb.share)).rejects.toThrow(`${KEY_FILE}.bak`);
+    expect(await readText(backupFile())).toBe(original);
   });
 });
 

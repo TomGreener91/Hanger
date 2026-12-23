@@ -1,8 +1,9 @@
 // The share's key file. Anyone with share access can edit it, so nothing in it is trusted, and a
 // damaged file always throws: reading it as absent would let a PC write plain text.
+import fs from 'fs';
 import path from 'path';
 import type { ShareState } from '../../src/types';
-import { parseJsonText, readOptional, writeJson } from './files';
+import { parseJsonText, readOptional, requireDirectory, writeFileAtomic } from './files';
 import {
   type PassphraseWrap,
   recoveryKeyBytes,
@@ -82,24 +83,63 @@ function isKeyFile(value: Record<string, unknown>): boolean {
   return change === undefined || hasStrings(change, 'by', 'startedAt');
 }
 
-/** The share's key file, or null only when there isn't one. */
-export async function readKeyFile(root: string): Promise<KeyFile | null> {
-  const file = path.join(root, KEY_FILE);
-  const found = await readOptional(file);
-  if (!found) return null;
-  const parsed = parseJsonText<unknown>(found.data.toString('utf-8'), file);
+/** The key file's contents, or null when damaged; a newer format throws so it is never replaced. */
+function parseKeyFile(data: Buffer, file: string): KeyFile | null {
+  let parsed: unknown;
+  try {
+    parsed = parseJsonText<unknown>(data.toString('utf-8'), file);
+  } catch {
+    return null;
+  }
   if (isRecord(parsed) && typeof parsed.version === 'number' && parsed.version > 1) {
     throw new Error(`${file} needs a newer version of Hangar`);
   }
-  if (!isRecord(parsed) || !isKeyFile(parsed)) {
-    throw new Error(`${file} is damaged or unsupported`);
-  }
-  return parsed as unknown as KeyFile;
+  return isRecord(parsed) && isKeyFile(parsed) ? (parsed as unknown as KeyFile) : null;
 }
 
-/** Replace the share's key file atomically. */
-export const writeKeyFile = (root: string, file: KeyFile): Promise<void> =>
-  writeJson(path.join(root, KEY_FILE), file);
+/**
+ * The share's key file, or null only when the share is reachable and has none. A leftover backup
+ * means a write failed, so it is named for someone to restore rather than used automatically.
+ */
+export async function readKeyFile(root: string): Promise<KeyFile | null> {
+  const file = path.join(root, KEY_FILE);
+  const found = await readOptional(file);
+  const parsed = found && parseKeyFile(found.data, file);
+  if (parsed) return parsed;
+  // A disconnected drive also reports the file as missing
+  if (!found) await requireDirectory(root);
+  const backup = `${file}.bak`;
+  if (await readOptional(backup)) {
+    const problem = found ? 'damaged or unsupported' : 'missing';
+    throw new Error(`${file} is ${problem}. An earlier copy was kept at ${backup}`);
+  }
+  if (found) throw new Error(`${file} is damaged or unsupported`);
+  return null;
+}
+
+/**
+ * Replace the share's key file, which holds the only copy of the wrapped data key. The atomic
+ * write can fall back to writing in place on SMB, so the old file is kept until the new one reads
+ * back intact.
+ */
+export async function writeKeyFile(root: string, file: KeyFile): Promise<void> {
+  const target = path.join(root, KEY_FILE);
+  const backup = `${target}.bak`;
+  const current = await readOptional(target);
+  // A damaged file must not replace a backup that may be the last good copy
+  const backedUp = current !== null && parseKeyFile(current.data, target) !== null;
+  if (backedUp) await writeFileAtomic(backup, current.data);
+
+  const content = Buffer.from(JSON.stringify(file, null, 2) + '\n');
+  await writeFileAtomic(target, content);
+  const written = await readOptional(target);
+  if (!written?.data.equals(content)) {
+    const kept = backedUp ? `. The previous one is at ${backup}` : '';
+    throw new Error(`${target} did not save correctly${kept}`);
+  }
+  // An old passphrase wrap should not linger; failing to remove it doesn't undo the save
+  if (backedUp) await fs.promises.rm(backup, { force: true }).catch(() => undefined);
+}
 
 /** Open the active data key with whichever secret the user has. */
 async function unlockActiveKey(wrapped: WrappedKey, secret: ShareSecret): Promise<Buffer> {
