@@ -43,7 +43,10 @@ function isInside(root, target) {
   return rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
 }
 
-/** Plain text must never be written to a share, however the path to it is spelled or linked. */
+/**
+ * Plain text must never be written to a share, however the path to it is spelled or linked. `written`
+ * holds lower-case paths, as Windows ignores case.
+ */
 function requireOutsideShare(shareRoot, location, written = new Set()) {
   const real = realLocation(location);
   const refuse = (why) => {
@@ -56,7 +59,7 @@ function requireOutsideShare(shareRoot, location, written = new Set()) {
     // A copy this run wrote, such as a secret named projects.json, does not make a folder a share
     const marker = SHARE_MARKERS.find((name) => {
       const file = path.join(dir, name);
-      return !written.has(file) && fs.existsSync(file);
+      return !written.has(file.toLowerCase()) && fs.existsSync(file);
     });
     if (marker) refuse(`is in ${dir}, which holds ${marker}`);
     if (path.dirname(dir) === dir) return;
@@ -215,7 +218,7 @@ async function main(args) {
       // Never overwrites, so pointing this at a repository can't replace a local file
       fs.writeFileSync(destination, plain, { flag: 'wx' });
       console.log(`${rel}${isEncrypted(data) ? '' : ' (was not encrypted)'}`);
-      written.add(realLocation(destination));
+      written.add(realLocation(destination).toLowerCase());
     } catch (err) {
       console.error(`${source}: ${err.message}`);
       process.exitCode = 1;

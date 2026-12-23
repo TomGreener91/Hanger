@@ -56,7 +56,7 @@ Commit this in each project's repo root. The app only writes it when you registe
 | Shared bookmarks                                       | `<share root>\<remoteFolder>\portal.json`                      |
 | Encrypted secrets and history, when turned on          | `<share root>\<remoteFolder>\vault\`                           |
 | Encryption key file                                    | `<share root>\.hangar-key.json`                                |
-| This PC's unlocked share keys (protected by Windows)   | `%APPDATA%\Hangar\`                                            |
+| This PC's unlocked share keys (protected by Windows)   | `%APPDATA%\Hangar\share-keys.json`                             |
 
 The share root is per machine and never in git: set it in **Settings** (sidebar) on each PC, typing a path or using Browse, so a work machine on `O:\...` and a dev machine on `\\server\share\...` can each point at their own folder. A machine with no config opens Settings on first launch. Only `remoteFolder` (the subfolder name under the root) comes from the committed `.hangar.json`, so it's the same for everyone. It must be a single folder name (no `\`, `/` or leading `.`), and when the manifest sets it, it replaces the project's registered folder on every machine.
 
@@ -90,7 +90,27 @@ Limits to tell the team:
 - **The error says an earlier copy was kept at `.hangar-key.json.bak`:** saving the key file failed. Make sure nobody is changing encryption, move any damaged `.hangar-key.json` somewhere safe off the share, rename the `.bak` to `.hangar-key.json`, then **Check Again**. It is the earlier version, so the passphrase may be the previous one, and a change may need **Resume**.
 - **The error says the `.bak` holds a key that the key file does not:** move the `.bak` somewhere safe off the share and keep it, as it may be the only way to open some files.
 
+### Starting again when the key is lost
+
+If the key file is gone with no `.bak` or backup to restore, or both the passphrase and the recovery key are lost, the team can only start again with a new key. Nothing left encrypted can be read afterwards without a PC that still has the old key, so do step 1 first.
+
+1. On a PC that still has the key (**Secrets** still shows the files), **Pull** every project, or copy its secrets somewhere safe off the share. This does not include history. On other PCs, the local files are the only copies.
+2. Move these off the share and keep them: the `vault` folder of every project, including those under `.trash\`, and `.hangar-key.json` with any `.bak`. Leave the `secrets` files where they are.
+3. On **each** PC, close Hangar, keep a copy of `%APPDATA%\Hangar\share-keys.json`, then delete this share's entry from the original. The entry is named after the share root as that PC has it in Settings, in lower case:
+
+   ```json
+   {
+     "o:\\shared": { "lastState": "on", "passphraseVersion": 1, "keys": { "0a1b2c3d": "..." } }
+   }
+   ```
+
+   Remove only that entry, and keep the file valid JSON (`{}` when it was the only one). The copy holds the old key, which only the same Windows account on the same PC can open.
+
+4. In **Settings → Encryption**, turn encryption on with a new passphrase and recovery key, then **Push** each project from the PC with the files. To go on without encryption instead, delete the file named `secrets` in each project folder, then push.
+
 ### Decrypting by hand
+
+This needs a checkout of Hangar's source code and Node 22.18 or later; the installed app does not include it. In that folder:
 
 ```
 npm run decrypt -- <share root> <file or project folder> <output folder>

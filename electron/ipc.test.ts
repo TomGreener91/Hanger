@@ -233,7 +233,7 @@ describe('share encryption', () => {
   it('asks for the passphrase on a PC without the key, then lists plain folders', async () => {
     const recoveryKey = await enable();
     await forgetStored(sb.share);
-    await writeText(path.join(sb.share, 'old', 'project.json'), '{}');
+    await writeText(path.join(sb.share, 'old', 'project.json'), '{"trackedProjectSecrets":[]}');
     await writeText(path.join(sb.share, 'old', 'secrets', '.env'), 'B=2\n');
 
     await expect(status()).resolves.toEqual({

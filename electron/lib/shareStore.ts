@@ -8,6 +8,8 @@ import { LOCK_MESSAGES } from '../../src/utils/shareLock';
 import {
   errorMessage,
   isMissing,
+  isRefused,
+  readJson,
   readOptional,
   renameWithRetry,
   resolveInside,
@@ -69,6 +71,27 @@ export const statOptional = (file: string): Promise<fs.Stats | null> =>
     throw err;
   });
 
+/**
+ * Whether a `project.json` is Hangar's, as other tools use that name too. Every version has written
+ * `trackedProjectSecrets`; the other two fields cover a file someone edited. Throws when it can't tell.
+ */
+export async function isHangarProjectFile(file: string): Promise<boolean> {
+  let parsed: unknown;
+  try {
+    parsed = await readJson<unknown>(file);
+  } catch (cause) {
+    throw new Error(
+      `Hangar cannot tell whether this folder is one of its projects, as project.json could not be read: ${errorMessage(cause)}. Repair or restore that file, then try again`,
+      { cause },
+    );
+  }
+  const { id, remoteFolder, trackedProjectSecrets } = (parsed ?? {}) as Record<string, unknown>;
+  return (
+    Array.isArray(trackedProjectSecrets) ||
+    (typeof id === 'string' && typeof remoteFolder === 'string')
+  );
+}
+
 /** Ciphertext in a plain folder must never reach a developer's local file. */
 export function requirePlain(data: Buffer): Buffer {
   if (isEncrypted(data)) throw new Error('it is encrypted but the share is not');
@@ -93,11 +116,20 @@ async function readShareState(shareRoot: string, projectRoot: string) {
  * the drive holds other teams' files, and an unrelated `vault` must not lock an unencrypted share.
  */
 async function isEncryptedProject(folder: string): Promise<boolean> {
-  // Shares hold unrelated folders this user may not be allowed to open
-  const stat = (name: string) => fs.promises.stat(path.join(folder, name)).catch(() => null);
+  // Shares hold unrelated folders this user may not be allowed to open. Any other error could hide a
+  // vault, and taking that for "never encrypted" would let plain text be written.
+  const stat = (name: string) =>
+    statOptional(path.join(folder, name)).catch((err: unknown) => {
+      if (isRefused(err)) return null;
+      throw err;
+    });
   if (!(await stat(VAULT_FOLDER))?.isDirectory()) return false;
-  const [projectJson, secrets] = await Promise.all([stat('project.json'), stat(PLAIN_FOLDER)]);
-  return projectJson !== null || (secrets?.isFile() ?? false);
+  if ((await stat(PLAIN_FOLDER))?.isFile()) return true;
+  if (!(await stat('project.json'))) return false;
+  return isHangarProjectFile(path.join(folder, 'project.json')).catch((err: unknown) => {
+    if (isRefused((err as Error).cause)) return false;
+    throw err;
+  });
 }
 
 /**
@@ -189,6 +221,17 @@ export async function openShareStore(shareRoot: string, projectRoot: string): Pr
     return current.seal(data);
   }
 
+  /** Write a file, first making sure older versions can't create a plain folder beside the vault. */
+  async function save(target: string, data: Buffer): Promise<void> {
+    const sealed = await sealForNow(data);
+    if (access.folder === VAULT_FOLDER) {
+      // Missing for a project registered while encryption was being changed
+      await fs.promises.mkdir(projectRoot, { recursive: true });
+      await writePlaceholder(projectRoot);
+    }
+    await writeFileAtomic(target, sealed);
+  }
+
   return {
     root,
     path: (rel) => resolveInside(root, rel),
@@ -205,12 +248,10 @@ export async function openShareStore(shareRoot: string, projectRoot: string): Pr
       }
     },
     async write(rel, data) {
-      const target = resolveInside(root, rel);
-      await writeFileAtomic(target, await sealForNow(data));
+      await save(resolveInside(root, rel), data);
     },
     async backup(rel, data) {
-      const target = resolveInside(path.join(root, '.history'), historyName(rel));
-      await writeFileAtomic(target, await sealForNow(data));
+      await save(resolveInside(path.join(root, '.history'), historyName(rel)), data);
     },
     hasPlainFolder:
       access.folder === VAULT_FOLDER &&

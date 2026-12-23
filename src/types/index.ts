@@ -58,10 +58,10 @@ export interface ChangeResult {
   success: boolean;
   /**
    * Set when an unsuccessful change is recorded on the share, so its new secrets are the ones in use
-   * and it has to be finished; `unknown` when the share could not be read to find out. Absent when
-   * nothing was started.
+   * and it has to be finished; `unknown` when the share could not be read to find out; `replaced` when
+   * another PC began a change at the same moment and that one was kept. Absent when nothing was started.
    */
-  started?: true | 'unknown';
+  started?: true | 'unknown' | 'replaced';
   /** What stopped a started change, when it was not a problem with particular files. */
   error?: string;
   /** Files or folders left as they were, by path relative to the share. */

@@ -14,10 +14,15 @@ export const errorMessage = (err: unknown): string =>
 export const isMissing = (err: unknown): boolean =>
   (err as NodeJS.ErrnoException | undefined)?.code === 'ENOENT';
 
+/** True when a filesystem error means this user isn't allowed to look. */
+export const isRefused = (err: unknown): boolean =>
+  ['EPERM', 'EACCES'].includes((err as NodeJS.ErrnoException | undefined)?.code ?? '');
+
 const RETRYABLE_RENAME_CODES = new Set(['EPERM', 'EBUSY', 'EACCES']);
 const RENAME_BACKOFF_MS = [50, 100, 200, 400];
 
-const isRetryableRename = (err: unknown): boolean =>
+/** True for errors that a lock on the target causes, or a share that denies renaming over a file. */
+export const isRetryableRename = (err: unknown): boolean =>
   RETRYABLE_RENAME_CODES.has((err as NodeJS.ErrnoException | undefined)?.code ?? '');
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));

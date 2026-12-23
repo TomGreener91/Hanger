@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BlockReason, ShareState, SyncDirection } from '../../src/types';
 import {
   createSandbox,
@@ -57,7 +57,10 @@ beforeAll(async () => {
 beforeEach(async () => {
   sb = await createSandbox();
 });
-afterEach(() => disposeSandbox(sb));
+afterEach(async () => {
+  vi.restoreAllMocks();
+  await disposeSandbox(sb);
+});
 afterAll(() => removeUserData());
 
 const projectRoot = () => path.join(sb.share, REMOTE_FOLDER);
@@ -133,7 +136,7 @@ describe('openShareStore', () => {
     const [backup] = await fs.promises.readdir(vault('.history/apps'));
     expect(backup).toMatch(/^\.env_/);
     expect(isEncrypted(await fs.promises.readFile(vault(`.history/apps/${backup}`)))).toBe(true);
-    expect(await exists(sb.remote(''))).toBe(false);
+    expect(await readText(sb.remote(''))).toBe(PLACEHOLDER);
   });
 
   it.each<[string, () => Promise<void>]>([
@@ -396,6 +399,37 @@ describe('sync on an encrypted share', () => {
     await registerProject(sb);
   });
 
+  it.each(['write', 'backup'] as const)('%s puts back a missing placeholder first', async (how) => {
+    await fs.promises.rm(projectRoot(), { recursive: true });
+    await (await open())[how]('.env', Buffer.from('A=1\n'));
+
+    expect(await readText(sb.remote(''))).toBe(PLACEHOLDER);
+  });
+
+  it('writes nothing when the placeholder cannot be put there', async () => {
+    await fs.promises.rm(sb.remote(''));
+    const store = await open();
+    const real = fs.promises.rename;
+    vi.spyOn(fs.promises, 'rename').mockImplementation((from, to) =>
+      to === path.join(projectRoot(), 'secrets')
+        ? Promise.reject(new Error('share lost'))
+        : real(from, to),
+    );
+
+    await expect(store.write('.env', Buffer.from('A=1\n'))).rejects.toThrow('share lost');
+    expect(await exists(vault('.env'))).toBe(false);
+  });
+
+  it('track file changes nothing locally when the share is locked', async () => {
+    await setShare('rotating');
+
+    expect(await blockReason(trackSecretFile(PROJECT_ID, 'new.env', 'X=1\n'))).toBe(
+      'change-in-progress',
+    );
+    expect(await exists(sb.local('new.env'))).toBe(false);
+    expect(await exists(sb.local('.hangar.json'))).toBe(false);
+  });
+
   it('a tampered share file fails on its own and leaves the local file alone', async () => {
     const tampered = encrypted('A=2\n');
     tampered[tampered.length - 1] ^= 1;
@@ -471,7 +505,7 @@ describe('a missing key file on a PC that never saw the share', () => {
   const other = (rel: string) => path.join(sb.share, 'payroll', rel);
 
   it.each([
-    ['project.json', 'project.json', '{}'],
+    ['project.json', 'project.json', '{"trackedProjectSecrets":[]}'],
     ['a secrets placeholder but no project.json', 'secrets', PLACEHOLDER],
   ])('creates and writes nothing plain beside a vault with %s', async (_, marker, content) => {
     await writeRaw(other('vault/.env'), encrypted('P=1\n'));
@@ -496,6 +530,41 @@ describe('a missing key file on a PC that never saw the share', () => {
     const result = await saveConfig({ globalNetworkRoot: sb.share, projects: [projectEntry(sb)] });
     expect(result.shareError).toMatch(/key file/);
     expect(await readText(sb.remote(''))).toBe(PLACEHOLDER);
+  });
+
+  it("is not triggered by another team's project.json beside a folder named vault", async () => {
+    await writeText(other('vault/notes.txt'), 'x');
+    await writeText(other('project.json'), '{"name":"payroll","targets":{}}');
+    await registerProject(sb);
+
+    await expect(open()).resolves.toBeDefined();
+  });
+
+  it('says so when a project.json beside a vault is damaged', async () => {
+    await registerProject(sb);
+    await writeText(other('vault/notes.txt'), 'x');
+    await writeText(other('project.json'), '{"id":');
+
+    await expect(open()).rejects.toThrow(/project\.json/);
+  });
+
+  it.each([
+    ['EPERM', true],
+    ['EACCES', true],
+    ['EIO', false],
+    ['EBUSY', false],
+  ])('a folder that fails with %s is passed over: %s', async (code, isPassedOver) => {
+    await registerProject(sb);
+    await writeText(other('readme.txt'), 'x');
+    const real = fs.promises.stat;
+    vi.spyOn(fs.promises, 'stat').mockImplementation(((file: string) =>
+      file === other('vault')
+        ? Promise.reject(Object.assign(new Error(`${code}: failed`), { code }))
+        : real(file)) as typeof real);
+    const opened = open();
+
+    if (isPassedOver) await expect(opened).resolves.toBeDefined();
+    else await expect(opened).rejects.toThrow(code);
   });
 
   it('is not triggered by unrelated folders, even one named vault', async () => {

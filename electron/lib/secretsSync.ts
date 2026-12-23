@@ -311,6 +311,14 @@ export async function trackSecretFile(
     throw new Error(`Invalid secret file path: "${relativePath}"`);
   }
 
+  // An offline share is fine (the file shows as local-only and can be pushed later). A locked one is
+  // reported before anything changes locally.
+  const shareReachable = await assertShareReachable(ctx.config).then(
+    () => true,
+    () => false,
+  );
+  const store = shareReachable ? await openStore(ctx) : null;
+
   // 1. If local path exists, ensure the file and .hangar.json manifest are updated
   if (ctx.project.localPath && fs.existsSync(ctx.project.localPath)) {
     const fullLocalPath = resolveInside(ctx.project.localPath, cleanPath);
@@ -339,14 +347,8 @@ export async function trackSecretFile(
     }
   }
 
-  // 2. Seed the file on the share. An offline share is fine (the file shows as local-only and can be
-  // pushed later); any other failure (permissions, a corrupt project.json) is reported.
-  const shareReachable = await assertShareReachable(ctx.config).then(
-    () => true,
-    () => false,
-  );
-  if (shareReachable) {
-    const store = await openStore(ctx);
+  // 2. Seed the file on the share. Any failure (permissions, a corrupt project.json) is reported.
+  if (store) {
     const existingServer = await store.read(cleanPath);
     if (!existingServer) {
       let contentToWrite = initialContent ?? '';

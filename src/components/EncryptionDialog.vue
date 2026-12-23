@@ -563,11 +563,11 @@
     store.status?.change ? `, started by ${store.status.change.by}` : '';
 
   /** For when it isn't settled which recovery key will be the one to keep. */
-  function keepBothNote(): string {
+  function keepBothNote(until = 'this is finished'): string {
     if (!recoveryKey.value) return '';
     return action === 'rotate'
-      ? 'Keep both the old and the new recovery key until this is finished.'
-      : 'Keep the new recovery key until this is finished.';
+      ? `Keep both the old and the new recovery key until ${until}.`
+      : `Keep the new recovery key until ${until}.`;
   }
 
   /** Say how a change ended, and which recovery key to keep. */
@@ -588,6 +588,13 @@
         heading: 'Nothing was changed',
         detail: 'Hangar checked the share first and found files that would stop this partway.',
         keyNote: unusedKeyNote.value,
+      };
+    }
+    if (res.started === 'replaced') {
+      return {
+        heading: 'Another PC changed encryption at the same time',
+        detail: `This PC stopped so that only one change goes on${startedBy()}. Check with your team, then look at the Encryption section in Settings.`,
+        keyNote: keepBothNote('the share has been checked'),
       };
     }
     if (res.started === 'unknown' || !store.status) {

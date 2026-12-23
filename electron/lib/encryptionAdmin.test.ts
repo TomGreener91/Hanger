@@ -2,12 +2,14 @@ import fs from 'fs';
 import path from 'path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ShareState } from '../../src/types';
-import { safeStorage } from '../__mocks__/electron';
+import { safeStorage, userDataDir } from '../__mocks__/electron';
 import {
   createSandbox,
   disposeSandbox,
   exists,
+  OTHER_PROJECT_ID,
   PROJECT_ID,
+  projectEntry,
   readText,
   registerProject,
   removeUserData,
@@ -35,7 +37,8 @@ import {
   writeKeyFile,
 } from './keyFile';
 import { forgetStored, loadStored, saveLastState, saveStored } from './keyStore';
-import { scanProject } from './secretsSync';
+import { saveConfig } from './projects';
+import { scanProject, syncProjectFile } from './secretsSync';
 import { openShareStore, PLACEHOLDER, ShareLockedError } from './shareStore';
 import {
   decryptBytes,
@@ -57,7 +60,10 @@ vi.mock('./vaultCrypto', async (importOriginal) => {
 
 const fsp = fs.promises;
 const PASSPHRASE = 'correct horse battery';
+const NEXT_PASSPHRASE = 'another horse battery';
 const KEY_ID = '0a1b2c3d';
+/** The least that marks a folder as Hangar's, as Track file writes it when nothing else is there. */
+const PROJECT_JSON = '{"trackedProjectSecrets":[]}';
 const OLD = new Date('2024-03-01T10:00:00Z');
 const NEWER = new Date('2024-06-01T10:00:00Z');
 const key = newDataKey();
@@ -149,6 +155,16 @@ function denyStat(name: string): void {
       : real(file)) as typeof fsp.stat);
 }
 
+/** Refuse every rename onto a file already on the share, as some SMB shares do. */
+function denyReplacing(): void {
+  const real = fsp.rename;
+  vi.spyOn(fsp, 'rename').mockImplementation((from, to) =>
+    String(to).startsWith(sb.share) && fs.existsSync(to)
+      ? Promise.reject(denied())
+      : real(from, to),
+  );
+}
+
 /** Make a project's plain folder refuse to be listed. */
 function denyReaddir(name: string): void {
   const real = fsp.readdir as (...args: unknown[]) => Promise<never>;
@@ -167,13 +183,13 @@ const SEEDED: Record<string, string> = {
 
 /** A project and a trashed one, each with history, all with a fixed modified time. */
 async function seed(): Promise<void> {
-  await put('billing/project.json', '{}');
+  await put('billing/project.json', PROJECT_JSON);
   for (const [rel, text] of Object.entries(SEEDED)) await put(rel, text);
 }
 
 /** The same files as `seed`, already encrypted. */
 async function seedEncrypted(): Promise<void> {
-  await put('billing/project.json', '{}');
+  await put('billing/project.json', PROJECT_JSON);
   for (const [rel, text] of Object.entries(SEEDED)) {
     await put(rel.replace('/secrets/', '/vault/'), seal(text));
   }
@@ -334,7 +350,7 @@ describe('enableEncryption', () => {
     ],
   ])('does not lock the share when it can already see %s', async (_, name, prepare) => {
     await seed();
-    await put('other/project.json', '{}');
+    await put('other/project.json', PROJECT_JSON);
     await put(
       'projects.json',
       JSON.stringify({ projects: [{ remoteFolder: 'other' }, { remoteFolder: 'hidden' }] }),
@@ -369,6 +385,58 @@ describe('enableEncryption', () => {
     expect(await readText(at('photos/vault/a.jpg'))).toBe('jpg');
   });
 
+  it.each([
+    ['Nx', JSON.stringify({ name: 'website', $schema: 'x', targets: {} })],
+    ['empty', '{}'],
+    ['non-object', '[]'],
+  ])("does not take another team's %s project.json for Hangar's", async (_, content) => {
+    await seed();
+    await put('website/project.json', content);
+    await put('website/secrets/their.key', 'THEIRS');
+    await put('nosecrets/project.json', content);
+
+    expect(await enable()).toEqual({ success: true, failures: [], skipped: ['website'] });
+    expect((await fsp.readdir(at('website'))).sort()).toEqual(['project.json', 'secrets']);
+    expect(await readText(at('website/secrets/their.key'))).toBe('THEIRS');
+    expect(await fsp.readdir(at('nosecrets'))).toEqual(['project.json']);
+  });
+
+  it('knows an unregistered project by the project.json Hangar writes', async () => {
+    await registerProject(sb);
+    await put('billing/secrets/.env', 'A=1\n');
+    await fsp.rm(at('projects.json'));
+
+    expect(await enable()).toEqual({ success: true, failures: [], skipped: [] });
+    expect(await exists(at('billing/vault/.env'))).toBe(true);
+  });
+
+  it.each<[string, () => Promise<unknown>]>([
+    ['damaged', () => put('odd/project.json', '{"id":')],
+    [
+      'unreadable',
+      async () => {
+        await put('odd/project.json', PROJECT_JSON);
+        const real = fsp.readFile;
+        vi.spyOn(fsp, 'readFile').mockImplementation((...args: Parameters<typeof real>) =>
+          args[0] === at('odd/project.json') ? Promise.reject(denied()) : real(...args),
+        );
+      },
+    ],
+  ])('reports project.json that is %s instead of guessing whose it is', async (_, prepare) => {
+    await seed();
+    await put('odd/secrets/.env', 'O=1\n');
+    await prepare();
+    const result = await enable();
+    vi.restoreAllMocks();
+
+    expect(result.success).toBe(false);
+    expect(result.failures).toMatchObject([
+      { path: 'odd', error: expect.stringContaining('project.json') as string },
+    ]);
+    expect(await exists(at(KEY_FILE))).toBe(false);
+    expect(await readText(at('odd/secrets/.env'))).toBe('O=1\n');
+  });
+
   it('covers a registered project that lost its project.json', async () => {
     await put('projects.json', JSON.stringify({ projects: [{ id: 'x', remoteFolder: 'Legacy' }] }));
     await put('legacy/secrets/.env', 'A=1\n');
@@ -379,7 +447,7 @@ describe('enableEncryption', () => {
   });
 
   it('gives a project without any secrets a vault and the placeholder', async () => {
-    await put('empty/project.json', '{}');
+    await put('empty/project.json', PROJECT_JSON);
     await enable();
 
     expect((await fsp.stat(at('empty/vault'))).isDirectory()).toBe(true);
@@ -498,7 +566,14 @@ describe('interrupted changes', () => {
     expect(result).toEqual({
       success: false,
       started: true,
-      failures: [{ path: path.join('billing', 'secrets', '.env'), error: 'EPERM: in use' }],
+      failures: [
+        {
+          path: path.join('billing', 'secrets', '.env'),
+          error: expect.stringMatching(
+            /^EPERM: in use\. Close .* resume .* can modify it$/,
+          ) as string,
+        },
+      ],
       skipped: [],
     });
     expect(await stateNow()).toBe('enabling');
@@ -557,7 +632,7 @@ describe('interrupted changes', () => {
 
   it('follows a project moved to the trash meanwhile', async () => {
     await seed();
-    await put('alpha/project.json', '{}');
+    await put('alpha/project.json', PROJECT_JSON);
     await put('alpha/secrets/.env', 'ALPHA=1\n');
     await setShare('enabling');
     const real = fsp.rename;
@@ -666,7 +741,7 @@ describe('disableEncryption', () => {
     ],
   ])('does not lock the share when a file %s', async (_, folder, data) => {
     await seedEncrypted();
-    await put('moved/project.json', '{}');
+    await put('moved/project.json', PROJECT_JSON);
     await put(`moved/${folder}/.env.bad`, data());
     await setShare('on');
     const file = (await readKeyFile(sb.share))!;
@@ -733,6 +808,125 @@ describe('disableEncryption', () => {
   });
 });
 
+describe('copies left by replacing the key, when turning encryption off', () => {
+  const COPY = 'billing/vault/.~rekey-.env.tmp';
+  const vaultFile = () => at('billing/vault/.env');
+  beforeEach(seedEncrypted);
+
+  it.each<[string, () => Promise<void>]>([
+    ['missing', () => fsp.rename(vaultFile(), at(COPY))],
+    [
+      'cut off',
+      async () => {
+        await fsp.rename(vaultFile(), at(COPY));
+        await put('billing/vault/.env', seal('A=1\n').subarray(0, -5));
+      },
+    ],
+  ])('restores a file that is %s from its copy', async (state, prepare) => {
+    await prepare();
+    // A damaged file is refused beforehand, so only a change already started can meet one
+    await setShare(state === 'missing' ? 'on' : 'disabling');
+    const run = state === 'missing' ? disableEncryption : resumeChange;
+
+    expect(await run(sb.share, recovery)).toEqual({ success: true, failures: [], skipped: [] });
+    expect(await readText(at('billing/secrets/.env'))).toBe('A=1\n');
+    expect((await fsp.stat(at('billing/secrets/.env'))).mtimeMs).toBe(OLD.getTime());
+    expect(await exists(at('billing/vault'))).toBe(false);
+  });
+
+  it('refuses beforehand when a lone copy does not open', async () => {
+    await fsp.rm(vaultFile());
+    await put(COPY, seal('A=1\n').subarray(0, -3));
+    await setShare('on');
+    const before = await shareFiles();
+
+    expect((await disableEncryption(sb.share, recovery)).failures).toMatchObject([
+      { path: path.join('billing', 'vault', '.~rekey-.env.tmp') },
+    ]);
+    expect(await stateNow()).toBe('on');
+    expect(await shareFiles()).toEqual(before);
+  });
+
+  it('keeps a lone copy it cannot open once started', async () => {
+    await fsp.rm(vaultFile());
+    await put(COPY, seal('A=1\n').subarray(0, -3));
+    await setShare('disabling');
+
+    expect((await resumeChange(sb.share, recovery)).success).toBe(false);
+    expect(await exists(at(COPY))).toBe(true);
+    expect(await stateNow()).toBe('disabling');
+  });
+
+  it('drops a copy whose file is whole', async () => {
+    await put(COPY, seal('STALE=1\n'));
+    await setShare('on');
+
+    expect((await disableEncryption(sb.share, recovery)).success).toBe(true);
+    expect(await readText(at('billing/secrets/.env'))).toBe('A=1\n');
+  });
+});
+
+describe('starting again after the key is lost', () => {
+  it.each(['the key file is lost', 'both secrets are lost'])(
+    'works as the README says when %s',
+    async (lost) => {
+      const config = await registerProject(sb);
+      await writeText(sb.local('.env'), 'A=1\n');
+      await syncProjectFile(PROJECT_ID, '.env', 'push');
+      await fsp.mkdir(at('.trash'));
+      await put('.trash/gone/secrets/.env', 'GONE=1\n');
+      await enable();
+      if (lost === 'the key file is lost') await fsp.rm(at(KEY_FILE));
+
+      // Step 1: this PC still has the key, so it can pull
+      await fsp.rm(sb.local('.env'));
+      expect(await syncProjectFile(PROJECT_ID, '.env', 'pull')).toMatchObject({ success: true });
+      expect(await readText(sb.local('.env'))).toBe('A=1\n');
+
+      // Step 2: vaults and key file off the share
+      const away = path.join(sb.root, 'away');
+      await fsp.mkdir(away);
+      await fsp.rename(at('billing/vault'), path.join(away, 'billing'));
+      await fsp.rename(at('.trash/gone/vault'), path.join(away, 'gone'));
+      await fsp.rm(at(KEY_FILE), { force: true });
+      expect((await getEncryptionStatus(sb.share)).blocked).toBe('key-file-missing');
+
+      // Step 3: this share's entry out of share-keys.json
+      const storeFile = path.join(userDataDir, 'share-keys.json');
+      const store = JSON.parse(await readText(storeFile)) as Record<string, unknown>;
+      expect(Object.keys(store)).toEqual([sb.share.toLowerCase()]);
+      delete store[sb.share.toLowerCase()];
+      await writeText(storeFile, JSON.stringify(store));
+      expect(await getEncryptionStatus(sb.share)).toEqual({
+        state: 'off',
+        blocked: null,
+        plainFolders: [],
+      });
+
+      // Step 4: turn it on with new secrets, then push
+      const again = await enableEncryption(sb.share, NEXT_PASSPHRASE, newRecoveryKey());
+      expect(again).toEqual({ success: true, failures: [], skipped: [] });
+      expect(await syncProjectFile(PROJECT_ID, '.env', 'push')).toMatchObject({ success: true });
+      const shared = await openShareStore(sb.share, at(config.projects[0].remoteFolder!));
+      expect((await shared.read('.env'))?.data.toString()).toBe('A=1\n');
+      expect(isEncrypted(await fsp.readFile(at('billing/vault/.env')))).toBe(true);
+    },
+  );
+
+  it('can go on without encryption once the placeholder is deleted too', async () => {
+    await registerProject(sb);
+    await writeText(sb.local('.env'), 'A=1\n');
+    await enable();
+    await fsp.rm(at('billing/vault'), { recursive: true });
+    await fsp.rm(at(KEY_FILE));
+    await forgetStored(sb.share);
+    await fsp.rm(at('billing/secrets'));
+
+    expect(await syncProjectFile(PROJECT_ID, '.env', 'push')).toMatchObject({ success: true });
+    expect(await readText(at('billing/secrets/.env'))).toBe('A=1\n');
+  });
+});
+
 describe("another team's folder that cannot be opened", () => {
   beforeEach(() => put('hr/vault/a.txt', 'private'));
 
@@ -765,7 +959,7 @@ describe('a project folder whose secrets cannot be opened', () => {
     'is a failure when %s is refused but project.json is readable',
     async (folder) => {
       await seedEncrypted();
-      await put('unlisted/project.json', '{}');
+      await put('unlisted/project.json', PROJECT_JSON);
       await put('unlisted/vault/.env', seal('U=1\n'));
       await setShare('on');
       denyStat(`unlisted/${folder}`);
@@ -781,7 +975,7 @@ describe('a project folder whose secrets cannot be opened', () => {
 
 describe('plain folders on an encrypted share', () => {
   beforeEach(async () => {
-    await put('billing/project.json', '{}');
+    await put('billing/project.json', PROJECT_JSON);
     await setShare('on');
   });
 
@@ -883,7 +1077,7 @@ describe('unlockShare and acknowledgePlain', () => {
   });
 
   it('does not unlock while this PC is changing encryption', async () => {
-    await put('billing/project.json', '{}');
+    await put('billing/project.json', PROJECT_JSON);
     await setShare('on');
     const change = disableEncryption(sb.share, recovery);
     await expect(unlockShare(sb.share, recovery)).rejects.toThrow(/already being changed/);
@@ -891,7 +1085,7 @@ describe('unlockShare and acknowledgePlain', () => {
   });
 
   it('accepts plain text only when encryption was turned off on purpose', async () => {
-    await put('billing/project.json', '{}');
+    await put('billing/project.json', PROJECT_JSON);
     await setShare('off');
     await saveLastState(sb.share, 'on');
     const write = async () =>
@@ -923,7 +1117,7 @@ describe('whether a failed change was started', () => {
   }
 
   it('leaves it out when the change was refused', async () => {
-    await put('billing/project.json', '{}');
+    await put('billing/project.json', PROJECT_JSON);
     await put('billing/secrets/.env', encryptBytes(Buffer.from('X'), key, 'ffffffff'));
     const result = await enable();
     expect(result.success).toBe(false);
@@ -932,7 +1126,7 @@ describe('whether a failed change was started', () => {
   });
 
   it('says so when an error follows the key file, whose secrets are then in use', async () => {
-    await put('billing/project.json', '{}');
+    await put('billing/project.json', PROJECT_JSON);
     afterKeyFile(() => {
       safeStorage.encryptString.mockImplementationOnce(() => {
         throw new Error('store failed');
@@ -949,22 +1143,46 @@ describe('whether a failed change was started', () => {
     });
   });
 
-  it("throws when another PC's change replaced this one", async () => {
-    await put('billing/project.json', '{}');
+  it("is replaced when another PC's change that began at the same time was kept", async () => {
+    await put('billing/project.json', PROJECT_JSON);
     afterKeyFile(async () => {
       const file = JSON.parse(await readText(keyFile())) as KeyFile;
       const other = { ...file, activeKeyId: KEY_ID, keys: { [KEY_ID]: wrapped } };
       await fsp.writeFile(keyFile(), JSON.stringify(other));
     });
-    await expect(enable()).rejects.toThrow();
+    expect(await enable()).toMatchObject({
+      success: false,
+      started: 'replaced',
+      error: expect.stringMatching(/another PC/) as string,
+    });
     expect((await readKeyFile(sb.share))?.activeKeyId).toBe(KEY_ID);
   });
 
   it('is unknown when the key file cannot be read back', async () => {
-    await put('billing/project.json', '{}');
+    await put('billing/project.json', PROJECT_JSON);
     afterKeyFile(() => fsp.writeFile(keyFile(), 'cut off'));
     expect(await enable()).toMatchObject({ success: false, started: 'unknown' });
   });
+});
+
+it('stops older versions writing plain text in a project registered during a change', async () => {
+  await registerProject(sb);
+  await enable();
+  await writeKeyFile(sb.share, { ...(await readKeyFile(sb.share))!, state: 'enabling' });
+  const repo = path.join(sb.root, 'repo2');
+  await writeText(path.join(repo, '.env'), 'B=1\n');
+  const two = { id: OTHER_PROJECT_ID, name: 'Two', localPath: repo, remoteFolder: 'two' };
+  const saved = await saveConfig({
+    globalNetworkRoot: sb.share,
+    projects: [projectEntry(sb), two],
+  });
+  expect(saved.shareError).toMatch(/being changed/);
+  expect((await resumeChange(sb.share, recovery)).success).toBe(true);
+
+  expect(await syncProjectFile(OTHER_PROJECT_ID, '.env', 'push')).toMatchObject({ success: true });
+
+  expect(await readText(at('two/secrets'))).toBe(PLACEHOLDER);
+  expect(isEncrypted(await fsp.readFile(at('two/vault/.env')))).toBe(true);
 });
 
 describe('getEncryptionStatus', () => {
@@ -980,8 +1198,6 @@ describe('getEncryptionStatus', () => {
     });
   });
 });
-
-const NEXT_PASSPHRASE = 'another horse battery';
 
 describe('changePassphrase', () => {
   beforeEach(async () => {
@@ -1402,5 +1618,73 @@ describe('rotateKey', () => {
     expect(await resume()).toEqual(DONE);
     vi.restoreAllMocks();
     expect(keyIdOf(await fsp.readFile(at('billing/vault/.env.late')))).toBe(NEXT_ID);
+  });
+
+  describe('on a share that denies renaming over an existing file', () => {
+    beforeEach(() => denyReplacing());
+
+    it('replaces the key by writing in place', async () => {
+      await setShare('on');
+      expect(await rotate()).toEqual(DONE);
+      const { activeKeyId } = (await readKeyFile(sb.share))!;
+      const files = await shareFiles();
+      for (const rel of seededIds()) {
+        const file = files.get(rel.replace('/secrets/', '/vault/'))!;
+        expect(keyIdOf(file.data)).toBe(activeKeyId);
+        expect(file.mtimeMs).toBe(OLD.getTime());
+      }
+      expect([...files.keys()].filter((rel) => rel.includes('.~'))).toEqual([]);
+      const store = await openShareStore(sb.share, at('billing'));
+      expect((await store.read('.env'))?.data.toString()).toBe('A=1\n');
+    }, 60_000);
+
+    it.each<[string, () => Promise<void>]>([
+      ['cut off', () => put('billing/vault/.env', sealNext('A=1\n').subarray(0, -5), NEWER)],
+      ['written but not yet dated', () => put('billing/vault/.env', sealNext('A=1\n'), NEWER)],
+    ])(
+      'resumes after an in-place write was %s',
+      async (_, damage) => {
+        await put(COPY, seal('A=1\n'));
+        await damage();
+        await setRotating();
+
+        expect(await resume()).toEqual(DONE);
+        await expectRotated();
+      },
+      60_000,
+    );
+
+    it('does not write over a version saved while the rename was being retried', async () => {
+      await setRotating();
+      const target = at('billing/vault/.env');
+      vi.spyOn(fsp, 'rename').mockImplementation(async (_, to) => {
+        if (to === target) await put('billing/vault/.env', seal('NEW=1\n'), NEWER);
+        throw denied();
+      });
+      expect((await resume()).success).toBe(false);
+      vi.restoreAllMocks();
+
+      expect(decryptBytes(await fsp.readFile(target), () => key).toString()).toBe('NEW=1\n');
+    }, 60_000);
+
+    it('refuses to turn encryption off or encrypt plain folders before starting', async () => {
+      await setShare('on');
+      const before = await shareFiles();
+      await expect(disableEncryption(sb.share, recovery)).rejects.toThrow(/replace files/);
+      await expect(encryptPlainFolders(sb.share)).rejects.toThrow(/replace files/);
+
+      expect(await shareFiles()).toEqual(before);
+      expect(await stateNow()).toBe('on');
+    });
+
+    it('refuses to turn encryption on before starting', async () => {
+      await fsp.rm(sb.share, { recursive: true });
+      await seed();
+      const before = await shareFiles();
+      await expect(enable()).rejects.toThrow(/replace files/);
+
+      expect(await shareFiles()).toEqual(before);
+      expect(await exists(at(KEY_FILE))).toBe(false);
+    });
   });
 });

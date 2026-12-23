@@ -513,6 +513,7 @@ const previewOption = (name: string): string =>
  * that can't be read. `&encryption-result=` sets how the first change ends: `refused` (nothing
  * started), `partial` (stops partway), `dropped` (stops partway with an error), `unknown` (the same, and
  * the share can't be read after), `taken` (another PC started its own change first),
+ * `replaced` (another PC started at the same moment and won),
  * `finished-elsewhere` (as `partial`, but another PC finishes it before Resume) or `skipped`.
  */
 const mockEncryption: EncryptionStatus = {
@@ -586,11 +587,13 @@ export async function mockEncryptionChange(
     Object.assign(mockEncryption, { state: 'on', blocked: null, change: undefined });
     throw new Error('No change to encryption is waiting to be finished');
   }
-  if (outcome === 'taken') {
+  if (outcome === 'taken' || outcome === 'replaced') {
     const change = { by: 'alice', startedAt: minutesAgo(1) };
     const state = during === 'on' ? 'rotating' : during;
     Object.assign(mockEncryption, { state, blocked: 'change-in-progress', change });
-    throw new Error('Encryption was changed from another PC');
+    const error = 'Encryption was changed from another PC';
+    if (outcome === 'taken') throw new Error(error);
+    return { success: false, started: 'replaced', error, failures: [], skipped: [] };
   }
 
   const wasOff = mockEncryption.state === 'off';

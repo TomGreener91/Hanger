@@ -11,7 +11,14 @@ import {
   type Sandbox,
   writeText,
 } from '../test/sandbox';
-import { KEY_FILE, type KeyFile, readKeyFile, unlockKeys, writeKeyFile } from './keyFile';
+import {
+  KEY_FILE,
+  type KeyFile,
+  readKeyFile,
+  SupersededError,
+  unlockKeys,
+  writeKeyFile,
+} from './keyFile';
 import { forgetStored, loadStored, saveStored, type StoredShare } from './keyStore';
 import {
   newDataKey,
@@ -205,6 +212,15 @@ describe('key file backup', () => {
 
     await expect(writeKeyFile(sb.share, next)).rejects.toThrow(`${KEY_FILE}.bak`);
     expect(await readText(backupFile())).toBe(original);
+  });
+
+  it("says so when another PC's key file is there instead of the one written", async () => {
+    const { next } = await existingKeyFile();
+    const others = JSON.stringify({ ...next, passphraseVersion: 99 });
+    interceptReplace(() => fs.promises.writeFile(mainFile(), others));
+
+    await expect(writeKeyFile(sb.share, next)).rejects.toThrow(SupersededError);
+    expect(await readText(mainFile())).toBe(others);
   });
 
   it('never replaces the backup with a damaged main file', async () => {

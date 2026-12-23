@@ -29,6 +29,16 @@ export interface KeyFile {
   change?: { by: string; startedAt: string };
 }
 
+/** Another PC's change to the key file was kept instead of this one's. */
+export class SupersededError extends Error {
+  /** Says that nothing was lost and what to do next. */
+  constructor() {
+    super(
+      'Encryption was changed from another PC, so this stopped. No files were lost; check the current state and try again',
+    );
+  }
+}
+
 export const KEY_FILE = '.hangar-key.json';
 
 const STATES: readonly string[] = ['off', 'enabling', 'on', 'rotating', 'disabling'];
@@ -165,6 +175,8 @@ export async function writeKeyFile(root: string, file: KeyFile): Promise<void> {
   else await createKeyFile(target, content);
   const written = await readOptional(target);
   if (!written?.data.equals(content)) {
+    const isEarlier = current && written?.data.equals(current.data);
+    if (written && !isEarlier && parseKeyFile(written.data, target)) throw new SupersededError();
     const kept = backedUp ? `. The previous one is at ${backup}` : '';
     throw new Error(`${target} did not save correctly${kept}`);
   }
