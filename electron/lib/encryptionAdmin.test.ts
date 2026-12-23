@@ -1,4 +1,3 @@
-import { AsyncLocalStorage } from 'async_hooks';
 import fs from 'fs';
 import path from 'path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -1327,12 +1326,6 @@ describe('rotateKey', () => {
     expect(keys).toEqual({ [KEY_ID]: wrapped, [NEXT_ID]: nextWrapped });
   }
 
-  /** Copies of the old bytes of `billing/vault/.env`, whichever PC made them. */
-  const copiesOfEnv = async () =>
-    (await fsp.readdir(at('billing/vault')))
-      .filter((name) => /^\.~rekey-.*\.env\.tmp$/.test(name))
-      .map((name) => at(`billing/vault/${name}`));
-
   it('re-encrypts every file so the old secrets no longer open them', async () => {
     await setShare('on');
     const progress: [number, number][] = [];
@@ -1590,8 +1583,7 @@ describe('rotateKey', () => {
     vi.restoreAllMocks();
 
     expect(result.failures).toMatchObject([{ path: path.join('billing', 'vault', '.env') }]);
-    const [copy] = await copiesOfEnv();
-    expect(decryptBytes(await fsp.readFile(copy), () => key).toString()).toBe('A=1\n');
+    expect(decryptBytes(await fsp.readFile(at(COPY)), () => key).toString()).toBe('A=1\n');
     expect(await resume()).toEqual(DONE);
     await expectRotated();
   });
@@ -1629,174 +1621,38 @@ describe('rotateKey', () => {
   });
 
   describe('on a share that denies renaming over an existing file', () => {
-    beforeEach(() => denyReplacing());
-
-    it('replaces the key by writing in place', async () => {
+    it('refuses before starting, naming the permission that is missing', async () => {
       await setShare('on');
-      expect(await rotate()).toEqual(DONE);
-      const { activeKeyId } = (await readKeyFile(sb.share))!;
-      const files = await shareFiles();
-      for (const rel of seededIds()) {
-        const file = files.get(rel.replace('/secrets/', '/vault/'))!;
-        expect(keyIdOf(file.data)).toBe(activeKeyId);
-        expect(file.mtimeMs).toBe(OLD.getTime());
-      }
-      expect([...files.keys()].filter((rel) => rel.includes('.~'))).toEqual([]);
-      const store = await openShareStore(sb.share, at('billing'));
-      expect((await store.read('.env'))?.data.toString()).toBe('A=1\n');
-    }, 60_000);
+      const before = await shareFiles();
+      const keyFile = await readText(at(KEY_FILE));
+      denyReplacing();
+      await expect(rotate()).rejects.toThrow(/replace files.*Modify permission/);
 
-    it.each<[string, () => Promise<void>]>([
-      ['cut off', () => put('billing/vault/.env', sealNext('A=1\n').subarray(0, -5), NEWER)],
-      ['written but not yet dated', () => put('billing/vault/.env', sealNext('A=1\n'), NEWER)],
-    ])(
-      'resumes after an in-place write was %s',
-      async (_, damage) => {
-        await put(COPY, seal('A=1\n'));
-        await damage();
-        await setRotating();
+      expect(await stateNow()).toBe('on');
+      expect(await readText(at(KEY_FILE))).toBe(keyFile);
+      expect(await shareFiles()).toEqual(before);
+    });
 
-        expect(await resume()).toEqual(DONE);
-        await expectRotated();
-      },
-      60_000,
-    );
-
-    it('does not write over a version saved while the rename was being retried', async () => {
+    it('says what to do when it starts partway, and resumes once allowed again', async () => {
       await setRotating();
-      const target = at('billing/vault/.env');
-      vi.spyOn(fsp, 'rename').mockImplementation(async (_, to) => {
-        if (to === target) await put('billing/vault/.env', seal('NEW=1\n'), NEWER);
-        throw denied();
-      });
-      expect((await resume()).success).toBe(false);
+      denyReplacing();
+      const result = await resume();
+      expect(result).toMatchObject({ success: false, started: true });
+      expect(result.failures).toHaveLength(seededIds().length);
+      for (const { error } of result.failures) {
+        expect(error).toMatch(/^EPERM.*Close .* resume from an account that can modify it$/);
+      }
+      expect(await stateNow()).toBe('rotating');
       vi.restoreAllMocks();
 
-      expect(decryptBytes(await fsp.readFile(target), () => key).toString()).toBe('NEW=1\n');
+      expect(await resume()).toEqual(DONE);
+      await expectRotated();
     }, 60_000);
-
-    describe('while two PCs resume the change', () => {
-      type Step = 'writeFile' | 'rename' | 'rm' | 'readFile' | 'utimes' | 'mkdir';
-      const pc = new AsyncLocalStorage<'first' | 'second'>();
-      const target = () => at('billing/vault/.env');
-      let lost: Set<string | undefined>;
-      /** Runs before a PC's file operation on the share, or after it for `rm`. */
-      let onStep: (step: Step, file: string, to: unknown) => Promise<void>;
-
-      beforeEach(async () => {
-        // Spying twice on one function would make it call itself, so renames are denied below
-        vi.restoreAllMocks();
-        await setRotating();
-        lost = new Set();
-        for (const step of ['writeFile', 'rename', 'rm', 'readFile', 'utimes', 'mkdir'] as const) {
-          const real = fsp[step] as (...args: unknown[]) => Promise<unknown>;
-          vi.spyOn(fsp, step as 'rm').mockImplementation((async (...args: unknown[]) => {
-            const file = String(args[0]);
-            if (!pc.getStore() || !file.startsWith(sb.share)) return real(...args);
-            if (lost.has(pc.getStore())) throw new Error('share lost');
-            if (step !== 'rm') await onStep(step, file, args[1]);
-            if (step === 'rename' && fs.existsSync(String(args[1]))) throw denied();
-            const result = await real(...args);
-            if (step === 'rm') await onStep(step, file, args[1]);
-            return result;
-          }) as typeof fsp.rm);
-        }
-      });
-
-      /** Resume from another PC, which has its own copy of the app. */
-      async function resumeOnSecond(): Promise<void> {
-        vi.resetModules();
-        const other = await import('./encryptionAdmin');
-        await pc.run('second', () => other.resumeChange(sb.share, nextRecovery)).catch(() => null);
-      }
-
-      /** Leave a cut-off file, as a PC that loses the share while writing in place does. */
-      async function cutOff(data: unknown): Promise<never> {
-        await pc.exit(() => fsp.writeFile(target(), (data as Buffer).subarray(0, 60)));
-        lost.add('first');
-        throw new Error('share lost');
-      }
-
-      async function expectRecoverable(): Promise<void> {
-        expect(lost).toContain('first');
-        vi.restoreAllMocks();
-        denyReplacing();
-        expect(await resume()).toEqual(DONE);
-        await expectRotated();
-      }
-
-      it("keeps the other PC's copy while the file still has the old key", async () => {
-        let copies: string[] = [];
-        let hasMet = false;
-        onStep = async (step, file, to) => {
-          if (pc.getStore() === 'second') {
-            // Stops after settling copies, before it rewrites anything
-            if (step === 'writeFile') {
-              lost.add('second');
-              throw new Error('share lost');
-            }
-          } else if (step === 'rename' && to === target() && !hasMet) {
-            hasMet = true;
-            await resumeOnSecond();
-            copies = await pc.exit(copiesOfEnv);
-          } else if (step === 'writeFile' && file === target()) {
-            await cutOff(to);
-          }
-        };
-        await pc.run('first', resume);
-
-        expect(copies).toHaveLength(1);
-        await expectRecoverable();
-      }, 60_000);
-
-      it('writes its copy again if that went missing before writing in place', async () => {
-        onStep = async (step, file, to) => {
-          if (step === 'rename' && to === target()) {
-            for (const copy of await pc.exit(copiesOfEnv)) await pc.exit(() => fsp.rm(copy));
-          } else if (step === 'writeFile' && file === target()) {
-            await cutOff(to);
-          }
-        };
-        await pc.run('first', resume);
-
-        await expectRecoverable();
-      }, 60_000);
-
-      it('has its own copy, which the other PC does not delete with its own', async () => {
-        onStep = async (step, file, to) => {
-          if (pc.getStore() === 'second') {
-            // Stops once it has proven its new version and deleted its copy of the old one
-            if (step === 'rm' && /[\\/]billing[\\/]vault[\\/]\.~rekey-/.test(file))
-              lost.add('second');
-          } else if (step === 'writeFile' && file === target()) {
-            await resumeOnSecond();
-            expect(keyIdOf(await pc.exit(() => fsp.readFile(target())))).toBe(NEXT_ID);
-            await cutOff(to);
-          }
-        };
-        await pc.run('first', resume);
-
-        expect(lost).toContain('second');
-        await expectRecoverable();
-      }, 60_000);
-
-      it('leaves nothing behind when the other PC finishes first', async () => {
-        let hasMet = false;
-        onStep = async (step, _, to) => {
-          if (pc.getStore() !== 'first' || step !== 'rename' || to !== target() || hasMet) return;
-          hasMet = true;
-          await resumeOnSecond();
-        };
-        await pc.run('first', resume);
-        vi.restoreAllMocks();
-
-        await expectRotated();
-      }, 60_000);
-    });
 
     it('refuses to turn encryption off or encrypt plain folders before starting', async () => {
       await setShare('on');
       const before = await shareFiles();
+      denyReplacing();
       await expect(disableEncryption(sb.share, recovery)).rejects.toThrow(/replace files/);
       await expect(encryptPlainFolders(sb.share)).rejects.toThrow(/replace files/);
 
@@ -1808,6 +1664,7 @@ describe('rotateKey', () => {
       await fsp.rm(sb.share, { recursive: true });
       await seed();
       const before = await shareFiles();
+      denyReplacing();
       await expect(enable()).rejects.toThrow(/replace files/);
 
       expect(await shareFiles()).toEqual(before);
