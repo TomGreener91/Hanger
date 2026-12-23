@@ -14,6 +14,7 @@
             in commit <code class="font-mono">{{ info.commit }}</code>
           </template>
           <span v-if="info.uncommitted" class="text-warning">(not committed yet)</span>
+          <span v-if="info.gitUnavailable" class="text-warning">(Git status unavailable)</span>
         </template>
         <template v-else>
           No <code class="font-mono">floorplan/map.html</code> in this clone yet.
@@ -52,21 +53,24 @@
     info.value?.updatedAt ? formatTimeAgo(info.value.updatedAt) : 'at an unknown time',
   );
 
+  // Only the newest lookup may write: the project ID repeats after switching away and back
+  let latestLoad = 0;
+
   /** Look for a floorplan in the clone. */
   async function load() {
-    const projectId = project.id;
+    const request = ++latestLoad;
     isLoading.value = true;
     loadError.value = '';
     info.value = null;
     try {
-      const result = await portalService.getFloorplan(projectId);
-      if (projectId === project.id) info.value = result;
+      const result = await portalService.getFloorplan(project.id);
+      if (request === latestLoad) info.value = result;
     } catch (err) {
-      if (projectId === project.id) {
+      if (request === latestLoad) {
         loadError.value = err instanceof Error ? err.message : String(err);
       }
     } finally {
-      if (projectId === project.id) isLoading.value = false;
+      if (request === latestLoad) isLoading.value = false;
     }
   }
 

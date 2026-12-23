@@ -173,4 +173,6 @@ export interface FloorplanInfo {
   author?: string;
   /** New or changed since the last commit, so teammates don't have this version. */
   uncommitted?: boolean;
+  /** Git could not read the clone, so the commit state is unknown. */
+  gitUnavailable?: boolean;
 }

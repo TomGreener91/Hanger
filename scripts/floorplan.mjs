@@ -56,7 +56,8 @@ function findSkill() {
       `Floorplan skill not found. Looked in:\n  ${candidates.join('\n  ')}\nSet FLOORPLAN_SKILL to its folder.`,
     );
   }
-  return found;
+  // Skill scripts run from the repo root, so a relative FLOORPLAN_SKILL must be pinned here
+  return path.resolve(found);
 }
 
 const root = git(process.cwd(), 'rev-parse', '--show-toplevel') ?? process.cwd();

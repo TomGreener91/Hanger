@@ -17,11 +17,11 @@ async function findFloorplan(projectId: string) {
   return stat?.isFile() ? { root: project.localPath, file, stat } : null;
 }
 
-/** Run git without a shell; empty when it fails (not a repo, no git, never committed). */
+/** Run git without a shell; null when it fails (not a repo, no git), unlike empty output. */
 const git = (cwd: string, args: string[]) =>
-  new Promise<string>((resolve) =>
+  new Promise<string | null>((resolve) =>
     execFile('git', args, { cwd, windowsHide: true }, (err, stdout) =>
-      resolve(err ? '' : stdout.trim()),
+      resolve(err ? null : stdout.trim()),
     ),
   );
 
@@ -31,14 +31,26 @@ export async function getFloorplanInfo(projectId: string): Promise<FloorplanInfo
   if (!found) return { available: false };
 
   const [log, changes] = await Promise.all([
-    git(found.root, ['log', '-1', '--format=%cI%n%h%n%an', '--', FLOORPLAN_PATH]),
+    // --no-show-signature: log.showSignature would prepend lines to the fields parsed below
+    git(found.root, [
+      'log',
+      '-1',
+      '--no-show-signature',
+      '--format=%cI%n%h%n%an',
+      '--',
+      FLOORPLAN_PATH,
+    ]),
     git(found.root, ['status', '--porcelain', '--ignored', '--', FLOORPLAN_PATH]),
   ]);
-  const [committedAt, commit, author] = log.split('\n');
+  const modifiedAt = found.stat.mtime.toISOString();
   // A local regeneration is newer than whatever was last committed
-  if (!commit || changes) {
-    return { available: true, updatedAt: found.stat.mtime.toISOString(), uncommitted: true };
+  if (changes) return { available: true, updatedAt: modifiedAt, uncommitted: true };
+  // log also fails in a repo with no commits, where status has already reported the file above
+  if (changes === null || log === null) {
+    return { available: true, updatedAt: modifiedAt, gitUnavailable: true };
   }
+  const [committedAt, commit, author] = log.split('\n');
+  if (!commit) return { available: true, updatedAt: modifiedAt, uncommitted: true };
   return { available: true, updatedAt: committedAt, commit, author };
 }
 

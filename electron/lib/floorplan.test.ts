@@ -34,7 +34,15 @@ describe('getFloorplanInfo', () => {
     await expect(getFloorplanInfo(PROJECT_ID)).resolves.toEqual({ available: false });
   });
 
+  it('does not guess the commit state when Git cannot read the folder', async () => {
+    await writeText(sb.local(FLOORPLAN_PATH), '<html></html>');
+    const info = await getFloorplanInfo(PROJECT_ID);
+    expect(info).toMatchObject({ available: true, gitUnavailable: true });
+    expect(info.uncommitted).toBeUndefined();
+  });
+
   it('flags a floorplan that has not been committed', async () => {
+    git('init', '-q');
     await writeText(sb.local(FLOORPLAN_PATH), '<html></html>');
     await expect(getFloorplanInfo(PROJECT_ID)).resolves.toMatchObject({
       available: true,

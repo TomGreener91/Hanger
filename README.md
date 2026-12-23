@@ -60,7 +60,7 @@ The share root is per machine and never in git: set it in **Settings** (sidebar)
 
 A project can commit an architecture map (made with the `floorplan` Claude skill) at `floorplan/map.html`. The project's **Overview** page shows which commit last changed it and opens it in the browser. It needs a local clone, not the share. **How to run** gives a prompt to paste into Claude Code or Antigravity that rebuilds, commits and pushes the map; Hangar does not run it.
 
-To create or update it, run inside the project repo:
+A project's first map needs `/floorplan` run once in Claude Code. To update it after that, run inside the project repo:
 
 ```
 npm run floorplan              # in Hangar: refresh, build, export
