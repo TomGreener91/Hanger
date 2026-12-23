@@ -1,3 +1,10 @@
+# [1.5.0](https://github.com/TomGreener91/Hanger/compare/v1.4.0...v1.5.0) (2026-12-23)
+
+
+### Features
+
+* project floorplans and a new brand mark ([#3](https://github.com/TomGreener91/Hanger/issues/3)) ([930e6b8](https://github.com/TomGreener91/Hanger/commit/930e6b8d821749061fff580436b45039dd510398))
+
 # [1.4.0](https://github.com/TomGreener91/Hanger/compare/v1.3.0...v1.4.0) (2026-12-21)
 
 
