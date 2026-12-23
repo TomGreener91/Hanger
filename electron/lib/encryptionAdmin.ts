@@ -737,6 +737,50 @@ async function runChange(
   return result;
 }
 
+/**
+ * Whether the share's key file holds this change, even if another PC has finished it since; null when
+ * that can't be read. Compares key IDs, as two PCs can start at once and only one key file is kept.
+ */
+async function isRecorded(root: string, file: KeyFile): Promise<boolean | null> {
+  try {
+    const now = await readKeyFile(root);
+    if (!now) return false;
+    if (file.state === 'disabling' && now.state === 'off') return true;
+    if (file.state === 'disabling' && now.state !== 'disabling') return false;
+    return now.activeKeyId === file.activeKeyId;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Record a change and run it. An error is thrown only when the change is certainly not on the share;
+ * otherwise it is returned, so nobody discards secrets that are now in use.
+ */
+async function carryOut(
+  root: string,
+  file: KeyFile,
+  keys: Map<string, Buffer>,
+  onProgress?: OnProgress,
+  isNew = true,
+): Promise<ChangeResult> {
+  try {
+    if (isNew) await writeKeyFile(root, file);
+    const result = await runChange(root, file, keys, onProgress);
+    return result.success ? result : { ...result, started: true };
+  } catch (err) {
+    const recorded = await isRecorded(root, file);
+    if (recorded === false) throw err;
+    return {
+      success: false,
+      started: recorded ?? 'unknown',
+      error: errorMessage(err),
+      failures: [],
+      skipped: [],
+    };
+  }
+}
+
 /** Find out that the share is read-only before anything on it is changed. */
 async function requireWritable(root: string): Promise<void> {
   const probe = tempBeside(path.join(root, 'hangar-write-check'));
@@ -932,8 +976,7 @@ export function enableEncryption(
       keys: { ...previous?.keys, [keyId]: wrapped },
       change: startedNow(),
     };
-    await writeKeyFile(root, file);
-    return runChange(root, file, new Map([[keyId, key]]), onProgress);
+    return carryOut(root, file, new Map([[keyId, key]]), onProgress);
   });
 }
 
@@ -956,8 +999,7 @@ export function disableEncryption(
     const current = await requireOn(root);
     if (current.activeKeyId !== file.activeKeyId) throw new ShareLockedError('needs-passphrase');
     const next: KeyFile = { ...current, state: 'disabling', change: startedNow() };
-    await writeKeyFile(root, next);
-    return runChange(root, next, keys, onProgress);
+    return carryOut(root, next, keys, onProgress);
   });
 }
 
@@ -1054,8 +1096,7 @@ export function rotateKey(
       previous: { ...wrapWithKey(oldKey, key), keyId: current.activeKeyId },
       change: startedNow(),
     };
-    await writeKeyFile(root, rotating);
-    return runChange(root, rotating, new Map([...oldKeys, [keyId, key]]), onProgress);
+    return carryOut(root, rotating, new Map([...oldKeys, [keyId, key]]), onProgress);
   });
 }
 
@@ -1071,7 +1112,7 @@ export function resumeChange(
     if (file.state === 'on' || file.state === 'off') {
       throw new Error('No change to encryption is waiting to be finished');
     }
-    return runChange(root, file, await unlockKeys(file, secret), onProgress);
+    return carryOut(root, file, await unlockKeys(file, secret), onProgress, false);
   });
 }
 

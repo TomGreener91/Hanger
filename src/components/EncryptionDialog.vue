@@ -16,80 +16,100 @@
         :aria-label="text.title"
         @submit.prevent="submitForm"
       >
-        <ul class="list-outside list-disc space-y-1 ps-4 leading-relaxed">
-          <li v-for="point in text.points" :key="point">{{ point }}</li>
-        </ul>
+        <fieldset class="min-w-0 space-y-4" :disabled="isBusy">
+          <legend class="sr-only">{{ text.title }}</legend>
+          <ul class="list-outside list-disc space-y-1 ps-4 leading-relaxed">
+            <li v-for="point in text.points" :key="point">{{ point }}</li>
+          </ul>
 
-        <ul
-          v-if="action === 'encrypt-plain'"
-          class="border-border bg-bg-base text-text-strong max-h-40 space-y-0.5 overflow-y-auto rounded-lg border p-3 font-mono"
-          aria-label="Folders to encrypt"
-        >
-          <li v-for="folder in plainFolders" :key="folder" class="wrap-anywhere">{{ folder }}</li>
-        </ul>
-
-        <template v-if="needsCurrent">
-          <fieldset
-            v-if="action !== 'reset-passphrase'"
-            class="flex flex-wrap items-center gap-x-4 gap-y-2"
+          <ul
+            v-if="action === 'encrypt-plain'"
+            class="border-border bg-bg-base text-text-strong max-h-40 space-y-0.5 overflow-y-auto rounded-lg border p-3 font-mono"
+            aria-label="Folders to encrypt"
           >
-            <legend class="text-text-main mb-1.5 text-xs font-medium">Confirm with</legend>
-            <label
-              v-for="option in SECRET_KINDS"
-              :key="option.value"
-              class="flex min-h-6 cursor-pointer items-center gap-2"
+            <li v-for="folder in plainFolders" :key="folder" class="wrap-anywhere">{{ folder }}</li>
+          </ul>
+
+          <template v-if="needsCurrent">
+            <fieldset
+              v-if="action !== 'reset-passphrase'"
+              class="flex flex-wrap items-center gap-x-4 gap-y-2"
             >
+              <legend class="text-text-main mb-1.5 text-xs font-medium">Confirm with</legend>
+              <label
+                v-for="option in SECRET_KINDS"
+                :key="option.value"
+                class="flex min-h-6 cursor-pointer items-center gap-2"
+              >
+                <input
+                  v-model="secretKind"
+                  type="radio"
+                  :name="`${formId}-kind`"
+                  :value="option.value"
+                  class="border-border-strong bg-bg-base text-primary focus:ring-primary-fg focus:ring-offset-surface size-4"
+                  @change="clearCurrent"
+                />
+                {{ option.label }}
+              </label>
+            </fieldset>
+            <SecretInput
+              v-model="current"
+              :label="currentLabel"
+              :hint="currentHint"
+              :error="errors.current"
+              :visible="showSecrets"
+            />
+          </template>
+
+          <template v-if="needsNew">
+            <SecretInput
+              v-model="next"
+              label="New passphrase"
+              :hint="`At least ${MIN_PASSPHRASE_LENGTH} characters. A few random words work well.`"
+              :error="errors.next"
+              :visible="showSecrets"
+              autocomplete="new-password"
+            />
+            <SecretInput
+              v-model="repeat"
+              label="New passphrase again"
+              :error="errors.repeat"
+              :visible="showSecrets"
+              autocomplete="new-password"
+            />
+          </template>
+
+          <label
+            v-if="needsCurrent || needsNew"
+            class="flex min-h-6 w-fit cursor-pointer items-center gap-2"
+          >
+            <input v-model="showSecrets" type="checkbox" :class="CHECKBOX_CLASS" />
+            Show what I type
+          </label>
+          <div v-if="action === 'disable'" class="space-y-1.5">
+            <label class="flex min-h-6 cursor-pointer items-start gap-2">
               <input
-                v-model="secretKind"
-                type="radio"
-                :name="`${formId}-kind`"
-                :value="option.value"
-                class="border-border-strong bg-bg-base text-primary focus:ring-primary-fg focus:ring-offset-surface size-4"
-                @change="clearCurrent"
+                v-model="isAcknowledged"
+                type="checkbox"
+                :class="CHECKBOX_CLASS"
+                :aria-invalid="!!errors.acknowledged"
+                :aria-describedby="errors.acknowledged ? `${formId}-acknowledged` : undefined"
               />
-              {{ option.label }}
+              I understand that anyone who can open the share will be able to read these secrets
             </label>
-          </fieldset>
-          <SecretInput
-            v-model="current"
-            :label="currentLabel"
-            :hint="currentHint"
-            :error="errors.current"
-            :visible="showSecrets"
-          />
-        </template>
-
-        <template v-if="needsNew">
-          <SecretInput
-            v-model="next"
-            label="New passphrase"
-            :hint="`At least ${MIN_PASSPHRASE_LENGTH} characters. A few random words work well.`"
-            :error="errors.next"
-            :visible="showSecrets"
-            autocomplete="new-password"
-          />
-          <SecretInput
-            v-model="repeat"
-            label="New passphrase again"
-            :error="errors.repeat"
-            :visible="showSecrets"
-            autocomplete="new-password"
-          />
-        </template>
-
-        <label
-          v-if="needsCurrent || needsNew"
-          class="flex min-h-6 w-fit cursor-pointer items-center gap-2"
-        >
-          <input v-model="showSecrets" type="checkbox" :class="CHECKBOX_CLASS" />
-          Show what I type
-        </label>
-        <label v-if="action === 'disable'" class="flex min-h-6 cursor-pointer items-start gap-2">
-          <input v-model="isAcknowledged" type="checkbox" :class="CHECKBOX_CLASS" />
-          I understand that anyone who can open the share will be able to read these secrets
-        </label>
-
-        <p v-if="formError" :class="ERROR_CLASS" role="alert" tabindex="-1">{{ formError }}</p>
+            <p
+              v-if="errors.acknowledged"
+              :id="`${formId}-acknowledged`"
+              class="text-danger text-[11px] leading-normal"
+            >
+              {{ errors.acknowledged }}
+            </p>
+          </div>
+        </fieldset>
+        <div v-if="formError" :class="ERROR_CLASS" class="space-y-1" role="alert" tabindex="-1">
+          <p>{{ formError }}</p>
+          <p v-if="unusedKeyNote">{{ unusedKeyNote }}</p>
+        </div>
       </form>
 
       <div v-else-if="step === 'recovery'" class="space-y-4">
@@ -99,10 +119,23 @@
           forgotten, and Hangar can't show it again. If you lose both, nobody can read the encrypted
           secrets.
         </p>
+        <p v-if="action === 'rotate'" class="text-warning leading-relaxed">
+          Save it as a new entry. Keep the current key until this finishes.
+        </p>
         <div class="border-border bg-bg-base space-y-3 rounded-lg border p-3">
-          <code class="text-text-strong block font-mono text-sm leading-relaxed select-all">
-            {{ recoveryKey }}
-          </code>
+          <div class="space-y-1.5">
+            <label :for="`${formId}-recovery`" class="text-text-main block text-xs font-medium">
+              Recovery key
+            </label>
+            <textarea
+              :id="`${formId}-recovery`"
+              :value="recoveryKey"
+              readonly
+              rows="2"
+              class="input resize-none font-mono text-sm leading-relaxed"
+              @focus="($event.target as HTMLTextAreaElement).select()"
+            />
+          </div>
           <div class="flex items-center gap-3">
             <button type="button" class="btn-secondary" @click="copyRecoveryKey">
               <Copy class="size-3.5" aria-hidden="true" />
@@ -151,6 +184,7 @@
       <div v-else class="space-y-4">
         <h3 tabindex="-1" data-step class="focus:outline-none">{{ result.heading }}</h3>
         <p class="leading-relaxed">{{ result.detail }}</p>
+        <p v-if="result.keyNote" class="text-warning leading-relaxed">{{ result.keyNote }}</p>
         <p v-if="result.error" :class="ERROR_CLASS" role="alert">{{ result.error }}</p>
 
         <div v-if="result.failures.length" class="space-y-2">
@@ -160,7 +194,7 @@
               <span class="text-danger block wrap-anywhere">{{ failure.error }}</span>
             </li>
           </ul>
-          <p class="leading-relaxed">
+          <p v-if="canResume || canRetry" class="leading-relaxed">
             If a file can't be read, move it somewhere safe off the share, then
             {{ canResume ? 'resume' : 'try again' }}.
           </p>
@@ -190,7 +224,7 @@
           type="submit"
           :form="formId"
           :class="action === 'disable' ? 'btn-danger' : 'btn-solid'"
-          :disabled="isBusy || (action === 'disable' && !isAcknowledged)"
+          :disabled="isBusy"
         >
           <RefreshCw v-if="isBusy" class="size-3.5 animate-spin" aria-hidden="true" />
           <span>{{ makesRecoveryKey ? 'Continue' : text.confirm }}</span>
@@ -229,6 +263,7 @@
     type EncryptionAction,
     MIN_PASSPHRASE_LENGTH,
     normalisePassphrase,
+    OLD_KEY_DONE,
   } from '@/utils/encryptionText';
 
   type Step = 'form' | 'recovery' | 'running' | 'result';
@@ -236,6 +271,8 @@
   interface Outcome extends Pick<ChangeResult, 'failures' | 'skipped'> {
     heading: string;
     detail: string;
+    /** Which recovery key to keep, when a new one was shown. */
+    keyNote?: string;
     error?: string;
   }
 
@@ -282,9 +319,13 @@
   const copyMessage = ref('');
   const copyFailed = ref(false);
   const formError = ref('');
-  const errors = ref<{ current?: string; next?: string; repeat?: string }>({});
+  const errors = ref<{ current?: string; next?: string; repeat?: string; acknowledged?: string }>(
+    {},
+  );
   const result = ref<Outcome>({ heading: '', detail: '', failures: [], skipped: [] });
   const hasSucceeded = ref(false);
+  /** What main found in the key file; undefined when this dialog's change is not on the share. */
+  const started = ref<ChangeResult['started']>();
 
   const progress = computed(() => store.progress);
   // Files added while it runs are counted late, so `done` can pass `total`
@@ -295,9 +336,19 @@
       : 'This can take a while on a large share.',
   );
 
-  const canResume = computed(() => !hasSucceeded.value && store.changeInProgress);
-  // Without a status nobody knows whether it started, so starting again is not offered
-  const canRetry = computed(() => !hasSucceeded.value && !!store.status);
+  // Another PC's change may need secrets this dialog doesn't have, so only its own is resumed here
+  const canResume = computed(
+    () => !hasSucceeded.value && started.value === true && store.changeInProgress,
+  );
+  const canRetry = computed(() => !hasSucceeded.value && !started.value && !store.changeInProgress);
+  /** For a change that did not start, after its new recovery key may have been saved. */
+  const unusedKeyNote = computed(() => {
+    if (!recoveryKey.value) return '';
+    const note = 'The new recovery key is not in use.';
+    return action === 'rotate' && !store.changeInProgress
+      ? `${note} Your current one still works.`
+      : note;
+  });
 
   const currentLabel = computed(() => {
     if (secretKind.value === 'recoveryKey') return 'Recovery key';
@@ -352,6 +403,9 @@
         found.repeat = "The passphrases don't match.";
       }
     }
+    if (action === 'disable' && !isAcknowledged.value) {
+      found.acknowledged = 'Tick this to turn encryption off.';
+    }
     errors.value = found;
     return Object.keys(found).length === 0;
   }
@@ -376,12 +430,18 @@
     await goTo('form');
   }
 
+  /** Lock the form while it is worked on, moving focus off a field that is about to be disabled. */
+  function holdForm() {
+    isBusy.value = true;
+    content.value?.querySelector<HTMLElement>('[data-step]')?.focus();
+  }
+
   /**
    * Get the recovery key to show. Made once per dialog, so going back never invalidates one already
    * saved. The current secret is checked first, so nobody saves a key for a change that can't start.
    */
   async function prepareRecoveryKey() {
-    isBusy.value = true;
+    holdForm();
     try {
       if (needsCurrent) await portalService.unlockShare(currentSecret());
       recoveryKey.value ||= await portalService.newRecoveryKey();
@@ -407,7 +467,7 @@
 
   /** Actions that finish at once and touch no files: close on success, stay on the form otherwise. */
   async function applyToThisShare() {
-    isBusy.value = true;
+    holdForm();
     try {
       await store.run(() => {
         if (action === 'acknowledge') return portalService.acknowledgePlainShare();
@@ -436,21 +496,19 @@
 
   /** Start the change and show how it ends. */
   async function startChange() {
-    await runChange(requestChange, action !== 'resume');
+    await runChange(requestChange);
   }
 
-  /** Finish a change this dialog started. Replacing the key already made the new passphrase the valid one. */
+  /** Finish a change this dialog started. Its own new passphrase, if any, is the one in use. */
   async function resumeChange() {
     const secret: ShareSecret = makesRecoveryKey ? { passphrase: next.value } : currentSecret();
-    await runChange(() => portalService.resumeEncryption(secret), true);
+    await runChange(() => portalService.resumeEncryption(secret));
   }
 
-  /**
-   * Run a change that rewrites files, with progress. An error returns to the form when it is certain
-   * nothing is under way, so what was typed can be corrected.
-   */
-  async function runChange(request: () => Promise<ChangeResult>, mayHaveStarted: boolean) {
+  /** Run a change that rewrites files, with progress, and show how it ended. */
+  async function runChange(request: () => Promise<ChangeResult>) {
     if (isBusy.value) return;
+    const wasStarted = started.value;
     isBusy.value = true;
     formError.value = '';
     void goTo('running');
@@ -458,41 +516,56 @@
       const res = await store.run(request);
       isBusy.value = false;
       hasSucceeded.value = res.success;
-      result.value = { ...describe(res), failures: res.failures, skipped: res.skipped };
+      started.value = res.started;
+      const { failures, skipped, error } = res;
+      result.value = { ...describe(res), failures, skipped, error };
       if (res.success) clearSecrets();
       await goTo('result');
     } catch (err) {
       isBusy.value = false;
-      if (!mayHaveStarted || (store.status && !store.changeInProgress)) return failForm(err);
-      result.value = {
-        heading: store.status ? 'The change is not finished' : 'The change may not be finished',
-        detail: store.status
-          ? 'No files are lost. Nobody can sync secrets until it is finished.'
-          : 'Hangar could not check how far it got. No files are lost. Reconnect to the share, then use Check Again in Settings.',
-        error: readableMessage(err),
-        failures: [],
-        skipped: [],
-      };
-      await goTo('result');
+      await showRejection(err, !!wasStarted);
     }
   }
 
-  /** Say how a change ended. A refused one can leave everything as it was, which must not read as half done. */
-  function describe(res: ChangeResult): Pick<Outcome, 'heading' | 'detail'> {
-    if (res.success) return { heading: 'Finished', detail: text.value.done };
-    if (!store.status) {
-      return {
-        heading: 'The change may not be finished',
-        detail:
-          'Some files need attention, and Hangar could not check how far it got. Reconnect to the share, then use Check Again in Settings.',
-      };
-    }
-    if (store.changeInProgress) {
-      return {
-        heading: 'Some files need attention',
-        detail:
-          'The change is not finished, and nobody can sync secrets until it is. No files are lost. Fix these, then resume.',
-      };
+  /**
+   * Main only rejects when this request left nothing on the share. The form is shown again so it can be
+   * corrected, unless another PC's change is in the way or the dialog's own change had already begun.
+   */
+  async function showRejection(err: unknown, wasStarted: boolean) {
+    started.value = undefined;
+    const isOthers = store.changeInProgress && action !== 'resume';
+    if (!wasStarted && !isOthers) return failForm(err);
+    result.value = {
+      heading: wasStarted ? 'The change could not be resumed' : 'Your change was not started',
+      detail: wasStarted
+        ? 'Close this and check the Encryption section in Settings for where it stands.'
+        : `Another change to this share's encryption is in progress${startedBy()}. Close this and check with them.`,
+      keyNote: wasStarted ? keepBothNote() : unusedKeyNote.value,
+      error: readableMessage(err),
+      failures: [],
+      skipped: [],
+    };
+    await goTo('result');
+  }
+
+  /** Names whoever started the change in progress, if the key file says. */
+  const startedBy = (): string =>
+    store.status?.change ? `, started by ${store.status.change.by}` : '';
+
+  /** For when it isn't settled which recovery key will be the one to keep. */
+  function keepBothNote(): string {
+    if (!recoveryKey.value) return '';
+    return action === 'rotate'
+      ? 'Keep both the old and the new recovery key until this is finished.'
+      : 'Keep the new recovery key until this is finished.';
+  }
+
+  /** Say how a change ended, and which recovery key to keep. */
+  function describe(res: ChangeResult): Pick<Outcome, 'heading' | 'detail' | 'keyNote'> {
+    if (res.success) {
+      const replacedKey = action === 'resume' && stateBefore === 'rotating';
+      const detail = replacedKey ? `${text.value.done} ${OLD_KEY_DONE}` : text.value.done;
+      return { heading: 'Finished', detail };
     }
     if (action === 'encrypt-plain') {
       return {
@@ -500,9 +573,35 @@
         detail: 'These could not be encrypted yet. No files are lost.',
       };
     }
+    if (!res.started) {
+      return {
+        heading: 'Nothing was changed',
+        detail: 'Hangar checked the share first and found files that would stop this partway.',
+        keyNote: unusedKeyNote.value,
+      };
+    }
+    if (res.started === 'unknown' || !store.status) {
+      return {
+        heading: 'The change may not be finished',
+        detail:
+          'Hangar could not check how far it got. No files are lost. Reconnect to the share, then use Check Again in Settings.',
+        keyNote: keepBothNote(),
+      };
+    }
+    if (!store.changeInProgress) {
+      return {
+        heading: 'The change is no longer in progress',
+        detail:
+          'It stopped on this PC, and another PC seems to have finished it. Check the Encryption section in Settings.',
+        keyNote: keepBothNote(),
+      };
+    }
     return {
-      heading: 'Nothing was changed',
-      detail: 'Hangar checked the share first and found files that would stop this partway.',
+      heading: res.failures.length ? 'Some files need attention' : 'The change is not finished',
+      detail: `Nobody can sync secrets until it is finished. No files are lost. ${
+        res.failures.length ? 'Fix these, then resume.' : 'Resume to carry on.'
+      }`,
+      keyNote: keepBothNote(),
     };
   }
 

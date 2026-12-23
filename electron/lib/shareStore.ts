@@ -4,6 +4,7 @@ import { randomUUID } from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import type { BlockReason } from '../../src/types';
+import { LOCK_MESSAGES } from '../../src/utils/shareLock';
 import {
   errorMessage,
   isMissing,
@@ -12,7 +13,7 @@ import {
   resolveInside,
   writeFileAtomic,
 } from './files';
-import { KEY_FILE, type KeyFile, readKeyFile } from './keyFile';
+import { type KeyFile, readKeyFile } from './keyFile';
 import { loadStored, saveLastState, type StoredShare } from './keyStore';
 import { decryptBytes, encryptBytes, isEncrypted } from './vaultCrypto';
 
@@ -23,23 +24,13 @@ export const VAULT_FOLDER = 'vault';
 export const PLACEHOLDER =
   'Encrypted by Hangar. Update Hangar to the latest version to read these secrets.';
 
-const BLOCK_MESSAGES: Record<BlockReason, string> = {
-  'needs-passphrase':
-    'The secrets on this share are encrypted. Enter the team passphrase in Settings to use them.',
-  'change-in-progress':
-    'Encryption is being changed on this share. Try again once that has finished.',
-  'key-file-missing': `This share was encrypted, but its key file (${KEY_FILE}) is missing. Restore it before syncing secrets.`,
-  'confirm-plain':
-    'Encryption was turned off for this share. Confirm that in Settings before writing secrets to it as plain text.',
-};
-
 /** Secrets on the share can't be used until someone acts; `reason` says what is needed. */
 export class ShareLockedError extends Error {
   reason: BlockReason;
 
   /** Uses the standard message for the reason. */
   constructor(reason: BlockReason) {
-    super(BLOCK_MESSAGES[reason]);
+    super(LOCK_MESSAGES[reason]);
     this.name = 'ShareLockedError';
     this.reason = reason;
   }

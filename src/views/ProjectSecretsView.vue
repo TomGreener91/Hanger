@@ -6,9 +6,7 @@
           <h2>Secrets Management</h2>
         </div>
         <p class="page-subtitle">
-          {{ project.localPath || 'Not cloned here' }} &bull; \{{
-            project.remoteFolder || project.id
-          }}\secrets
+          {{ project.localPath || 'Not cloned here' }} &bull; {{ shareFolder }}
         </p>
       </div>
 
@@ -146,7 +144,7 @@
   import type { Notice } from '@/stores/notice.store';
   import { useSecretsStore } from '@/stores/secrets.store';
   import type { ProjectEntry } from '@/types';
-  import { BLOCK_TEXT } from '@/utils/encryptionText';
+  import { LOCK_MESSAGES } from '@/utils/shareLock';
 
   const { project } = defineProps<{ project: ProjectEntry }>();
 
@@ -159,10 +157,22 @@
 
   /** What stops or limits syncing with the share, each fixed from Settings. */
   const shareNotices = computed<Notice[]>(() => {
-    const blocked = encryptionStore.status?.blocked;
-    return [blocked && BLOCK_TEXT[blocked], secretsStore.shareWarning]
-      .filter((text) => !!text)
-      .map((text) => ({ kind: 'warning', text: text as string }));
+    const { status, error } = encryptionStore;
+    const texts = [
+      error && `Could not check this share's encryption: ${error}`,
+      status?.blocked && LOCK_MESSAGES[status.blocked],
+      secretsStore.shareWarning,
+    ];
+    return texts.flatMap((text) => (text ? [{ kind: 'warning', text }] : []));
+  });
+
+  /** Where the project's secrets are on the share, naming only what is known about its encryption. */
+  const shareFolder = computed(() => {
+    const folder = `\\${project.remoteFolder || project.id}`;
+    const { status } = encryptionStore;
+    if (status?.state === 'on') return `${folder}\\vault`;
+    const isPlain = status?.state === 'off' && status.blocked !== 'key-file-missing';
+    return isPlain ? `${folder}\\secrets` : folder;
   });
 
   // A share that only refuses writes still scans, so the scan alone would not show it

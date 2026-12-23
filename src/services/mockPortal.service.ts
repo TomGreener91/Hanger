@@ -15,6 +15,7 @@ import type {
   SyncStatus,
 } from '@/types';
 import { PREFS_KEY } from '@/stores/ui.store';
+import { LOCK_MESSAGES } from '@/utils/shareLock';
 import { describeSecretConflicts, mergeSecretContent } from '@/utils/secretParser';
 
 /**
@@ -510,7 +511,8 @@ const previewOption = (name: string): string =>
  * Share encryption in the preview; no secret is kept, and any secret works unless it contains
  * "wrong". `?encryption=` picks the starting screen from `ENCRYPTION_SCREENS`, or `error` for a status
  * that can't be read. `&encryption-result=` sets how the first change ends: `refused` (nothing
- * started), `partial` (stops partway), `dropped` (stops partway with an error) or `skipped`.
+ * started), `partial` (stops partway), `dropped` (stops partway with an error), `unknown` (the same, and
+ * the share can't be read after), `taken` (another PC started its own change first) or `skipped`.
  */
 const mockEncryption: EncryptionStatus = {
   state: 'off',
@@ -521,13 +523,14 @@ const mockEncryption: EncryptionStatus = {
 if (mockEncryption.blocked === 'change-in-progress') {
   mockEncryption.change = { by: 'alice', startedAt: minutesAgo(25) };
 }
+let isMockShareLost = previewOption('encryption') === 'error';
 let nextChangeResult = previewOption('encryption-result');
 
 const progressListeners = new Set<(progress: ChangeProgress) => void>();
 
 /** A copy of the preview's encryption status, as IPC would deliver it. */
 export function mockGetEncryptionStatus(): Promise<EncryptionStatus> {
-  if (previewOption('encryption') === 'error') {
+  if (isMockShareLost) {
     const keyFile = `${mockState.config.globalNetworkRoot}\\.hangar-key.json`;
     return Promise.reject(new Error(`${keyFile} is damaged or unsupported`));
   }
@@ -537,7 +540,7 @@ export function mockGetEncryptionStatus(): Promise<EncryptionStatus> {
 /** What a scan of one project meets on the share: an error when locked, or a warning to show. */
 export function mockShareWarning(remoteFolder: string): string | undefined {
   if (mockEncryption.blocked && mockEncryption.blocked !== 'confirm-plain') {
-    throw new Error('The secrets on this share cannot be read');
+    throw new Error(LOCK_MESSAGES[mockEncryption.blocked]);
   }
   return mockEncryption.plainFolders.includes(remoteFolder)
     ? "This share is encrypted, but the project also has a plain 'secrets' folder, probably from an older version of Hangar. Any files in it are not encrypted and are not synced."
@@ -578,6 +581,13 @@ export async function mockEncryptionChange(
     return { success: false, failures: MOCK_FAILURES, skipped: MOCK_SKIPPED };
   }
 
+  if (outcome === 'taken') {
+    const change = { by: 'alice', startedAt: minutesAgo(1) };
+    const state = during === 'on' ? 'rotating' : during;
+    Object.assign(mockEncryption, { state, blocked: 'change-in-progress', change });
+    throw new Error('Encryption was changed from another PC');
+  }
+
   const wasOff = mockEncryption.state === 'off';
   const change = { by: 'you', startedAt: new Date().toISOString() };
   if (during !== 'on') {
@@ -587,11 +597,17 @@ export async function mockEncryptionChange(
   for (let done = 0; done <= total; done++) {
     await new Promise((resolve) => setTimeout(resolve, 120));
     progressListeners.forEach((listener) => listener({ done, total }));
-    if (outcome === 'dropped' && done === total / 2) {
-      throw new Error('ENETUNREACH: the network share is not reachable');
+    if ((outcome === 'dropped' || outcome === 'unknown') && done === total / 2) {
+      isMockShareLost = outcome === 'unknown';
+      const error = 'ENETUNREACH: the network share is not reachable';
+      const started = isMockShareLost ? 'unknown' : true;
+      return { success: false, started, error, failures: [], skipped: [] };
     }
   }
-  if (outcome === 'partial') return { success: false, failures: MOCK_FAILURES, skipped: [] };
+  if (outcome === 'partial') {
+    const started = during === 'on' ? undefined : true;
+    return { success: false, started, failures: MOCK_FAILURES, skipped: [] };
+  }
 
   Object.assign(mockEncryption, {
     state: during === 'disabling' ? 'off' : 'on',

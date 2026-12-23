@@ -14,14 +14,7 @@
     </div>
 
     <div class="space-y-2 text-xs leading-relaxed" role="status">
-      <p v-if="isRunningElsewhere" class="text-text-main">
-        This PC is changing the share's encryption.
-        <template v-if="store.progress">
-          {{ store.progress.done }} of {{ store.progress.total }} files done.
-        </template>
-        Keep Hangar open until it finishes.
-      </p>
-      <template v-else-if="store.error">
+      <template v-if="store.error">
         <p class="text-danger wrap-anywhere">
           Could not check this share's encryption: {{ store.error }}
         </p>
@@ -76,7 +69,7 @@
       </p>
     </div>
 
-    <div v-if="!isRunningElsewhere" class="flex flex-wrap items-center gap-2">
+    <div class="flex flex-wrap items-center gap-2">
       <button
         v-for="button in buttons"
         :key="button.action"
@@ -97,7 +90,7 @@
     </div>
 
     <div
-      v-if="status?.plainFolders.length && !isRunningElsewhere"
+      v-if="status?.plainFolders.length"
       class="border-warning/40 bg-warning/10 space-y-2 rounded-lg border p-3 text-xs"
     >
       <p class="text-text-main leading-relaxed">
@@ -123,6 +116,7 @@
 
 <script setup lang="ts">
   import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue';
+  import { onBeforeRouteLeave } from 'vue-router';
   import { Lock, RefreshCw } from '@lucide/vue';
   import EncryptionDialog from '@/components/EncryptionDialog.vue';
   import { useConfigStore } from '@/stores/config.store';
@@ -148,8 +142,6 @@
   const openAction = ref<EncryptionAction | null>(null);
 
   const status = computed(() => store.status);
-  /** Settings was left and reopened during a change, so its dialog is gone but the work goes on. */
-  const isRunningElsewhere = computed(() => store.isChanging && !openAction.value);
 
   /** Local date and time a change began; anyone can edit the key file, so it may not be a date. */
   const startedAt = computed(() => {
@@ -221,6 +213,9 @@
     openAction.value = null;
     await keepFocus();
   }
+
+  // The dialog is the only place that lists what failed, so Back must not close it during a change
+  onBeforeRouteLeave(() => !store.isChanging);
 
   onMounted(() => void store.refresh());
   // Another share has its own key file

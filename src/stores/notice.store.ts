@@ -7,10 +7,10 @@ export interface Notice {
   text: string;
 }
 
-/** Strip Electron's "Error invoking remote method 'x': Error:" prefix from IPC failures. */
+/** Strip Electron's "Error invoking remote method 'x': SomeError:" prefix from IPC failures. */
 export function readableMessage(err: unknown): string {
   const raw = err instanceof Error ? err.message : String(err);
-  return raw.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '');
+  return raw.replace(/^Error invoking remote method '[^']+': (?:\w*Error: )?/, '');
 }
 
 /** The single app-wide banner, so failures never disappear silently into the console. */

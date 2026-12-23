@@ -1,4 +1,4 @@
-import type { BlockReason, EncryptionStatus, ShareState } from '@/types';
+import type { EncryptionStatus, ShareState } from '@/types';
 
 /** Everything a user can do about a share's encryption, each with its own dialog. */
 export type EncryptionAction =
@@ -24,6 +24,10 @@ export interface ActionText {
 
 const NO_CANCEL =
   'Nobody can sync secrets until it finishes. Once started it cannot be cancelled, only finished.';
+
+/** Backups made before the key was replaced still need the key that encrypted them. */
+export const OLD_KEY_DONE =
+  "You can now remove the old recovery key's entry, unless you may need to open older backups of the share.";
 
 const CHANGE_PASSPHRASE_POINTS = [
   'The old passphrase stops working. Hangar asks for the new one on every other PC.',
@@ -77,7 +81,7 @@ export const ACTION_TEXT: Record<EncryptionAction, ActionText> = {
       NO_CANCEL,
     ],
     confirm: 'Replace Key',
-    done: 'Key replaced. Share the new passphrase with your team; each PC asks for it once.',
+    done: `Key replaced. Share the new passphrase with your team; each PC asks for it once. ${OLD_KEY_DONE}`,
   },
   unlock: {
     title: 'Unlock Secrets',
@@ -115,18 +119,6 @@ export const ACTION_TEXT: Record<EncryptionAction, ActionText> = {
     confirm: 'Continue Without Encryption',
     done: 'This PC will save secrets to the share as plain text.',
   },
-};
-
-/** Why secrets can't be used, for the Secrets tab; Settings has the controls. */
-export const BLOCK_TEXT: Record<BlockReason, string> = {
-  'needs-passphrase':
-    'The secrets on this share are encrypted. Enter the team passphrase in Settings to use them.',
-  'change-in-progress':
-    'Encryption is being changed on this share, so secrets cannot be synced until that finishes.',
-  'key-file-missing':
-    'This share was encrypted, but its key file (.hangar-key.json) is missing. Secrets cannot be synced until it is restored.',
-  'confirm-plain':
-    'Encryption was turned off for this share. Confirm that in Settings before saving secrets to it as plain text.',
 };
 
 /** What a half-finished change was doing. */

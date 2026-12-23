@@ -2,8 +2,9 @@ import { ref } from 'vue';
 import { defineStore } from 'pinia';
 import type { FileSyncItem, SecretConflict, SecretResolution, SyncDirection } from '@/types';
 import { portalService } from '@/services/portal.service';
+import { isLockMessage } from '@/utils/shareLock';
 import { useEncryptionStore } from './encryption.store';
-import { useNoticeStore } from './notice.store';
+import { readableMessage, useNoticeStore } from './notice.store';
 import { useProjectStatusStore } from './projectStatus.store';
 
 export interface OpenDiff {
@@ -50,7 +51,7 @@ export const useSecretsStore = defineStore('secrets', () => {
       const encryptionStore = useEncryptionStore();
       await encryptionStore.refresh();
       // The Secrets tab and Settings explain a locked share themselves, with what to do about it
-      if (!encryptionStore.isLocked) {
+      if (!encryptionStore.isLocked || !isLockMessage(readableMessage(err))) {
         useNoticeStore().showError(err, 'Could not scan project files');
       }
     } finally {

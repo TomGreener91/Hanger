@@ -497,6 +497,7 @@ describe('interrupted changes', () => {
 
     expect(result).toEqual({
       success: false,
+      started: true,
       failures: [{ path: path.join('billing', 'secrets', '.env'), error: 'EPERM: in use' }],
       skipped: [],
     });
@@ -542,7 +543,12 @@ describe('interrupted changes', () => {
       await fsp.writeFile(at(KEY_FILE), JSON.stringify({ ...current, state: 'on' }));
     });
 
-    await expect(resumeChange(sb.share, recovery)).rejects.toThrow(/another PC/);
+    // The other PC finished the same change, so the key this one holds is the one in use
+    expect(await resumeChange(sb.share, recovery)).toMatchObject({
+      success: false,
+      started: true,
+      error: expect.stringMatching(/another PC/) as string,
+    });
     vi.restoreAllMocks();
     expect(await fsp.readFile(at('billing/vault/.env'))).toEqual(before);
     expect(await exists(at('billing/vault/.history'))).toBe(true);
@@ -902,6 +908,65 @@ describe('unlockShare and acknowledgePlain', () => {
   });
 });
 
+describe('whether a failed change was started', () => {
+  const keyFile = () => at(KEY_FILE);
+
+  /** Run something right after this PC's key file is first written. */
+  function afterKeyFile(then: () => Promise<void>): void {
+    const real = fsp.writeFile;
+    vi.spyOn(fsp, 'writeFile').mockImplementation(async (file, ...rest) => {
+      await real(file, ...rest);
+      if (file !== keyFile()) return;
+      vi.restoreAllMocks();
+      await then();
+    });
+  }
+
+  it('leaves it out when the change was refused', async () => {
+    await put('billing/project.json', '{}');
+    await put('billing/secrets/.env', encryptBytes(Buffer.from('X'), key, 'ffffffff'));
+    const result = await enable();
+    expect(result.success).toBe(false);
+    expect(result).not.toHaveProperty('started');
+    expect(await stateNow()).toBeUndefined();
+  });
+
+  it('says so when an error follows the key file, whose secrets are then in use', async () => {
+    await put('billing/project.json', '{}');
+    afterKeyFile(() => {
+      safeStorage.encryptString.mockImplementationOnce(() => {
+        throw new Error('store failed');
+      });
+      return Promise.resolve();
+    });
+    const result = await enable();
+    vi.restoreAllMocks();
+    expect(result).toMatchObject({ success: false, started: true, error: 'store failed' });
+    expect(await resumeChange(sb.share, { passphrase: PASSPHRASE })).toEqual({
+      success: true,
+      failures: [],
+      skipped: [],
+    });
+  });
+
+  it("throws when another PC's change replaced this one", async () => {
+    await put('billing/project.json', '{}');
+    afterKeyFile(async () => {
+      const file = JSON.parse(await readText(keyFile())) as KeyFile;
+      const other = { ...file, activeKeyId: KEY_ID, keys: { [KEY_ID]: wrapped } };
+      await fsp.writeFile(keyFile(), JSON.stringify(other));
+    });
+    await expect(enable()).rejects.toThrow();
+    expect((await readKeyFile(sb.share))?.activeKeyId).toBe(KEY_ID);
+  });
+
+  it('is unknown when the key file cannot be read back', async () => {
+    await put('billing/project.json', '{}');
+    afterKeyFile(() => fsp.writeFile(keyFile(), 'cut off'));
+    expect(await enable()).toMatchObject({ success: false, started: 'unknown' });
+  });
+});
+
 describe('getEncryptionStatus', () => {
   it('still gives the state when the share cannot be searched for plain folders', async () => {
     await setShare('on');
@@ -1161,7 +1226,7 @@ describe('rotateKey', () => {
       return data;
     });
 
-    await expect(resume()).rejects.toThrow(/another PC/);
+    expect(await resume()).toMatchObject({ success: false, started: true });
     vi.restoreAllMocks();
     expect([...(await shareFiles()).keys()].filter((rel) => rel.includes('/.~'))).toEqual([]);
   });
