@@ -106,7 +106,7 @@ const TRASH_FOLDER = '.trash';
 const HISTORY_FOLDER = '.history';
 const TEMP_FILE = /^\.~.*\.tmp$/;
 /** A file's bytes from before its key was replaced, kept until the new ones have been read back. */
-const REKEY_COPY = /^\.~rekey-(.+)\.tmp$/;
+const REKEY_COPY = /^\.~rekey-(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}-)?(.+)\.tmp$/;
 const MAGIC_BYTES = 8;
 /** Older versions can add files during a change, so the share is checked again this many times. */
 const MAX_PASSES = 3;
@@ -131,9 +131,12 @@ async function exclusively<T>(run: () => Promise<T>): Promise<T> {
 const tempBeside = (file: string): string =>
   path.join(path.dirname(file), `.~${path.basename(file)}.${randomUUID()}.tmp`);
 
-/** Where a file's old bytes are kept while its key is replaced; fixed, so a resumed change finds it. */
+/**
+ * Where a file's old bytes are kept while its key is replaced. A resumed change finds it by pattern;
+ * the name is unique so that a PC finishing the file never deletes another's copy along with its own.
+ */
 const rekeyCopyOf = (file: string): string =>
-  path.join(path.dirname(file), `.~rekey-${path.basename(file)}.tmp`);
+  path.join(path.dirname(file), `.~rekey-${randomUUID()}-${path.basename(file)}.tmp`);
 
 /** The file that a copy made by `rekeyCopyOf` belongs to. */
 const originalOf = (copy: string): string =>
@@ -346,9 +349,26 @@ async function requireUnchanged(file: string, expected: FileVersion | null): Pro
   if (!same) throw new Error('It was changed while being converted. Try again');
 }
 
+/** This run's own copy of a file's old bytes, which can restore the file if writing it is cut off. */
+interface OwnCopy {
+  path: string;
+  version: FileVersion;
+}
+
+/** Write a copy of a file's old bytes and prove it can be read. */
+async function saveCopy(change: Change, { path: copy, version }: OwnCopy): Promise<void> {
+  // Otherwise a copy could be left on a share where the change is already over
+  await requireCurrent(change);
+  await fs.promises.writeFile(copy, version.data, { flush: true });
+  await fs.promises.utimes(copy, version.mtimeMs / 1000, version.mtimeMs / 1000);
+  if (!(await fs.promises.readFile(copy)).equals(version.data)) {
+    throw new Error('A copy of the old version did not save correctly');
+  }
+}
+
 /**
  * Write one destination file and prove it can be read. Unlike `writeFileAtomic` this writes in place
- * only when `hasCopy` says a proven copy beside the file can restore it, so an interrupted change can't
+ * only when given a `copy` that can restore the file, so an interrupted change can't
  * leave a cut-off file that looks like the newest version. The modified time is set first, because
  * sync uses it to label files that have no merge base.
  */
@@ -358,7 +378,7 @@ async function place(
   plain: Buffer,
   mtimeMs: number,
   replacing: FileVersion | null,
-  hasCopy = false,
+  copy?: OwnCopy,
 ): Promise<void> {
   await fs.promises.mkdir(path.dirname(target), { recursive: true });
   const temp = tempBeside(target);
@@ -380,9 +400,18 @@ async function place(
       await renameWithRetry(temp, target);
     } catch (err) {
       // Some SMB shares deny renaming over an existing file but let it be written
-      if (!hasCopy || !isRetryableRename(err)) throw err;
-      await requireCurrent(change);
-      await requireUnchanged(target, replacing);
+      if (!copy || !isRetryableRename(err)) throw err;
+      // Again, as another PC resuming the same change may have deleted it during the retries
+      await saveCopy(change, copy);
+      try {
+        await requireCurrent(change);
+        await requireUnchanged(target, replacing);
+      } catch (changed) {
+        await fs.promises.rm(copy.path, { force: true }).catch(() => undefined);
+        throw changed;
+      }
+      // ponytail: another PC that sees the file finished between these checks and the end of this write
+      // can still delete the copy; only a lock on the share closes that
       await save(target);
     }
   } finally {
@@ -585,7 +614,12 @@ async function settleCopy(change: Change, copy: string): Promise<void> {
       change.state === 'rotating'
         ? change
         : { ...change, openTarget: change.openSource, seal: () => kept.data };
-    await place(restoring, file, plain, kept.mtimeMs, found, true);
+    const own = { path: rekeyCopyOf(file), version: kept };
+    await place(restoring, file, plain, kept.mtimeMs, found, own);
+    await fs.promises.rm(own.path, { force: true });
+  } else if (change.state === 'rotating' && keyIdOf(found.data) !== change.keyId) {
+    // Another PC may be about to write this file in place. Looked at again once it has the new key.
+    return;
   } else if (kept.mtimeMs < found.mtimeMs && isSameText(change, found, kept)) {
     // Written in place, then stopped before its modified time was set
     await fs.promises.utimes(file, kept.mtimeMs / 1000, kept.mtimeMs / 1000);
@@ -600,16 +634,10 @@ async function rekeyFile(change: Change, file: string): Promise<void> {
   const plain = decode(change.openSource, original.data, path.basename(file));
   if (keyIdOf(original.data) === change.keyId) return;
 
-  const copy = rekeyCopyOf(file);
-  // Otherwise a copy could be left on a share where the change is already over
-  await requireCurrent(change);
-  await fs.promises.writeFile(copy, original.data, { flush: true });
-  await fs.promises.utimes(copy, original.mtimeMs / 1000, original.mtimeMs / 1000);
-  if (!(await fs.promises.readFile(copy)).equals(original.data)) {
-    throw new Error('A copy of the old version did not save correctly');
-  }
-  await place(change, file, plain, original.mtimeMs, original, true);
-  await fs.promises.rm(copy, { force: true });
+  const copy = { path: rekeyCopyOf(file), version: original };
+  await saveCopy(change, copy);
+  await place(change, file, plain, original.mtimeMs, original, copy);
+  await fs.promises.rm(copy.path, { force: true });
 }
 
 /** Replace the key of every encrypted file in one project. */
