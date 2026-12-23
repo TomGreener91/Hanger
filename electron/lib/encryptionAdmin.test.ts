@@ -42,11 +42,17 @@ import {
   isEncrypted,
   keyIdOf,
   newDataKey,
+  newKeyId,
   newRecoveryKey,
   recoveryKeyBytes,
   wrapWithKey,
   wrapWithPassphrase,
 } from './vaultCrypto';
+
+vi.mock('./vaultCrypto', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./vaultCrypto')>();
+  return { ...actual, newKeyId: vi.fn(actual.newKeyId) };
+});
 
 const fsp = fs.promises;
 const PASSPHRASE = 'correct horse battery';
@@ -633,14 +639,38 @@ describe('disableEncryption', () => {
   it('keeps the key while any file cannot be decrypted', async () => {
     await seedEncrypted();
     await put('billing/vault/.env.bad', seal('B=1\n').subarray(0, -3));
-    await setShare('on');
-    const result = await disableEncryption(sb.share, recovery);
+    await setShare('disabling');
+    const result = await resumeChange(sb.share, recovery);
 
     expect(result.failures).toHaveLength(1);
     expect(result.failures[0].path).toContain('.env.bad');
     const file = await readKeyFile(sb.share);
     expect(file).toMatchObject({ state: 'disabling', activeKeyId: KEY_ID });
     expect(await exists(at('billing/vault/.env.bad'))).toBe(true);
+  });
+
+  it.each<[string, string, () => Buffer]>([
+    ['is damaged', 'vault', () => seal('B=1\n').subarray(0, -3)],
+    ['needs an earlier key', 'vault', () => encryptBytes(Buffer.from('B'), key, '4e5f6a7b')],
+    [
+      'was moved and needs an earlier key',
+      'secrets',
+      () => encryptBytes(Buffer.from('B'), key, '4e5f6a7b'),
+    ],
+  ])('does not lock the share when a file %s', async (_, folder, data) => {
+    await seedEncrypted();
+    await put('moved/project.json', '{}');
+    await put(`moved/${folder}/.env.bad`, data());
+    await setShare('on');
+    const file = (await readKeyFile(sb.share))!;
+    await writeKeyFile(sb.share, { ...file, keys: { ...file.keys, '4e5f6a7b': wrapped } });
+    const before = await shareFiles();
+    const result = await disableEncryption(sb.share, recovery);
+
+    expect(result.success).toBe(false);
+    expect(result.failures).toMatchObject([{ path: path.join('moved', folder, '.env.bad') }]);
+    expect(await stateNow()).toBe('on');
+    expect(await shareFiles()).toEqual(before);
   });
 
   it('decrypts every file before dropping the key, wherever it was moved', async () => {
@@ -1078,6 +1108,55 @@ describe('rotateKey', () => {
     expect(result.failures).toMatchObject([{ path: path.join('billing', 'vault', '.env.bad') }]);
     expect(await stateNow()).toBe('on');
     expect(await shareFiles()).toEqual(before);
+  });
+
+  it.each<[string, () => Promise<void>, string[]]>([
+    ['missing', () => fsp.rm(at('billing/vault/.env')), ['.~rekey-.env.tmp']],
+    ['damaged', () => put('billing/vault/.env', ''), ['.env', '.~rekey-.env.tmp']],
+    ['readable', () => Promise.resolve(), []],
+  ])('reports a copy it cannot open only if its file is %s', async (state, prepare, names) => {
+    await put(COPY, seal('A=1\n').subarray(0, -3));
+    await prepare();
+    await setShare('on');
+    const result = await rotate();
+
+    expect(result.success).toBe(state === 'readable');
+    const paths = names.map((name) => path.join('billing', 'vault', name));
+    expect(result.failures.map((failure) => failure.path).sort()).toEqual(paths.sort());
+    expect(await stateNow()).toBe('on');
+  });
+
+  it('leaves no copy behind once another PC has taken over', async () => {
+    await setRotating();
+    const real = fsp.readFile;
+    vi.spyOn(fsp, 'readFile').mockImplementation(async (...args: Parameters<typeof real>) => {
+      const data = await real(...args);
+      if (args[0] === at('billing/vault/.env')) {
+        const file = JSON.parse(String(await real(at(KEY_FILE)))) as KeyFile;
+        await fsp.writeFile(at(KEY_FILE), JSON.stringify({ ...file, state: 'on' }));
+      }
+      return data;
+    });
+
+    await expect(resume()).rejects.toThrow(/another PC/);
+    vi.restoreAllMocks();
+    expect([...(await shareFiles()).keys()].filter((rel) => rel.includes('/.~'))).toEqual([]);
+  });
+
+  it('never reuses the ID of a key already in the key file', async () => {
+    await setShare('on');
+    vi.mocked(newKeyId).mockReturnValueOnce(KEY_ID);
+    expect(await rotate()).toEqual(DONE);
+    const rotated = (await readKeyFile(sb.share))!;
+    expect(rotated.keys[KEY_ID]).toEqual(wrapped);
+    expect(rotated.activeKeyId).not.toBe(KEY_ID);
+
+    await disableEncryption(sb.share, nextRecovery);
+    vi.mocked(newKeyId).mockReturnValueOnce(KEY_ID).mockReturnValueOnce(rotated.activeKeyId);
+    expect((await enable()).success).toBe(true);
+    const enabled = (await readKeyFile(sb.share))!;
+    expect(enabled.keys).toMatchObject(rotated.keys);
+    expect(Object.keys(enabled.keys)).toHaveLength(3);
   });
 
   it('covers encrypted files outside known vaults and leaves plain ones alone', async () => {

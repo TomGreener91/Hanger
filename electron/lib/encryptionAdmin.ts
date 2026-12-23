@@ -141,6 +141,10 @@ const tempBeside = (file: string): string =>
 const rekeyCopyOf = (file: string): string =>
   path.join(path.dirname(file), `.~rekey-${path.basename(file)}.tmp`);
 
+/** The file that a copy made by `rekeyCopyOf` belongs to. */
+const originalOf = (copy: string): string =>
+  path.join(path.dirname(copy), path.basename(copy).replace(REKEY_COPY, '$1'));
+
 /** Whether a path is a folder, following links. */
 const isDirectory = async (file: string): Promise<boolean> =>
   (await statOptional(file))?.isDirectory() ?? false;
@@ -537,8 +541,8 @@ function needsRestoring(change: Change, found: FileVersion | null, name: string)
 
 /** Deal with a copy left by an earlier attempt, restoring the file from it if the file is damaged. */
 async function settleCopy(change: Change, copy: string): Promise<void> {
-  const name = path.basename(copy).replace(REKEY_COPY, '$1');
-  const file = path.join(path.dirname(copy), name);
+  const file = originalOf(copy);
+  const name = path.basename(file);
   const found = await readOptional(file);
   if (needsRestoring(change, found, name)) {
     const kept = await readOptional(copy);
@@ -557,6 +561,8 @@ async function rekeyFile(change: Change, file: string): Promise<void> {
   if (keyIdOf(original.data) === change.keyId) return;
 
   const copy = rekeyCopyOf(file);
+  // Otherwise a copy could be left on a share where the change is already over
+  await requireCurrent(change);
   await fs.promises.writeFile(copy, original.data, { flush: true });
   await fs.promises.utimes(copy, original.mtimeMs / 1000, original.mtimeMs / 1000);
   if (!(await fs.promises.readFile(copy)).equals(original.data)) {
@@ -823,12 +829,47 @@ const checkBeforeEnabling = (root: string, file: KeyFile | null): Promise<Change
     }
   });
 
-/** What would stop encryption being turned off. */
-const checkBeforeDisabling = (root: string): Promise<ChangeResult | null> =>
+/** Report a file these keys don't open, and tell whether it is there and opens. */
+async function checkOpens(
+  file: string,
+  keys: Map<string, Buffer>,
+  fail: (file: string, error: string) => void,
+): Promise<boolean> {
+  try {
+    const found = await readOptional(file);
+    if (!found) return false;
+    decode(
+      (data) => decryptBytes(data, (keyId) => keys.get(keyId)),
+      found.data,
+      path.basename(file),
+    );
+    return true;
+  } catch (err) {
+    fail(file, errorMessage(err));
+    return false;
+  }
+}
+
+/** Report links and encrypted files that would leave a change unfinished; gives the files that open. */
+async function checkEncryptedFiles(
+  tree: RekeyTree,
+  keys: Map<string, Buffer>,
+  fail: (file: string, error: string) => void,
+): Promise<Set<string>> {
+  for (const link of tree.links) fail(link, LINK_ERROR);
+  const readable = new Set<string>();
+  for (const file of tree.files) if (await checkOpens(file, keys, fail)) readable.add(file);
+  return readable;
+}
+
+/** What would stop encryption being turned off, including any file the current key does not open. */
+const checkBeforeDisabling = (
+  root: string,
+  keys: Map<string, Buffer>,
+): Promise<ChangeResult | null> =>
   precheck(root, false, async (project, fail) => {
     await checkPlaceholder(project, fail);
-    const vault = await walk(path.join(project, VAULT_FOLDER));
-    for (const link of vault.links) fail(link, LINK_ERROR);
+    await checkEncryptedFiles(await rekeyTree(project), keys, fail);
   });
 
 /** What would stop the key being replaced, including any file the current key does not open. */
@@ -837,18 +878,21 @@ const checkBeforeRotating = (
   keys: Map<string, Buffer>,
 ): Promise<ChangeResult | null> =>
   precheck(root, false, async (project, fail) => {
-    const { files, links } = await rekeyTree(project);
-    for (const link of links) fail(link, LINK_ERROR);
-    for (const file of files) {
-      try {
-        const found = await readOptional(file);
-        const open = (data: Buffer): Buffer => decryptBytes(data, (keyId) => keys.get(keyId));
-        if (found) decode(open, found.data, path.basename(file));
-      } catch (err) {
-        fail(file, errorMessage(err));
-      }
+    const tree = await rekeyTree(project);
+    const readable = await checkEncryptedFiles(tree, keys, fail);
+    // A copy only matters when its file can't be used
+    for (const copy of tree.copies) {
+      if (!readable.has(originalOf(copy))) await checkOpens(copy, keys, fail);
     }
   });
+
+/** An ID for a new key that no key in the file has, as reusing one would replace that key. */
+function unusedKeyId(file: KeyFile | null): string {
+  for (;;) {
+    const keyId = newKeyId();
+    if (!file || !Object.hasOwn(file.keys, keyId)) return keyId;
+  }
+}
 
 /** One above any version seen, so every PC that knows an earlier passphrase asks for the new one. */
 const nextPassphraseVersion = (file: KeyFile | null, stored: StoredShare | null): number =>
@@ -880,13 +924,13 @@ export function enableEncryption(
     const refused = await checkBeforeEnabling(root, await requireOff(root));
     if (refused) return refused;
     const key = newDataKey();
-    const keyId = newKeyId();
     const wrapped = await wrapKey(key, passphrase, recoveryKey);
     await requireWritable(root);
 
     const stored = await loadStored(root);
     // Read again right before writing: deriving the key takes long enough for another PC to start
     const previous = await requireOff(root);
+    const keyId = unusedKeyId(previous);
     const file: KeyFile = {
       version: 1,
       state: 'enabling',
@@ -912,7 +956,7 @@ export function disableEncryption(
   return exclusively(async () => {
     const file = await requireOn(root);
     const keys = await unlockKeys(file, secret);
-    const refused = await checkBeforeDisabling(root);
+    const refused = await checkBeforeDisabling(root, keys);
     if (refused) return refused;
     await requireWritable(root);
     // Read again, as checking the secret takes long enough for another PC to change something
@@ -999,7 +1043,6 @@ export function rotateKey(
     const oldKey = activeKeyOf(file, oldKeys);
     await requireNewSecrets(file.keys[file.activeKeyId], next, recoveryKey);
     const key = newDataKey();
-    const keyId = newKeyId();
     const wrapped = await wrapKey(key, next, recoveryKey);
     const refused = await checkBeforeRotating(root, oldKeys);
     if (refused) return refused;
@@ -1007,6 +1050,7 @@ export function rotateKey(
 
     const stored = await loadStored(root);
     const current = await requireSameSecrets(root, file);
+    const keyId = unusedKeyId(current);
     const rotating: KeyFile = {
       ...current,
       state: 'rotating',
