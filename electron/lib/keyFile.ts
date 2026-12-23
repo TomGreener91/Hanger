@@ -26,7 +26,7 @@ export interface KeyFile {
   state: ShareState;
   passphraseVersion: number;
   activeKeyId: string; // '' when off
-  keys: Record<string, WrappedKey>; // only the active key
+  keys: Record<string, WrappedKey>; // the active key, and any from before encryption was last turned off
   previous?: Sealed & { keyId: string }; // old key sealed by the new one, while rotating
   change?: { by: string; startedAt: string };
 }
@@ -117,28 +117,63 @@ export async function readKeyFile(root: string): Promise<KeyFile | null> {
   return null;
 }
 
+/** Whether every key wrapped in `other` can also be had from `file`. */
+const holdsKeysOf = (file: KeyFile, other: KeyFile): boolean =>
+  Object.keys(other.keys).every(
+    (keyId) => Object.hasOwn(file.keys, keyId) || file.previous?.keyId === keyId,
+  );
+
+/** Create the first key file, failing if another PC got there first. */
+async function createKeyFile(target: string, content: Buffer): Promise<void> {
+  try {
+    await fs.promises.writeFile(target, content, { flag: 'wx', flush: true });
+  } catch (cause) {
+    if ((cause as NodeJS.ErrnoException).code === 'EEXIST') {
+      throw new Error(`${target} was just created by another PC. Refresh and try again`, { cause });
+    }
+    // A cut-off file would block the whole share, so clear it away if it is ours
+    const partial = await readOptional(target).catch(() => null);
+    if (partial && content.subarray(0, partial.data.length).equals(partial.data)) {
+      await fs.promises.rm(target, { force: true }).catch(() => undefined);
+    }
+    throw cause;
+  }
+}
+
 /**
  * Replace the share's key file, which holds the only copy of the wrapped data key. The atomic
  * write can fall back to writing in place on SMB, so the old file is kept until the new one reads
- * back intact.
+ * back intact. A backup that holds a key found nowhere else is never overwritten or removed.
  */
 export async function writeKeyFile(root: string, file: KeyFile): Promise<void> {
   const target = path.join(root, KEY_FILE);
   const backup = `${target}.bak`;
   const current = await readOptional(target);
+  const parsed = current && parseKeyFile(current.data, target);
+  const earlier = await readOptional(backup);
+  const earlierFile = earlier && parseKeyFile(earlier.data, backup);
+  if (earlierFile && !holdsKeysOf(parsed ?? file, earlierFile)) {
+    const keyIds = Object.keys(earlierFile.keys).join(', ');
+    throw new Error(
+      `${backup} holds a key that the key file does not (${keyIds}). Move it somewhere safe off the share, then try again`,
+    );
+  }
   // A damaged file must not replace a backup that may be the last good copy
-  const backedUp = current !== null && parseKeyFile(current.data, target) !== null;
+  const backedUp = current !== null && parsed !== null;
   if (backedUp) await writeFileAtomic(backup, current.data);
 
   const content = Buffer.from(JSON.stringify(file, null, 2) + '\n');
-  await writeFileAtomic(target, content);
+  if (current) await writeFileAtomic(target, content);
+  else await createKeyFile(target, content);
   const written = await readOptional(target);
   if (!written?.data.equals(content)) {
     const kept = backedUp ? `. The previous one is at ${backup}` : '';
     throw new Error(`${target} did not save correctly${kept}`);
   }
   // An old passphrase wrap should not linger; failing to remove it doesn't undo the save
-  if (backedUp) await fs.promises.rm(backup, { force: true }).catch(() => undefined);
+  if (parsed && holdsKeysOf(file, parsed)) {
+    await fs.promises.rm(backup, { force: true }).catch(() => undefined);
+  }
 }
 
 /** Open the active data key with whichever secret the user has. */

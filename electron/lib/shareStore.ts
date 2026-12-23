@@ -1,9 +1,17 @@
 // The only reader and writer of secrets on the share. Callers always see plain text; the share's key
 // file decides which folder is used, and is read again before every write.
+import { randomUUID } from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import type { BlockReason } from '../../src/types';
-import { errorMessage, isMissing, readOptional, resolveInside, writeFileAtomic } from './files';
+import {
+  errorMessage,
+  isMissing,
+  readOptional,
+  renameWithRetry,
+  resolveInside,
+  writeFileAtomic,
+} from './files';
 import { KEY_FILE, type KeyFile, readKeyFile } from './keyFile';
 import { loadStored, saveLastState, type StoredShare } from './keyStore';
 import { decryptBytes, encryptBytes, isEncrypted } from './vaultCrypto';
@@ -221,14 +229,20 @@ export async function openShareStore(shareRoot: string, projectRoot: string): Pr
 
 /**
  * Put a file where the plain folder would be, which stops older versions from creating that folder
- * and writing plain text. Anything already there is kept.
+ * and writing plain text. Anything already there is kept. Renamed into place, so it is never cut off.
  */
 export async function writePlaceholder(projectRoot: string): Promise<void> {
+  const target = path.join(projectRoot, PLAIN_FOLDER);
+  // Already the placeholder, or a plain folder that must be kept for someone to encrypt
+  if (await statOptional(target)) return;
+  const temp = path.join(projectRoot, `.~${PLAIN_FOLDER}.${randomUUID()}.tmp`);
   try {
-    await fs.promises.writeFile(path.join(projectRoot, PLAIN_FOLDER), PLACEHOLDER, { flag: 'wx' });
+    await fs.promises.writeFile(temp, PLACEHOLDER);
+    await renameWithRetry(temp, target);
   } catch (err) {
-    // Already the placeholder, or a plain folder that must be kept for someone to encrypt
-    if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
+    if (!(await statOptional(target))) throw err;
+  } finally {
+    await fs.promises.rm(temp, { force: true }).catch(() => undefined);
   }
 }
 

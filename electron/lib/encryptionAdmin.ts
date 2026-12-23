@@ -14,6 +14,7 @@ import {
   requireDirectory,
 } from './files';
 import { type KeyFile, readKeyFile, type ShareSecret, unlockKeys, writeKeyFile } from './keyFile';
+import { isSafeFolderName } from './projects';
 import { loadStored, requireSecureStorage, saveLastState, saveStored } from './keyStore';
 import {
   activeKey,
@@ -46,6 +47,8 @@ export interface ChangeResult {
   success: boolean;
   /** Files or folders left as they were, by path relative to the share. */
   failures: { path: string; error: string }[];
+  /** Folders with a `secrets` folder left plain because nothing shows they are Hangar projects. */
+  skipped: string[];
 }
 
 type OnProgress = (p: ChangeProgress) => void;
@@ -87,6 +90,9 @@ const MAGIC_BYTES = 8;
 /** Older versions can add files during a change, so the share is checked again this many times. */
 const MAX_PASSES = 3;
 
+const LINK_ERROR = 'It is a link, which cannot be converted. Move it, then try again';
+const NOT_PLACEHOLDER_ERROR = 'It is a file that Hangar did not create. Move it, then try again';
+
 /** The change can't go on at all, unlike a problem with one file. */
 class SupersededError extends Error {}
 
@@ -111,8 +117,15 @@ const tempBeside = (file: string): string =>
 const isDirectory = async (file: string): Promise<boolean> =>
   (await statOptional(file))?.isDirectory() ?? false;
 
-/** Folder names in the team registry, lower case, so a project without project.json is still known. */
-async function registeredFolders(root: string): Promise<Set<string>> {
+/** Whether a path holds exactly the file Hangar leaves in place of the plain folder. */
+async function isPlaceholder(file: string): Promise<boolean> {
+  const stat = await statOptional(file);
+  if (!stat?.isFile() || stat.size !== Buffer.byteLength(PLACEHOLDER)) return false;
+  return (await fs.promises.readFile(file, 'utf-8')) === PLACEHOLDER;
+}
+
+/** Folder names in the team registry by lower-case name, so projects without project.json are known. */
+async function registeredFolders(root: string): Promise<Map<string, string>> {
   const registry = await readJson<unknown>(path.join(root, 'projects.json'));
   const list: unknown = Array.isArray(registry)
     ? registry
@@ -121,8 +134,8 @@ async function registeredFolders(root: string): Promise<Set<string>> {
     const { remoteFolder, id } = (entry ?? {}) as Record<string, unknown>;
     return remoteFolder || id;
   });
-  return new Set(
-    names.filter((name) => typeof name === 'string').map((name) => name.toLowerCase()),
+  return new Map(
+    names.filter((name) => typeof name === 'string').map((name) => [name.toLowerCase(), name]),
   );
 }
 
@@ -174,21 +187,43 @@ async function isHangarFolder(
   if (projectJson) return true;
   if (inTrash) return plain !== null || vault !== null;
   if (!vault?.isDirectory()) return false;
-  if (plain?.isFile()) return true;
-  return searchVaults && holdsEncryptedFiles(path.join(dir, VAULT_FOLDER));
+  if (plain?.isFile() && (await isPlaceholder(path.join(dir, PLAIN_FOLDER)))) return true;
+  if (!searchVaults && !plain?.isDirectory()) return false;
+  return holdsEncryptedFiles(path.join(dir, VAULT_FOLDER));
+}
+
+/** How hard to look for Hangar folders that nothing else identifies. */
+interface SearchOptions {
+  /** Also report folders this user can't open. Implies `searchVaults`. */
+  thorough?: boolean;
+  /** Look for encrypted files inside every unknown `vault` folder. */
+  searchVaults?: boolean;
+}
+
+/** What a look over the share found. */
+interface Findings {
+  projects: string[];
+  /** Folders that can't be checked and might be Hangar's. */
+  failures: ChangeResult['failures'];
+  /** Folders with a `secrets` folder that are not known to be Hangar's, by relative path. */
+  others: string[];
 }
 
 /**
- * Every Hangar project folder on the share, trashed ones included, and those that can't be checked.
- * `searchVaults` also looks inside unknown `vault` folders for encrypted files, which is slow but
- * needed before the key is dropped.
+ * Every Hangar project folder on the share, trashed ones included. `thorough` also looks inside every
+ * unknown `vault` folder and reports folders this user can't open: slow, and strict, but needed
+ * before the share's files stop being decrypted.
  */
 async function findProjects(
   root: string,
-  registered: Set<string>,
-  searchVaults = false,
-): Promise<{ projects: string[]; failures: ChangeResult['failures'] }> {
+  registered: Map<string, string>,
+  options: SearchOptions = {},
+): Promise<Findings> {
+  const thorough = options.thorough ?? false;
+  const searchVaults = options.searchVaults ?? thorough;
   const failures: ChangeResult['failures'] = [];
+  const others: string[] = [];
+  const listed = new Set<string>();
 
   /** Hangar folders directly inside `base`. */
   async function search(base: string, inTrash: boolean): Promise<string[]> {
@@ -196,16 +231,22 @@ async function findProjects(
     const checked = await Promise.all(
       entries.map(async (entry) => {
         const dir = path.join(base, entry.name);
+        const known = inTrash || registered.has(entry.name.toLowerCase());
+        if (!inTrash) listed.add(entry.name.toLowerCase());
         if (!inTrash && entry.name === TRASH_FOLDER) return [];
         if (!entry.isDirectory() && !entry.isSymbolicLink()) return [];
         try {
           if (!(await isDirectory(dir))) return [];
-          if (!inTrash && registered.has(entry.name.toLowerCase())) return [dir];
-          return (await isHangarFolder(dir, inTrash, searchVaults)) ? [dir] : [];
+          if (!inTrash && known) return [dir];
+          if (await isHangarFolder(dir, inTrash, searchVaults)) return [dir];
+          if (await isDirectory(path.join(dir, PLAIN_FOLDER))) {
+            others.push(path.relative(root, dir));
+          }
+          return [];
         } catch (err) {
           // Shares hold unrelated folders this user may not be allowed to open
           const denied = ['EPERM', 'EACCES'].includes((err as NodeJS.ErrnoException).code ?? '');
-          if (inTrash || !denied) {
+          if (known || thorough || !denied) {
             failures.push({ path: path.relative(root, dir), error: errorMessage(err) });
           }
           return [];
@@ -218,7 +259,17 @@ async function findProjects(
   const trash = path.join(root, TRASH_FOLDER);
   const projects = await search(root, false);
   if (await isDirectory(trash)) projects.push(...(await search(trash, true)));
-  return { projects, failures };
+
+  // A share can hide folders this user may not open, so ask for each missing one by name
+  for (const [id, name] of registered) {
+    if (listed.has(id) || !isSafeFolderName(name)) continue;
+    const error = await fs.promises.stat(path.join(root, name)).then(
+      () => 'It exists but the share does not list it',
+      (err: unknown) => (isMissing(err) ? null : errorMessage(err)),
+    );
+    if (error) failures.push({ path: name, error });
+  }
+  return { projects, failures, others };
 }
 
 /** The key file, provided this change is still the one it describes. */
@@ -286,6 +337,7 @@ async function place(
       throw new Error('The converted copy did not save correctly');
     }
     // ponytail: a write landing between this check and the rename is not seen; the share has no lock
+    await requireCurrent(change);
     await requireUnchanged(target, replacing);
     await renameWithRetry(temp, target);
   } finally {
@@ -333,7 +385,7 @@ async function convertFile(change: Change, project: string, source: string): Pro
   if (!existing || !existingPlain) {
     await place(change, target, plain, original.mtimeMs, null);
   } else if (!existingPlain.equals(plain)) {
-    if (original.mtimeMs > existing.mtimeMs) {
+    if (original.mtimeMs >= existing.mtimeMs) {
       await setAside(change, targetRoot, rel, existingPlain, existing.mtimeMs);
       await place(change, target, plain, original.mtimeMs, existing);
     } else {
@@ -350,10 +402,7 @@ async function convertFile(change: Change, project: string, source: string): Pro
 /** Make `secrets` a folder again, removing only a file that Hangar put there. */
 async function openPlainFolder(plainFolder: string): Promise<void> {
   if ((await statOptional(plainFolder))?.isFile()) {
-    // A cut-off placeholder counts, or an interrupted change could never be undone
-    if (!PLACEHOLDER.startsWith(await fs.promises.readFile(plainFolder, 'utf-8'))) {
-      throw new Error('It is a file that Hangar did not create. Move it, then try again');
-    }
+    if (!(await isPlaceholder(plainFolder))) throw new Error(NOT_PLACEHOLDER_ERROR);
     await fs.promises.rm(plainFolder);
   }
   await fs.promises.mkdir(plainFolder, { recursive: true });
@@ -366,7 +415,6 @@ async function decryptStrays(change: Change, plainFolder: string): Promise<void>
       const found = await readOptional(file);
       if (!found || !isEncrypted(found.data)) return;
       const plain = decode(change.openSource, found.data, path.basename(file));
-      await requireCurrent(change);
       await place(change, file, plain, found.mtimeMs, found);
     });
   }
@@ -381,6 +429,9 @@ async function convertProject(change: Change, project: string): Promise<void> {
     // Moved to the trash since it was listed; the next pass finds it there
     if (!(await isDirectory(project))) return;
     if (encrypting) {
+      if ((await statOptional(source))?.isFile() && !(await isPlaceholder(source))) {
+        throw new Error(NOT_PLACEHOLDER_ERROR);
+      }
       await fs.promises.mkdir(path.join(project, VAULT_FOLDER), { recursive: true });
     } else {
       await openPlainFolder(path.join(project, PLAIN_FOLDER));
@@ -389,8 +440,7 @@ async function convertProject(change: Change, project: string): Promise<void> {
 
     const tree = await walk(source);
     for (const link of tree.links) {
-      const error = 'It is a link, which cannot be converted. Move it, then try again';
-      change.failures.push({ path: path.relative(change.root, link), error });
+      change.failures.push({ path: path.relative(change.root, link), error: LINK_ERROR });
     }
     for (const file of tree.files) {
       await attempt(change, file, () => convertFile(change, project, file));
@@ -424,7 +474,8 @@ async function isUnfinished(change: Change, project: string): Promise<boolean> {
 /** Convert every project, then look again until nothing is left or something can't be converted. */
 async function convertShare(change: Change): Promise<ChangeResult> {
   const registered = await registeredFolders(change.root);
-  const search = () => findProjects(change.root, registered, change.from === VAULT_FOLDER);
+  const encrypting = change.to === VAULT_FOLDER;
+  const search = () => findProjects(change.root, registered, { thorough: !encrypting });
   let found = await search();
   for (const project of found.projects) {
     // A folder that can't be listed is reported when it is converted
@@ -436,18 +487,21 @@ async function convertShare(change: Change): Promise<ChangeResult> {
   for (let pass = 1; ; pass++) {
     change.failures.push(...found.failures);
     for (const project of found.projects) await convertProject(change, project);
-    if (change.failures.length) return { success: false, failures: change.failures };
+    const skipped = encrypting ? found.others : [];
+    if (change.failures.length) return { success: false, failures: change.failures, skipped };
 
     found = await search();
     const unfinished: string[] = [];
     for (const project of found.projects) {
       if (await isUnfinished(change, project)) unfinished.push(project);
     }
-    if (!unfinished.length && !found.failures.length) return { success: true, failures: [] };
+    if (!unfinished.length && !found.failures.length) {
+      return { success: true, failures: [], skipped };
+    }
     if (pass === MAX_PASSES) {
       const error = 'Files keep being added here. Close older versions of Hangar, then try again';
       const failures = unfinished.map((dir) => ({ path: path.relative(change.root, dir), error }));
-      return { success: false, failures: [...found.failures, ...failures] };
+      return { success: false, failures: [...found.failures, ...failures], skipped };
     }
     found.projects = unfinished;
   }
@@ -525,7 +579,8 @@ async function runChange(
           state: 'off',
           passphraseVersion: current.passphraseVersion,
           activeKeyId: '',
-          keys: {},
+          // Kept so an encrypted file found later, or in a backup, can still be opened
+          keys: current.keys,
         };
   await writeKeyFile(root, finished);
   await saveLastState(root, finished.state);
@@ -561,20 +616,65 @@ async function requireOff(root: string): Promise<KeyFile | null> {
   return file;
 }
 
-/** Refuse to start with vault files a new key could not read, which would also block turning off. */
-async function requireNoVaults(root: string, file: KeyFile | null): Promise<void> {
-  const { projects } = await findProjects(root, await registeredFolders(root));
-  for (const project of projects) {
-    const vault = path.join(project, VAULT_FOLDER);
-    if (!(await walk(vault)).files.length) continue;
-    if (!file) throw new ShareLockedError('key-file-missing');
-    throw new Error(
-      `${path.relative(root, project)} already has files in a vault folder, which a new key cannot read. Move that folder off the share, then try again`,
-    );
+/**
+ * Look, without writing, for anything that would stop a change partway: once it starts, nobody can
+ * sync until it finishes. Null when there is nothing.
+ */
+async function precheck(
+  root: string,
+  options: SearchOptions,
+  inspect: (project: string, fail: (file: string, error: string) => void) => Promise<void>,
+): Promise<ChangeResult | null> {
+  const found = await findProjects(root, await registeredFolders(root), options);
+  const failures = [...found.failures];
+  /** Record a problem by its path on the share. */
+  const fail = (file: string, error: string): void => {
+    failures.push({ path: path.relative(root, file), error });
+  };
+  for (const project of found.projects) {
+    const plain = path.join(project, PLAIN_FOLDER);
+    try {
+      if ((await statOptional(plain))?.isFile() && !(await isPlaceholder(plain))) {
+        fail(plain, NOT_PLACEHOLDER_ERROR);
+      }
+      await inspect(project, fail);
+    } catch (err) {
+      if (err instanceof ShareLockedError) throw err;
+      fail(project, errorMessage(err));
+    }
   }
+  const skipped = options.thorough ? [] : found.others;
+  return failures.length ? { success: false, failures, skipped } : null;
 }
 
-/** Turn encryption on with a new data key and encrypt every project on the share. */
+/** What would stop encryption being turned on, including files that only a lost key can read. */
+const checkBeforeEnabling = (root: string, file: KeyFile | null): Promise<ChangeResult | null> =>
+  precheck(root, { searchVaults: true }, async (project, fail) => {
+    const vault = path.join(project, VAULT_FOLDER);
+    if ((await walk(vault)).files.length) {
+      if (!file) throw new ShareLockedError('key-file-missing');
+      fail(vault, 'It holds files that a new key cannot read. Move it, then try again');
+    }
+    const plain = await walk(path.join(project, PLAIN_FOLDER));
+    for (const link of plain.links) fail(link, LINK_ERROR);
+    for (const secret of plain.files) {
+      if (await looksEncrypted(secret)) {
+        fail(secret, 'It is already encrypted with another key. Move it, then try again');
+      }
+    }
+  });
+
+/** What would stop encryption being turned off. */
+const checkBeforeDisabling = (root: string): Promise<ChangeResult | null> =>
+  precheck(root, { thorough: true }, async (project, fail) => {
+    const vault = await walk(path.join(project, VAULT_FOLDER));
+    for (const link of vault.links) fail(link, LINK_ERROR);
+  });
+
+/**
+ * Turn encryption on with a new data key and encrypt every project on the share. Problems that can be
+ * seen beforehand are returned as failures with the state still `off`.
+ */
 export function enableEncryption(
   root: string,
   passphrase: string,
@@ -584,7 +684,8 @@ export function enableEncryption(
   return exclusively(async () => {
     requireSecureStorage();
     await requireDirectory(root);
-    await requireNoVaults(root, await requireOff(root));
+    const refused = await checkBeforeEnabling(root, await requireOff(root));
+    if (refused) return refused;
     const key = newDataKey();
     const keyId = newKeyId();
     const wrapped = {
@@ -602,7 +703,7 @@ export function enableEncryption(
       state: 'enabling',
       passphraseVersion: lastVersion + 1,
       activeKeyId: keyId,
-      keys: { [keyId]: wrapped },
+      keys: { ...previous?.keys, [keyId]: wrapped },
       change: startedNow(),
     };
     await writeKeyFile(root, file);
@@ -610,7 +711,10 @@ export function enableEncryption(
   });
 }
 
-/** Turn encryption off and put every project's secrets back as plain text. */
+/**
+ * Turn encryption off and put every project's secrets back as plain text. Problems that can be seen
+ * beforehand are returned as failures with the state still `on`.
+ */
 export function disableEncryption(
   root: string,
   secret: ShareSecret,
@@ -619,6 +723,8 @@ export function disableEncryption(
   return exclusively(async () => {
     const file = await requireOn(root);
     const keys = await unlockKeys(file, secret);
+    const refused = await checkBeforeDisabling(root);
+    if (refused) return refused;
     await requireWritable(root);
     // Read again, as checking the secret takes long enough for another PC to change something
     const current = await requireOn(root);
@@ -670,7 +776,7 @@ export function encryptPlainFolders(root: string, onProgress?: OnProgress): Prom
 export async function listPlainFolders(root: string): Promise<string[]> {
   if ((await readKeyFile(root))?.state !== 'on') return [];
   // A damaged registry is reported elsewhere and only matters here for projects without project.json
-  const registered = await registeredFolders(root).catch(() => new Set<string>());
+  const registered = await registeredFolders(root).catch(() => new Map<string, string>());
   const { projects } = await findProjects(root, registered);
   const plain = await Promise.all(
     projects.map((project) => isDirectory(path.join(project, PLAIN_FOLDER)).catch(() => false)),

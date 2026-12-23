@@ -121,6 +121,25 @@ async function readableSecrets(dataKey = key): Promise<Map<string, string[]>> {
   return found;
 }
 
+const denied = () => Object.assign(new Error('EPERM: denied'), { code: 'EPERM' });
+
+/** Make a folder, and everything in it, refuse to be looked at. */
+function denyStat(name: string): void {
+  const real = fsp.stat;
+  vi.spyOn(fsp, 'stat').mockImplementation(((file: string) =>
+    file === at(name) || file.startsWith(at(name) + path.sep)
+      ? Promise.reject(denied())
+      : real(file)) as typeof fsp.stat);
+}
+
+/** Make a project's plain folder refuse to be listed. */
+function denyReaddir(name: string): void {
+  const real = fsp.readdir as (...args: unknown[]) => Promise<never>;
+  vi.spyOn(fsp, 'readdir').mockImplementation((...args: unknown[]) =>
+    args[0] === at(`${name}/secrets`) ? Promise.reject(denied()) : real(...args),
+  );
+}
+
 const SEEDED: Record<string, string> = {
   'billing/secrets/.env': 'A=1\n',
   'billing/secrets/apps/web/.env': 'A=1\nWEB=2\n',
@@ -155,7 +174,7 @@ describe('enableEncryption', () => {
       progress.push([p.done, p.total]),
     );
 
-    expect(result).toEqual({ success: true, failures: [] });
+    expect(result).toEqual({ success: true, failures: [], skipped: [] });
     expect(progress.at(0)).toEqual([0, 5]);
     expect(progress.at(-1)).toEqual([5, 5]);
     const files = await shareFiles();
@@ -181,14 +200,14 @@ describe('enableEncryption', () => {
     const firstKeyId = (await readKeyFile(sb.share))?.activeKeyId;
     const result = await disableEncryption(sb.share, { passphrase: PASSPHRASE });
 
-    expect(result).toEqual({ success: true, failures: [] });
+    expect(result).toEqual({ success: true, failures: [], skipped: [] });
     expect(await shareFiles()).toEqual(before);
     expect(await readKeyFile(sb.share)).toEqual({
       version: 1,
       state: 'off',
       passphraseVersion: 1,
       activeKeyId: '',
-      keys: {},
+      keys: { [firstKeyId!]: expect.any(Object) as WrappedKey },
     });
     const store = await openShareStore(sb.share, at('billing'));
     await store.write('.env', Buffer.from('B=1\n'));
@@ -197,6 +216,7 @@ describe('enableEncryption', () => {
     const again = await readKeyFile(sb.share);
     expect(again).toMatchObject({ state: 'on', passphraseVersion: 2 });
     expect(again?.activeKeyId).not.toBe(firstKeyId);
+    expect(Object.keys(again!.keys).sort()).toEqual([firstKeyId, again!.activeKeyId].sort());
   });
 
   it.each([
@@ -269,8 +289,48 @@ describe('enableEncryption', () => {
     await setShare('off');
     await put('billing/vault/.env', seal('A=0\n'));
 
-    await expect(enable()).rejects.toThrow(/billing.*vault/);
+    expect((await enable()).failures).toMatchObject([{ path: path.join('billing', 'vault') }]);
     expect(await stateNow()).toBe('off');
+  });
+
+  it.each<[string, string, () => Promise<unknown>]>([
+    [
+      'a file encrypted with an unknown key',
+      '.env.odd',
+      () => put('billing/secrets/.env.odd', encryptBytes(Buffer.from('X=1'), key, 'ffffffff')),
+    ],
+    [
+      'a link',
+      'linked',
+      async () => {
+        await fsp.mkdir(at('elsewhere'));
+        await fsp.symlink(at('elsewhere'), at('billing/secrets/linked'), 'junction');
+      },
+    ],
+    ['a file named secrets', 'other', () => put('other/secrets', 'notes')],
+    ['a folder that cannot be listed', 'billing', () => Promise.resolve(denyReaddir('billing'))],
+    ['a registered folder it cannot open', 'other', () => Promise.resolve(denyStat('other'))],
+    [
+      'a registered folder the share does not list',
+      'hidden',
+      () => Promise.resolve(denyStat('hidden')),
+    ],
+  ])('does not lock the share when it can already see %s', async (_, name, prepare) => {
+    await seed();
+    await put('other/project.json', '{}');
+    await put(
+      'projects.json',
+      JSON.stringify({ projects: [{ remoteFolder: 'other' }, { remoteFolder: 'hidden' }] }),
+    );
+    await prepare();
+    const result = await enable();
+    vi.restoreAllMocks();
+
+    expect(result.success).toBe(false);
+    expect(result.failures).toHaveLength(1);
+    expect(result.failures[0].path).toContain(name);
+    expect(await exists(at(KEY_FILE))).toBe(false);
+    expect(await readText(at('billing/secrets/.env'))).toBe('A=1\n');
   });
 
   it('names a leftover key file backup instead of touching it', async () => {
@@ -285,8 +345,8 @@ describe('enableEncryption', () => {
     await seed();
     await put('marketing/secrets/plan.txt', 'A=1');
     await put('photos/vault/a.jpg', 'jpg');
-    await enable();
-    await disableEncryption(sb.share, recovery);
+    expect(await enable()).toEqual({ success: true, failures: [], skipped: ['marketing'] });
+    expect((await disableEncryption(sb.share, recovery)).skipped).toEqual([]);
 
     expect(await readText(at('marketing/secrets/plan.txt'))).toBe('A=1');
     expect(await readText(at('photos/vault/a.jpg'))).toBe('jpg');
@@ -342,7 +402,11 @@ describe('interrupted changes', () => {
       expect(await stateNow()).toBe(state);
       expect([...(await readableSecrets()).keys()].sort()).toEqual(seededIds());
 
-      expect(await resumeChange(sb.share, recovery)).toEqual({ success: true, failures: [] });
+      expect(await resumeChange(sb.share, recovery)).toEqual({
+        success: true,
+        failures: [],
+        skipped: [],
+      });
       expect(await stateNow()).toBe(end);
       const after = await readableSecrets();
       for (const [rel, text] of Object.entries(SEEDED)) expect(after.get(rel)).toEqual([text]);
@@ -381,7 +445,11 @@ describe('interrupted changes', () => {
           for (const copy of copies) expect(copy).toBe(text);
         }
         if ((await stateNow()) === state) {
-          expect(await resumeChange(sb.share, recovery)).toEqual({ success: true, failures: [] });
+          expect(await resumeChange(sb.share, recovery)).toEqual({
+            success: true,
+            failures: [],
+            skipped: [],
+          });
         }
         expect(await stateNow()).toBe(end);
         const files = await shareFiles();
@@ -413,6 +481,7 @@ describe('interrupted changes', () => {
     expect(result).toEqual({
       success: false,
       failures: [{ path: path.join('billing', 'secrets', '.env'), error: 'EPERM: in use' }],
+      skipped: [],
     });
     expect(await stateNow()).toBe('enabling');
     expect(await readText(locked)).toBe('A=1\n');
@@ -443,6 +512,26 @@ describe('interrupted changes', () => {
     expect((await readableSecrets()).get('billing/secrets/.env')).toEqual(['NEW=1\n']);
   });
 
+  it('replaces nothing once another PC has taken over', async () => {
+    await seed();
+    await put('billing/vault/.env', seal('VAULT=1\n'), OLD);
+    await put('billing/secrets/.env', 'PLAIN=1\n', NEWER);
+    await setShare('enabling');
+    const before = await fsp.readFile(at('billing/vault/.env'));
+    const real = fsp.utimes;
+    vi.spyOn(fsp, 'utimes').mockImplementation(async (file, atime, mtime) => {
+      await real(file, atime, mtime);
+      const current = JSON.parse(await readText(at(KEY_FILE))) as KeyFile;
+      await fsp.writeFile(at(KEY_FILE), JSON.stringify({ ...current, state: 'on' }));
+    });
+
+    await expect(resumeChange(sb.share, recovery)).rejects.toThrow(/another PC/);
+    vi.restoreAllMocks();
+    expect(await fsp.readFile(at('billing/vault/.env'))).toEqual(before);
+    expect(await exists(at('billing/vault/.history'))).toBe(true);
+    expect([...(await readableSecrets()).keys()].filter((rel) => /conflict/.test(rel))).toEqual([]);
+  });
+
   it('follows a project moved to the trash meanwhile', async () => {
     await seed();
     await put('alpha/project.json', '{}');
@@ -456,7 +545,7 @@ describe('interrupted changes', () => {
     const result = await resumeChange(sb.share, recovery);
     vi.restoreAllMocks();
 
-    expect(result).toEqual({ success: true, failures: [] });
+    expect(result).toEqual({ success: true, failures: [], skipped: [] });
     expect(await exists(at('billing'))).toBe(false);
     expect(await exists(at('.trash/billing_2024/vault/.env'))).toBe(true);
     expect(await readText(at('.trash/billing_2024/secrets'))).toBe(PLACEHOLDER);
@@ -496,11 +585,12 @@ describe('interrupted changes', () => {
 
   it('does not turn a file encrypted with an unknown key into nonsense', async () => {
     await seed();
+    await setShare('enabling');
     await put(
       'billing/secrets/.env.odd',
       encryptBytes(Buffer.from('X=1'), newDataKey(), 'ffffffff'),
     );
-    const result = await enable();
+    const result = await resumeChange(sb.share, recovery);
 
     expect(result.failures).toHaveLength(1);
     expect(result.failures[0].path).toContain('.env.odd');
@@ -556,15 +646,43 @@ describe('disableEncryption', () => {
     expect(await readText(at('unknown/secrets/.env'))).toBe('U=1\n');
   });
 
-  it('does not delete a file named secrets that Hangar did not write', async () => {
-    await seedEncrypted();
-    await put('billing/secrets', 'my own notes');
-    await setShare('on');
-    const result = await disableEncryption(sb.share, recovery);
+  it.each(['my own notes', '', PLACEHOLDER.slice(0, 20)])(
+    'does not delete a file named secrets containing "%s"',
+    async (content) => {
+      await seedEncrypted();
+      await put('billing/secrets', content);
+      await setShare('on');
 
-    expect(result.success).toBe(false);
-    expect(await readText(at('billing/secrets'))).toBe('my own notes');
-    expect(await stateNow()).toBe('disabling');
+      expect((await disableEncryption(sb.share, recovery)).success).toBe(false);
+      expect(await stateNow()).toBe('on');
+      await setShare('disabling');
+      expect((await resumeChange(sb.share, recovery)).success).toBe(false);
+      expect(await readText(at('billing/secrets'))).toBe(content);
+      expect(await stateNow()).toBe('disabling');
+    },
+  );
+
+  it.each([
+    ['a folder it cannot open', 'private'],
+    ['a registered folder the share does not list', 'hidden'],
+  ])('is refused, and never finishes, with %s', async (_, name) => {
+    await seedEncrypted();
+    await put('projects.json', JSON.stringify([{ id: 'x', remoteFolder: 'hidden' }]));
+    await put('private/vault/.env', seal('P=1\n'));
+    await setShare('on');
+    denyStat(name);
+    const refused = await disableEncryption(sb.share, recovery);
+    expect(refused.failures).toMatchObject([{ path: name }]);
+    expect(await stateNow()).toBe('on');
+    expect(await exists(at('billing/vault/.env'))).toBe(true);
+    vi.restoreAllMocks();
+
+    await setShare('disabling');
+    denyStat(name);
+    const result = await resumeChange(sb.share, recovery);
+    vi.restoreAllMocks();
+    expect(result.failures).toMatchObject([{ path: name }]);
+    expect(await readKeyFile(sb.share)).toMatchObject({ state: 'disabling', activeKeyId: KEY_ID });
   });
 });
 
@@ -577,12 +695,17 @@ describe('plain folders on an encrypted share', () => {
   it.each([
     ['older', OLD, NEWER, 'VAULT=1\n', 'PLAIN=1\n'],
     ['newer', NEWER, OLD, 'PLAIN=1\n', 'VAULT=1\n'],
+    ['the same age', NEWER, NEWER, 'PLAIN=1\n', 'VAULT=1\n'],
   ])('keeps both versions when the plain file is %s', async (_, plain, vault, current, other) => {
     await put('billing/vault/.env', seal('VAULT=1\n'), vault);
     await put('billing/secrets/.env', 'PLAIN=1\n', plain);
     expect(await listPlainFolders(sb.share)).toEqual(['billing']);
 
-    expect(await encryptPlainFolders(sb.share)).toEqual({ success: true, failures: [] });
+    expect(await encryptPlainFolders(sb.share)).toEqual({
+      success: true,
+      failures: [],
+      skipped: [],
+    });
 
     const secrets = await readableSecrets();
     expect(secrets.get('billing/secrets/.env')).toEqual([current]);
@@ -602,6 +725,22 @@ describe('plain folders on an encrypted share', () => {
     expect((await encryptPlainFolders(sb.share)).failures).toHaveLength(1);
     expect(await fsp.readFile(at('billing/vault/.env'))).toEqual(foreign);
     expect(await readText(at('billing/secrets/.env'))).toBe('PLAIN=1\n');
+  });
+
+  it('recognises a project by its encrypted vault and names other secrets folders', async () => {
+    await put('renamed/secrets/.env', 'PLAIN=1\n');
+    await put('renamed/vault/.env.b', seal('B=1\n'));
+    await put('marketing/secrets/plan.txt', 'plan');
+    await put('design/secrets/a.txt', 'a');
+    await put('design/vault/b.txt', 'not ours');
+    expect((await listPlainFolders(sb.share)).sort()).toEqual(['renamed']);
+
+    const result = await encryptPlainFolders(sb.share);
+
+    expect(result).toMatchObject({ success: true, failures: [] });
+    expect(result.skipped.sort()).toEqual(['design', 'marketing']);
+    expect(await exists(at('renamed/vault/.env'))).toBe(true);
+    expect(await readText(at('marketing/secrets/plan.txt'))).toBe('plan');
   });
 
   it('completes a project registered during a change', async () => {

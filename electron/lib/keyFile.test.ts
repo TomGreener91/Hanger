@@ -232,6 +232,54 @@ describe('key file backup', () => {
   });
 });
 
+describe('keys only a backup holds', () => {
+  const target = () => path.join(sb.share, KEY_FILE);
+  const backup = () => `${target()}.bak`;
+
+  it('refuses to write over a backup that holds another key', async () => {
+    const [current, foreign] = [await encryptedShare(), await encryptedShare()];
+    await writeKeyFile(sb.share, current.file);
+    await writeText(backup(), JSON.stringify(foreign.file));
+    const before = await readText(target());
+
+    await expect(writeKeyFile(sb.share, { ...current.file, passphraseVersion: 2 })).rejects.toThrow(
+      new RegExp(`${foreign.keyId}.*\\.bak|\\.bak.*${foreign.keyId}`),
+    );
+    expect(await readText(target())).toBe(before);
+    expect(JSON.parse(await readText(backup()))).toEqual(foreign.file);
+
+    await fs.promises.rm(target());
+    await expect(writeKeyFile(sb.share, current.file)).rejects.toThrow(/\.bak/);
+    expect(await exists(target())).toBe(false);
+  });
+
+  it('keeps the backup when the new file drops a key, and not when it is kept as previous', async () => {
+    const [old, next] = [await encryptedShare(), await encryptedShare()];
+    await writeKeyFile(sb.share, old.file);
+    const previous = { keyId: old.keyId, ...wrapWithKey(old.key, next.key) };
+    await writeKeyFile(sb.share, { ...next.file, state: 'rotating', previous });
+    expect(await exists(backup())).toBe(false);
+    await writeKeyFile(sb.share, next.file);
+    expect(await exists(backup())).toBe(false);
+
+    await writeKeyFile(sb.share, old.file);
+    expect(JSON.parse(await readText(backup()))).toEqual(next.file);
+  });
+
+  it('never replaces a key file another PC created first', async () => {
+    const [ours, theirs] = [await encryptedShare(), await encryptedShare()];
+    const real = fs.promises.writeFile;
+    vi.spyOn(fs.promises, 'writeFile').mockImplementationOnce(async (file, ...rest) => {
+      await real(target(), JSON.stringify(theirs.file));
+      return real(file, ...rest);
+    });
+
+    await expect(writeKeyFile(sb.share, ours.file)).rejects.toThrow(/another PC/);
+    vi.restoreAllMocks();
+    expect(await readKeyFile(sb.share)).toEqual(theirs.file);
+  });
+});
+
 describe('stored keys', () => {
   const storeFile = () => path.join(userDataDir, 'share-keys.json');
 
