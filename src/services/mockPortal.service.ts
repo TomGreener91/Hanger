@@ -512,7 +512,8 @@ const previewOption = (name: string): string =>
  * "wrong". `?encryption=` picks the starting screen from `ENCRYPTION_SCREENS`, or `error` for a status
  * that can't be read. `&encryption-result=` sets how the first change ends: `refused` (nothing
  * started), `partial` (stops partway), `dropped` (stops partway with an error), `unknown` (the same, and
- * the share can't be read after), `taken` (another PC started its own change first) or `skipped`.
+ * the share can't be read after), `taken` (another PC started its own change first),
+ * `finished-elsewhere` (as `partial`, but another PC finishes it before Resume) or `skipped`.
  */
 const mockEncryption: EncryptionStatus = {
   state: 'off',
@@ -581,6 +582,10 @@ export async function mockEncryptionChange(
     return { success: false, failures: MOCK_FAILURES, skipped: MOCK_SKIPPED };
   }
 
+  if (outcome === 'resume-too-late') {
+    Object.assign(mockEncryption, { state: 'on', blocked: null, change: undefined });
+    throw new Error('No change to encryption is waiting to be finished');
+  }
   if (outcome === 'taken') {
     const change = { by: 'alice', startedAt: minutesAgo(1) };
     const state = during === 'on' ? 'rotating' : during;
@@ -604,7 +609,8 @@ export async function mockEncryptionChange(
       return { success: false, started, error, failures: [], skipped: [] };
     }
   }
-  if (outcome === 'partial') {
+  if (outcome === 'finished-elsewhere') nextChangeResult = 'resume-too-late';
+  if (outcome === 'partial' || outcome === 'finished-elsewhere') {
     const started = during === 'on' ? undefined : true;
     return { success: false, started, failures: MOCK_FAILURES, skipped: [] };
   }

@@ -326,6 +326,11 @@
   const hasSucceeded = ref(false);
   /** What main found in the key file; undefined when this dialog's change is not on the share. */
   const started = ref<ChangeResult['started']>();
+  /**
+   * Set once this dialog's change was, or may have been, recorded on the share, and never cleared: from
+   * then on its new secrets may be the live ones, whatever a later attempt reports.
+   */
+  const hasReachedShare = ref(false);
 
   const progress = computed(() => store.progress);
   // Files added while it runs are counted late, so `done` can pass `total`
@@ -340,14 +345,16 @@
   const canResume = computed(
     () => !hasSucceeded.value && started.value === true && store.changeInProgress,
   );
-  const canRetry = computed(() => !hasSucceeded.value && !started.value && !store.changeInProgress);
+  const canRetry = computed(
+    () => !hasSucceeded.value && !hasReachedShare.value && !store.changeInProgress,
+  );
   /** For a change that did not start, after its new recovery key may have been saved. */
   const unusedKeyNote = computed(() => {
-    if (!recoveryKey.value) return '';
+    if (!recoveryKey.value || hasReachedShare.value) return '';
     const note = 'The new recovery key is not in use.';
-    return action === 'rotate' && !store.changeInProgress
-      ? `${note} Your current one still works.`
-      : note;
+    // If another PC replaced the key meanwhile, this one is locked out until it is given the new one
+    const isKeyUnchanged = store.status?.state === 'on' && !store.status.blocked;
+    return action === 'rotate' && isKeyUnchanged ? `${note} Your current one still works.` : note;
   });
 
   const currentLabel = computed(() => {
@@ -447,6 +454,8 @@
       recoveryKey.value ||= await portalService.newRecoveryKey();
       await goTo('recovery');
     } catch (err) {
+      // The error says which key works, and another PC may have replaced it since the dialog opened
+      await store.refresh(true);
       await failForm(err);
     } finally {
       isBusy.value = false;
@@ -508,7 +517,6 @@
   /** Run a change that rewrites files, with progress, and show how it ended. */
   async function runChange(request: () => Promise<ChangeResult>) {
     if (isBusy.value) return;
-    const wasStarted = started.value;
     isBusy.value = true;
     formError.value = '';
     void goTo('running');
@@ -517,13 +525,14 @@
       isBusy.value = false;
       hasSucceeded.value = res.success;
       started.value = res.started;
+      if (res.started) hasReachedShare.value = true;
       const { failures, skipped, error } = res;
       result.value = { ...describe(res), failures, skipped, error };
       if (res.success) clearSecrets();
       await goTo('result');
     } catch (err) {
       isBusy.value = false;
-      await showRejection(err, !!wasStarted);
+      await showRejection(err);
     }
   }
 
@@ -531,7 +540,8 @@
    * Main only rejects when this request left nothing on the share. The form is shown again so it can be
    * corrected, unless another PC's change is in the way or the dialog's own change had already begun.
    */
-  async function showRejection(err: unknown, wasStarted: boolean) {
+  async function showRejection(err: unknown) {
+    const wasStarted = hasReachedShare.value;
     started.value = undefined;
     const isOthers = store.changeInProgress && action !== 'resume';
     if (!wasStarted && !isOthers) return failForm(err);
@@ -573,7 +583,7 @@
         detail: 'These could not be encrypted yet. No files are lost.',
       };
     }
-    if (!res.started) {
+    if (!hasReachedShare.value) {
       return {
         heading: 'Nothing was changed',
         detail: 'Hangar checked the share first and found files that would stop this partway.',
