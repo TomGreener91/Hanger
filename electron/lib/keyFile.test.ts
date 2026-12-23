@@ -1,0 +1,211 @@
+import path from 'path';
+import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { safeStorage, userDataDir } from '../__mocks__/electron';
+import {
+  createSandbox,
+  disposeSandbox,
+  readText,
+  removeUserData,
+  type Sandbox,
+  writeText,
+} from '../test/sandbox';
+import { KEY_FILE, type KeyFile, readKeyFile, unlockKeys, writeKeyFile } from './keyFile';
+import { forgetStored, loadStored, saveStored, type StoredShare } from './keyStore';
+import {
+  newDataKey,
+  newKeyId,
+  newRecoveryKey,
+  recoveryKeyBytes,
+  wrapWithKey,
+  wrapWithPassphrase,
+} from './vaultCrypto';
+
+const PASSPHRASE = 'correct horse battery';
+
+let sb: Sandbox;
+
+beforeEach(async () => {
+  sb = await createSandbox();
+});
+afterEach(() => disposeSandbox(sb));
+afterAll(() => removeUserData());
+
+/** A key file as `enableEncryption` would leave it, with the secrets that open it. */
+async function encryptedShare() {
+  const key = newDataKey();
+  const keyId = newKeyId();
+  const recoveryKey = newRecoveryKey();
+  const file: KeyFile = {
+    version: 1,
+    state: 'on',
+    passphraseVersion: 1,
+    activeKeyId: keyId,
+    keys: {
+      [keyId]: {
+        passphrase: await wrapWithPassphrase(key, PASSPHRASE),
+        recovery: wrapWithKey(key, recoveryKeyBytes(recoveryKey)),
+      },
+    },
+  };
+  return { file, key, keyId, recoveryKey };
+}
+
+/** Put arbitrary text where the key file lives. */
+const writeRawKeyFile = (content: string) => writeText(path.join(sb.share, KEY_FILE), content);
+
+describe('unlockKeys', () => {
+  it('gives the same data key for the passphrase and the recovery key', async () => {
+    const { file, key, keyId, recoveryKey } = await encryptedShare();
+    await writeKeyFile(sb.share, file);
+    const read = (await readKeyFile(sb.share))!;
+
+    expect(read).toEqual(file);
+    expect(await unlockKeys(read, { passphrase: PASSPHRASE })).toEqual(new Map([[keyId, key]]));
+    expect(await unlockKeys(read, { recoveryKey })).toEqual(new Map([[keyId, key]]));
+  });
+
+  it('returns the old key too while rotating', async () => {
+    const { file, key, keyId } = await encryptedShare();
+    const oldKey = newDataKey();
+    const oldKeyId = newKeyId();
+    const rotating: KeyFile = {
+      ...file,
+      state: 'rotating',
+      previous: { keyId: oldKeyId, ...wrapWithKey(oldKey, key) },
+      change: { by: 'Alice', startedAt: '2026-12-23T10:00:00.000Z' },
+    };
+    await writeKeyFile(sb.share, rotating);
+
+    const keys = await unlockKeys((await readKeyFile(sb.share))!, { passphrase: PASSPHRASE });
+    expect(keys).toEqual(
+      new Map([
+        [keyId, key],
+        [oldKeyId, oldKey],
+      ]),
+    );
+  });
+
+  it('rejects a wrong passphrase or recovery key, and an unencrypted share', async () => {
+    const { file } = await encryptedShare();
+
+    await expect(unlockKeys(file, { passphrase: 'wrong horse battery' })).rejects.toThrow(
+      'Wrong passphrase',
+    );
+    await expect(unlockKeys(file, { recoveryKey: newRecoveryKey() })).rejects.toThrow(
+      'Wrong recovery key',
+    );
+    await expect(
+      unlockKeys({ ...file, state: 'off', activeKeyId: '', keys: {} }, { passphrase: PASSPHRASE }),
+    ).rejects.toThrow('Encryption is off');
+  });
+});
+
+describe('readKeyFile', () => {
+  it('returns null only when the file is absent', async () => {
+    expect(await readKeyFile(sb.share)).toBeNull();
+  });
+
+  it.each(['', '{', '{}', 'null', '[]'])('throws for %j', async (content) => {
+    await writeRawKeyFile(content);
+    await expect(readKeyFile(sb.share)).rejects.toThrow(KEY_FILE);
+  });
+
+  it('accepts a share with encryption turned off', async () => {
+    const off = { version: 1, state: 'off', passphraseVersion: 2, activeKeyId: '', keys: {} };
+    await writeRawKeyFile(JSON.stringify(off));
+    expect(await readKeyFile(sb.share)).toEqual(off);
+  });
+
+  it('asks for an update on a newer format', async () => {
+    await writeRawKeyFile(JSON.stringify({ version: 2 }));
+    await expect(readKeyFile(sb.share)).rejects.toThrow(/newer version of Hangar/);
+  });
+
+  it('throws when any part of the shape is damaged', async () => {
+    const { file, keyId } = await encryptedShare();
+    const wrap = file.keys[keyId];
+    const damaged: unknown[] = [
+      { ...file, state: 'paused' },
+      { ...file, passphraseVersion: -1 },
+      { ...file, passphraseVersion: 1.5 },
+      { ...file, activeKeyId: '' },
+      { ...file, activeKeyId: '0000000g' },
+      { ...file, activeKeyId: newKeyId() },
+      { ...file, state: 'off' },
+      { ...file, keys: [] },
+      { ...file, keys: undefined },
+      { ...file, keys: { ...file.keys, nothex: wrap } },
+      { ...file, keys: { [keyId]: { passphrase: wrap.passphrase } } },
+      { ...file, keys: { [keyId]: { ...wrap, passphrase: { ...wrap.passphrase, salt: 1 } } } },
+      { ...file, keys: { [keyId]: { ...wrap, passphrase: { ...wrap.passphrase, N: '2' } } } },
+      { ...file, keys: { [keyId]: { ...wrap, recovery: { ...wrap.recovery, tag: null } } } },
+      { ...file, state: 'rotating' },
+      { ...file, previous: { ...wrap.recovery, keyId: 'short' } },
+      { ...file, previous: null },
+      { ...file, change: { by: 'Alice' } },
+    ];
+    for (const content of damaged) {
+      await writeRawKeyFile(JSON.stringify(content));
+      await expect(readKeyFile(sb.share), JSON.stringify(content)).rejects.toThrow(/damaged/);
+    }
+  });
+});
+
+describe('stored keys', () => {
+  const storeFile = () => path.join(userDataDir, 'share-keys.json');
+
+  it('round-trips without writing the key in plain text', async () => {
+    const key = newDataKey();
+    const share: StoredShare = {
+      lastState: 'on',
+      passphraseVersion: 3,
+      keys: new Map([['0a1b2c3d', key]]),
+    };
+    expect(await loadStored(sb.share)).toBeNull();
+    await saveStored(sb.share, share);
+
+    expect(await loadStored(sb.share)).toEqual(share);
+    expect(await loadStored(sb.share.toUpperCase() + path.sep)).toEqual(share);
+    expect(await readText(storeFile())).not.toContain(key.toString('base64'));
+  });
+
+  it('forgets one share and leaves the others', async () => {
+    const share: StoredShare = { lastState: 'off', passphraseVersion: 0, keys: new Map() };
+    await saveStored(sb.share, share);
+    await saveStored(sb.repo, share);
+    await forgetStored(sb.share);
+
+    expect(await loadStored(sb.share)).toBeNull();
+    expect(await loadStored(sb.repo)).toEqual(share);
+  });
+
+  it('refuses to save when the OS cannot protect the key', async () => {
+    safeStorage.isEncryptionAvailable.mockReturnValueOnce(false);
+    const share: StoredShare = { lastState: 'on', passphraseVersion: 1, keys: new Map() };
+
+    await expect(saveStored(sb.share, share)).rejects.toThrow(/cannot store/);
+    expect(await loadStored(sb.share)).toBeNull();
+  });
+
+  it('drops a key it can no longer decrypt but remembers the share was encrypted', async () => {
+    await saveStored(sb.share, {
+      lastState: 'on',
+      passphraseVersion: 1,
+      keys: new Map([['0a1b2c3d', newDataKey()]]),
+    });
+    safeStorage.decryptString.mockImplementationOnce(() => {
+      throw new Error('DPAPI failure');
+    });
+
+    expect(await loadStored(sb.share)).toEqual({
+      lastState: 'on',
+      passphraseVersion: 1,
+      keys: new Map(),
+    });
+  });
+
+  it('throws rather than forgetting when its own file is corrupt', async () => {
+    await writeText(storeFile(), '{');
+    await expect(loadStored(sb.share)).rejects.toThrow(/not valid JSON/);
+  });
+});

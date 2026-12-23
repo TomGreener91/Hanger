@@ -16,6 +16,9 @@ export interface FileSyncItem {
 
 export type SyncDirection = 'push' | 'pull' | 'sync';
 
+/** Where a share is in turning encryption on, off, or replacing its key. */
+export type ShareState = 'off' | 'enabling' | 'on' | 'rotating' | 'disabling';
+
 /** Which side wins for one conflicting variable. */
 export type SecretResolution = 'local' | 'remote';
 
