@@ -16,14 +16,23 @@ import {
 } from '../test/sandbox';
 import {
   acknowledgePlain,
+  changePassphrase,
   disableEncryption,
   enableEncryption,
   encryptPlainFolders,
   listPlainFolders,
   resumeChange,
+  rotateKey,
   unlockShare,
 } from './encryptionAdmin';
-import { KEY_FILE, type KeyFile, readKeyFile, type WrappedKey, writeKeyFile } from './keyFile';
+import {
+  KEY_FILE,
+  type KeyFile,
+  readKeyFile,
+  unlockKeys,
+  type WrappedKey,
+  writeKeyFile,
+} from './keyFile';
 import { forgetStored, loadStored, saveLastState, saveStored } from './keyStore';
 import { scanProject } from './secretsSync';
 import { openShareStore, PLACEHOLDER, ShareLockedError } from './shareStore';
@@ -31,6 +40,7 @@ import {
   decryptBytes,
   encryptBytes,
   isEncrypted,
+  keyIdOf,
   newDataKey,
   newRecoveryKey,
   recoveryKeyBytes,
@@ -713,6 +723,25 @@ describe("another team's folder that cannot be opened", () => {
   });
 });
 
+describe('a project folder whose secrets cannot be opened', () => {
+  it.each(['vault', 'secrets'])(
+    'is a failure when %s is refused but project.json is readable',
+    async (folder) => {
+      await seedEncrypted();
+      await put('unlisted/project.json', '{}');
+      await put('unlisted/vault/.env', seal('U=1\n'));
+      await setShare('on');
+      denyStat(`unlisted/${folder}`);
+
+      const result = await disableEncryption(sb.share, recovery);
+      vi.restoreAllMocks();
+      expect(result).toMatchObject({ success: false, skipped: [] });
+      expect(result.failures[0].path).toContain('unlisted');
+      expect(await stateNow()).toBe('on');
+    },
+  );
+});
+
 describe('plain folders on an encrypted share', () => {
   beforeEach(async () => {
     await put('billing/project.json', '{}');
@@ -831,5 +860,380 @@ describe('unlockShare and acknowledgePlain', () => {
     await fsp.rm(at(KEY_FILE));
     await expect(acknowledgePlain(sb.share)).rejects.toMatchObject({ reason: 'key-file-missing' });
     expect((await loadStored(sb.share))?.lastState).toBe('on');
+  });
+});
+
+const NEXT_PASSPHRASE = 'another horse battery';
+
+describe('changePassphrase', () => {
+  beforeEach(async () => {
+    await seedEncrypted();
+    await setShare('on');
+  });
+
+  it.each([{ passphrase: PASSPHRASE }, recovery])(
+    'replaces only the passphrase, given either secret',
+    async (secret) => {
+      const before = await shareFiles();
+      await changePassphrase(sb.share, secret, NEXT_PASSPHRASE);
+
+      expect(await shareFiles()).toEqual(before);
+      const file = (await readKeyFile(sb.share))!;
+      expect(file).toMatchObject({ state: 'on', passphraseVersion: 2, activeKeyId: KEY_ID });
+      await expect(unlockKeys(file, { passphrase: PASSPHRASE })).rejects.toThrow(/Wrong/);
+      const keys = new Map([[KEY_ID, key]]);
+      expect(await unlockKeys(file, { passphrase: NEXT_PASSPHRASE })).toEqual(keys);
+      expect(await unlockKeys(file, recovery)).toEqual(keys);
+      expect(await exists(at(`${KEY_FILE}.bak`))).toBe(false);
+      const store = await openShareStore(sb.share, at('billing'));
+      expect((await store.read('.env'))?.data.toString()).toBe('A=1\n');
+    },
+  );
+
+  it('makes other PCs ask for the new passphrase', async () => {
+    const otherPc = (await loadStored(sb.share))!;
+    await changePassphrase(sb.share, recovery, NEXT_PASSPHRASE);
+    await saveStored(sb.share, otherPc);
+
+    const open = () => openShareStore(sb.share, at('billing'));
+    await expect(open()).rejects.toMatchObject({ reason: 'needs-passphrase' });
+    await unlockShare(sb.share, { passphrase: NEXT_PASSPHRASE });
+    expect((await (await open()).read('.env'))?.data.toString()).toBe('A=1\n');
+  });
+
+  it('keeps earlier keys and never lowers the version', async () => {
+    const file = (await readKeyFile(sb.share))!;
+    await writeKeyFile(sb.share, { ...file, keys: { ...file.keys, '4e5f6a7b': wrapped } });
+    await saveStored(sb.share, { lastState: 'on', passphraseVersion: 6, keys: new Map() });
+    await changePassphrase(sb.share, recovery, NEXT_PASSPHRASE);
+
+    const after = await readKeyFile(sb.share);
+    expect(after?.passphraseVersion).toBe(7);
+    expect(after?.keys['4e5f6a7b']).toEqual(wrapped);
+  });
+
+  it('changes nothing for a wrong secret, a short passphrase or an unsettled share', async () => {
+    const before = await readText(at(KEY_FILE));
+    const wrong = { passphrase: 'wrong horse battery' };
+    await expect(changePassphrase(sb.share, wrong, NEXT_PASSPHRASE)).rejects.toThrow(/Wrong/);
+    await expect(changePassphrase(sb.share, recovery, 'short')).rejects.toThrow(/12/);
+    expect(await readText(at(KEY_FILE))).toBe(before);
+    await setShare('disabling');
+    await expect(changePassphrase(sb.share, recovery, NEXT_PASSPHRASE)).rejects.toMatchObject({
+      reason: 'change-in-progress',
+    });
+  });
+
+  it('does not undo a passphrase change made meanwhile on another PC', async () => {
+    const file = (await readKeyFile(sb.share))!;
+    const real = fsp.readFile;
+    vi.spyOn(fsp, 'readFile').mockImplementationOnce(async (...args) => {
+      const data = await real(...args);
+      await fsp.writeFile(at(KEY_FILE), JSON.stringify({ ...file, passphraseVersion: 2 }));
+      return data;
+    });
+
+    await expect(changePassphrase(sb.share, recovery, NEXT_PASSPHRASE)).rejects.toMatchObject({
+      reason: 'needs-passphrase',
+    });
+    expect((await readKeyFile(sb.share))?.keys).toEqual(file.keys);
+  });
+});
+
+describe('rotateKey', () => {
+  const NEXT_ID = '4e5f6a7b';
+  const nextKey = newDataKey();
+  const nextRecoveryKey = newRecoveryKey();
+  const nextRecovery = { recoveryKey: nextRecoveryKey };
+  const bothKeys = new Map([
+    [KEY_ID, key],
+    [NEXT_ID, nextKey],
+  ]);
+  const DONE = { success: true, failures: [], skipped: [] };
+  const COPY = 'billing/vault/.~rekey-.env.tmp';
+  let nextWrapped: WrappedKey;
+
+  beforeAll(async () => {
+    nextWrapped = {
+      passphrase: await wrapWithPassphrase(nextKey, NEXT_PASSPHRASE),
+      recovery: wrapWithKey(nextKey, recoveryKeyBytes(nextRecoveryKey)),
+    };
+  });
+  beforeEach(seedEncrypted);
+
+  const rotate = () =>
+    rotateKey(sb.share, { passphrase: PASSPHRASE }, NEXT_PASSPHRASE, nextRecoveryKey);
+  const resume = () => resumeChange(sb.share, nextRecovery);
+  const sealNext = (text: string) => encryptBytes(Buffer.from(text), nextKey, NEXT_ID);
+
+  /** Put the share partway through a rotation that has not touched any file. */
+  const setRotating = () =>
+    writeKeyFile(sb.share, {
+      version: 1,
+      state: 'rotating',
+      passphraseVersion: 2,
+      activeKeyId: NEXT_ID,
+      keys: { [KEY_ID]: wrapped, [NEXT_ID]: nextWrapped },
+      previous: { ...wrapWithKey(key, nextKey), keyId: KEY_ID },
+    });
+
+  /** Every seeded file is whole, has its old modified time and needs the new key; nothing is left over. */
+  async function expectRotated(): Promise<void> {
+    const files = await shareFiles();
+    for (const [rel, text] of Object.entries(SEEDED)) {
+      const file = files.get(rel.replace('/secrets/', '/vault/'))!;
+      expect(keyIdOf(file.data)).toBe(NEXT_ID);
+      expect(decryptBytes(file.data, () => nextKey).toString()).toBe(text);
+      expect(file.mtimeMs).toBe(OLD.getTime());
+    }
+    expect([...files.keys()].filter((rel) => rel.includes('/.~'))).toEqual([]);
+    const { state, previous, keys } = (await readKeyFile(sb.share))!;
+    expect({ state, previous }).toEqual({ state: 'on', previous: undefined });
+    expect(keys).toEqual({ [KEY_ID]: wrapped, [NEXT_ID]: nextWrapped });
+  }
+
+  it('re-encrypts every file so the old secrets no longer open them', async () => {
+    await setShare('on');
+    const progress: [number, number][] = [];
+    const result = await rotateKey(sb.share, recovery, NEXT_PASSPHRASE, nextRecoveryKey, (p) =>
+      progress.push([p.done, p.total]),
+    );
+
+    expect(result).toEqual(DONE);
+    expect([progress.at(0), progress.at(-1)]).toEqual([
+      [0, 5],
+      [5, 5],
+    ]);
+    const file = (await readKeyFile(sb.share))!;
+    expect(file).toMatchObject({ state: 'on', passphraseVersion: 2 });
+    expect(file.previous).toBeUndefined();
+    expect(file.change).toBeUndefined();
+    expect(file.keys[KEY_ID]).toEqual(wrapped);
+    await expect(unlockKeys(file, { passphrase: PASSPHRASE })).rejects.toThrow(/Wrong/);
+    await expect(unlockKeys(file, recovery)).rejects.toThrow(/Wrong/);
+    const keys = await unlockKeys(file, { passphrase: NEXT_PASSPHRASE });
+    expect(await unlockKeys(file, nextRecovery)).toEqual(keys);
+    expect([...keys.keys()]).toEqual([file.activeKeyId]);
+
+    const files = await shareFiles();
+    for (const [rel, text] of Object.entries(SEEDED)) {
+      const { data, mtimeMs } = files.get(rel.replace('/secrets/', '/vault/'))!;
+      expect(keyIdOf(data)).toBe(file.activeKeyId);
+      expect(decryptBytes(data, (id) => keys.get(id)).toString()).toBe(text);
+      expect(mtimeMs).toBe(OLD.getTime());
+    }
+    expect([...files.keys()].filter((rel) => rel.includes('.~'))).toEqual([]);
+    const store = await openShareStore(sb.share, at('billing'));
+    expect((await store.read('.env'))?.data.toString()).toBe('A=1\n');
+  });
+
+  it('can be finished by another PC with only the new passphrase', async () => {
+    await setShare('on');
+    const real = fsp.rename;
+    vi.spyOn(fsp, 'rename').mockImplementation((from, to) =>
+      /[\\/]vault[\\/]/.test(String(to)) ? Promise.reject(new Error('share lost')) : real(from, to),
+    );
+    expect((await rotate()).success).toBe(false);
+    vi.restoreAllMocks();
+    expect(await stateNow()).toBe('rotating');
+    await forgetStored(sb.share);
+
+    expect(await resumeChange(sb.share, { passphrase: NEXT_PASSPHRASE })).toEqual(DONE);
+    const { activeKeyId } = (await readKeyFile(sb.share))!;
+    for (const rel of seededIds()) {
+      const file = await fsp.readFile(at(rel.replace('/secrets/', '/vault/')));
+      expect(keyIdOf(file)).toBe(activeKeyId);
+    }
+    const store = await openShareStore(sb.share, at('billing'));
+    expect((await store.read('.env'))?.data.toString()).toBe('A=1\n');
+  });
+
+  it('refuses the current passphrase or recovery key as the new one', async () => {
+    await setShare('on');
+    const before = await readText(at(KEY_FILE));
+    const attempts: [string, string, RegExp][] = [
+      [` ${PASSPHRASE} `, nextRecoveryKey, /different/],
+      [NEXT_PASSPHRASE, recoveryKey.toLowerCase(), /different/],
+      ['short', nextRecoveryKey, /12/],
+      [NEXT_PASSPHRASE, 'nope', /recovery key/],
+    ];
+    for (const [next, nextRecover, message] of attempts) {
+      await expect(rotateKey(sb.share, recovery, next, nextRecover)).rejects.toThrow(message);
+    }
+    expect(await readText(at(KEY_FILE))).toBe(before);
+  });
+
+  it.each<[string, () => Buffer]>([
+    ['damaged', () => seal('B=1\n').subarray(0, -3)],
+    ['plain', () => Buffer.from('B=1\n')],
+    ['encrypted with an unknown key', () => encryptBytes(Buffer.from('B'), key, 'ffffffff')],
+  ])('does not lock the share when a vault file is %s', async (_, data) => {
+    const bad = data();
+    await put('billing/vault/.env.bad', bad);
+    await setShare('on');
+    const before = await shareFiles();
+    const result = await rotate();
+
+    expect(result.success).toBe(false);
+    expect(result.failures).toMatchObject([{ path: path.join('billing', 'vault', '.env.bad') }]);
+    expect(await stateNow()).toBe('on');
+    expect(await shareFiles()).toEqual(before);
+  });
+
+  it('covers encrypted files outside known vaults and leaves plain ones alone', async () => {
+    await fsp.rm(at('billing/secrets'));
+    await put('billing/secrets/moved.env', seal('MOVED=1\n'));
+    await put('billing/secrets/plain.env', 'PLAIN=1\n');
+    await put('unknown/vault/.env', seal('U=1\n'));
+    await put('marketing/secrets/plan.txt', 'plan');
+    await setRotating();
+
+    expect(await resume()).toEqual(DONE);
+    for (const rel of ['billing/secrets/moved.env', 'unknown/vault/.env']) {
+      expect(keyIdOf(await fsp.readFile(at(rel)))).toBe(NEXT_ID);
+    }
+    expect(await readText(at('billing/secrets/plain.env'))).toBe('PLAIN=1\n');
+    expect(await readText(at('marketing/secrets/plan.txt'))).toBe('plan');
+  });
+
+  it('resumes with only the new passphrase after stopping at each file', async () => {
+    for (let nth = 1; nth <= seededIds().length; nth++) {
+      await seedEncrypted();
+      await setRotating();
+      const real = fsp.rename;
+      let renames = 0;
+      vi.spyOn(fsp, 'rename').mockImplementation((from, to) =>
+        /[\\/]vault[\\/]/.test(String(to)) && ++renames >= nth
+          ? Promise.reject(new Error('share lost'))
+          : real(from, to),
+      );
+      expect((await resume()).success).toBe(false);
+      vi.restoreAllMocks();
+      expect(await stateNow()).toBe('rotating');
+
+      const old = { passphrase: PASSPHRASE };
+      await expect(resumeChange(sb.share, old)).rejects.toThrow(/Wrong passphrase/);
+      expect(await resumeChange(sb.share, { passphrase: NEXT_PASSPHRASE })).toEqual(DONE);
+      await expectRotated();
+      await fsp.rm(sb.share, { recursive: true });
+      await fsp.mkdir(sb.share);
+    }
+  }, 60_000);
+
+  it('survives stopping dead at any step', async () => {
+    const steps = ['writeFile', 'rename', 'rm', 'mkdir', 'utimes'] as const;
+    let completed = false;
+    for (let limit = 0; !completed; limit++) {
+      await seedEncrypted();
+      await setRotating();
+      let used = 0;
+      for (const step of steps) {
+        const real = fsp[step] as (...args: unknown[]) => Promise<unknown>;
+        vi.spyOn(fsp, step as 'rm').mockImplementation(((...args: unknown[]) => {
+          if (!String(args[0]).startsWith(sb.share)) return real(...args);
+          return used++ < limit ? real(...args) : Promise.reject(new Error('share lost'));
+        }) as typeof fsp.rm);
+      }
+      completed = await resume().then(
+        (result) => result.success,
+        () => false,
+      );
+      vi.restoreAllMocks();
+
+      const during = await shareFiles();
+      for (const [rel, text] of Object.entries(SEEDED)) {
+        const { data } = during.get(rel.replace('/secrets/', '/vault/'))!;
+        expect(decryptBytes(data, (id) => bothKeys.get(id)).toString()).toBe(text);
+      }
+      if ((await stateNow()) === 'rotating') expect(await resume()).toEqual(DONE);
+      await expectRotated();
+      await fsp.rm(sb.share, { recursive: true });
+      await fsp.mkdir(sb.share);
+    }
+  }, 120_000);
+
+  it.each<[string, () => Promise<void>]>([
+    ['cut off', () => put('billing/vault/.env', sealNext('A=1\n').subarray(0, -5), NEWER)],
+    ['cut off in its header', () => put('billing/vault/.env', sealNext('A=1\n').subarray(0, 20))],
+    ['empty', () => put('billing/vault/.env', '', NEWER)],
+    ['missing', () => fsp.rm(at('billing/vault/.env'))],
+  ])('recovers a file that is %s from its copy', async (_, damage) => {
+    await put(COPY, seal('A=1\n'));
+    await damage();
+    await setRotating();
+
+    expect(await resume()).toEqual(DONE);
+    await expectRotated();
+  });
+
+  it('never restores a copy over something else put there by hand', async () => {
+    await put(COPY, seal('A=1\n'));
+    await put('billing/vault/.env', 'MINE=1\n');
+    await setRotating();
+
+    expect((await resume()).success).toBe(false);
+    expect(await readText(at('billing/vault/.env'))).toBe('MINE=1\n');
+    await fsp.rm(at('billing/vault/.env'));
+    expect(await resume()).toEqual(DONE);
+    await expectRotated();
+  });
+
+  it('ignores a copy that was itself cut off or already replaced', async () => {
+    await put(COPY, seal('A=1\n').subarray(0, 30));
+    await put('billing/vault/apps/web/.~rekey-.env.tmp', seal('STALE=1\n'));
+    await put('billing/vault/apps/web/.env', sealNext('A=1\nWEB=2\n'));
+    await setRotating();
+
+    expect(await resume()).toEqual(DONE);
+    await expectRotated();
+  });
+
+  it('keeps the old bytes until the new file has been read back', async () => {
+    await setRotating();
+    const target = at('billing/vault/.env');
+    const real = fsp.rename;
+    vi.spyOn(fsp, 'rename').mockImplementation(async (from, to) => {
+      await real(from, to);
+      if (to === target) await fsp.truncate(target, 40);
+    });
+    const result = await resume();
+    vi.restoreAllMocks();
+
+    expect(result.failures).toMatchObject([{ path: path.join('billing', 'vault', '.env') }]);
+    expect(decryptBytes(await fsp.readFile(at(COPY)), () => key).toString()).toBe('A=1\n');
+    expect(await resume()).toEqual(DONE);
+    await expectRotated();
+  });
+
+  it('does not overwrite a version saved while its file was being converted', async () => {
+    await setRotating();
+    const target = at('billing/vault/.env');
+    const real = fsp.utimes;
+    vi.spyOn(fsp, 'utimes').mockImplementation(async (file, atime, mtime) => {
+      await real(file, atime, mtime);
+      if (/\.~\.env\./.test(String(file)) && path.dirname(String(file)) === path.dirname(target)) {
+        await fsp.writeFile(target, seal('NEW=1\n'));
+      }
+    });
+    const result = await resume();
+    vi.restoreAllMocks();
+
+    expect(result.failures).toMatchObject([{ path: path.join('billing', 'vault', '.env') }]);
+    expect(await resume()).toEqual(DONE);
+    expect(decryptBytes(await fsp.readFile(target), () => nextKey).toString()).toBe('NEW=1\n');
+  });
+
+  it('picks up a file saved with the old key after its folder was done', async () => {
+    await setRotating();
+    const real = fsp.rename;
+    vi.spyOn(fsp, 'rename').mockImplementation(async (from, to) => {
+      await real(from, to);
+      if (String(to).includes('gone_2024')) {
+        await fsp.writeFile(at('billing/vault/.env.late'), seal('LATE=1\n'));
+      }
+    });
+    expect(await resume()).toEqual(DONE);
+    vi.restoreAllMocks();
+    expect(keyIdOf(await fsp.readFile(at('billing/vault/.env.late')))).toBe(NEXT_ID);
   });
 });

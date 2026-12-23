@@ -26,7 +26,7 @@ export interface KeyFile {
   state: ShareState;
   passphraseVersion: number;
   activeKeyId: string; // '' when off
-  keys: Record<string, WrappedKey>; // the active key, and any from before encryption was last turned off
+  keys: Record<string, WrappedKey>; // the active key and every earlier one, each under its own secrets
   previous?: Sealed & { keyId: string }; // old key sealed by the new one, while rotating
   change?: { by: string; startedAt: string };
 }

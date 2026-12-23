@@ -1,4 +1,4 @@
-// Turns encryption on and off for a whole share. These files may be the only copies of a team's
+// Turns encryption on and off for a whole share, and changes its passphrase and key. These files may be the only copies of a team's
 // secrets, so a file is deleted only after its replacement has been read back, and a change that stops
 // at any point can be resumed.
 import { randomUUID } from 'crypto';
@@ -13,9 +13,22 @@ import {
   renameWithRetry,
   requireDirectory,
 } from './files';
-import { type KeyFile, readKeyFile, type ShareSecret, unlockKeys, writeKeyFile } from './keyFile';
+import {
+  type KeyFile,
+  readKeyFile,
+  type ShareSecret,
+  unlockKeys,
+  type WrappedKey,
+  writeKeyFile,
+} from './keyFile';
 import { isSafeFolderName } from './projects';
-import { loadStored, requireSecureStorage, saveLastState, saveStored } from './keyStore';
+import {
+  loadStored,
+  requireSecureStorage,
+  saveLastState,
+  saveStored,
+  type StoredShare,
+} from './keyStore';
 import {
   activeKey,
   lastSawEncrypted,
@@ -31,9 +44,12 @@ import {
   decryptBytes,
   encryptBytes,
   isEncrypted,
+  keyIdOf,
   newDataKey,
   newKeyId,
   recoveryKeyBytes,
+  unwrapWithKey,
+  unwrapWithPassphrase,
   wrapWithKey,
   wrapWithPassphrase,
 } from './vaultCrypto';
@@ -64,6 +80,9 @@ interface Change {
   /** The key file must keep this state and key throughout, or another PC has taken over. */
   state: ShareState;
   keyId: string;
+  /** Every key this run can open files with, by key ID. */
+  keys: Map<string, Buffer>;
+  /** The same as `to` when replacing the key, which rewrites files where they are. */
   from: typeof PLAIN_FOLDER | typeof VAULT_FOLDER;
   to: typeof PLAIN_FOLDER | typeof VAULT_FOLDER;
   /** Source bytes to plain text. */
@@ -89,6 +108,8 @@ interface Tree {
 const TRASH_FOLDER = '.trash';
 const HISTORY_FOLDER = '.history';
 const TEMP_FILE = /^\.~.*\.tmp$/;
+/** A file's bytes from before its key was replaced, kept until the new ones have been read back. */
+const REKEY_COPY = /^\.~rekey-(.+)\.tmp$/;
 const MAGIC_BYTES = 8;
 /** Older versions can add files during a change, so the share is checked again this many times. */
 const MAX_PASSES = 3;
@@ -115,6 +136,10 @@ async function exclusively<T>(run: () => Promise<T>): Promise<T> {
 /** Name in the hidden form that every reader skips, unique across PCs working on the same folder. */
 const tempBeside = (file: string): string =>
   path.join(path.dirname(file), `.~${path.basename(file)}.${randomUUID()}.tmp`);
+
+/** Where a file's old bytes are kept while its key is replaced; fixed, so a resumed change finds it. */
+const rekeyCopyOf = (file: string): string =>
+  path.join(path.dirname(file), `.~rekey-${path.basename(file)}.tmp`);
 
 /** Whether a path is a folder, following links. */
 const isDirectory = async (file: string): Promise<boolean> =>
@@ -184,10 +209,11 @@ async function isHangarFolder(
   inTrash: boolean,
   searchVaults: boolean,
 ): Promise<boolean> {
-  const [projectJson, plain, vault] = await Promise.all(
-    ['project.json', PLAIN_FOLDER, VAULT_FOLDER].map((name) => statOptional(path.join(dir, name))),
+  // On its own, so a project whose secrets are refused is reported instead of taken for another team's
+  if (await statOptional(path.join(dir, 'project.json'))) return true;
+  const [plain, vault] = await Promise.all(
+    [PLAIN_FOLDER, VAULT_FOLDER].map((name) => statOptional(path.join(dir, name))),
   );
-  if (projectJson) return true;
   if (inTrash) return plain !== null || vault !== null;
   if (!vault?.isDirectory()) return false;
   if (plain?.isFile() && (await isPlaceholder(path.join(dir, PLAIN_FOLDER)))) return true;
@@ -416,6 +442,13 @@ async function decryptStrays(change: Change, plainFolder: string): Promise<void>
   }
 }
 
+/** Count one more file as dealt with. */
+function reportDone(change: Change): void {
+  const done = change.progress.done + 1;
+  change.progress = { done, total: Math.max(done, change.progress.total) };
+  change.onProgress?.(change.progress);
+}
+
 /** Convert one project, leaving the old folder in place if anything in it could not be moved. */
 async function convertProject(change: Change, project: string): Promise<void> {
   const source = path.join(project, change.from);
@@ -440,9 +473,7 @@ async function convertProject(change: Change, project: string): Promise<void> {
     }
     for (const file of tree.files) {
       await attempt(change, file, () => convertFile(change, project, file));
-      const done = change.progress.done + 1;
-      change.progress = { done, total: Math.max(done, change.progress.total) };
-      change.onProgress?.(change.progress);
+      reportDone(change);
     }
     if (change.failures.length > failuresBefore) return;
 
@@ -458,8 +489,120 @@ async function convertProject(change: Change, project: string): Promise<void> {
   });
 }
 
+/** Encrypted files of one project, wherever they are, and what an earlier attempt left. */
+interface RekeyTree {
+  files: string[];
+  copies: string[];
+  /** Other unfinished writes in the vault. */
+  temps: string[];
+  links: string[];
+}
+
+/** Everything in the vault, and any encrypted file moved into the plain folder by hand. */
+async function rekeyTree(project: string): Promise<RekeyTree> {
+  const vault = await walk(path.join(project, VAULT_FOLDER));
+  const plain = await walk(path.join(project, PLAIN_FOLDER));
+  const files = [...vault.files];
+  for (const file of plain.files) if (await looksEncrypted(file)) files.push(file);
+  const isCopy = (file: string): boolean => REKEY_COPY.test(path.basename(file));
+  return {
+    files,
+    copies: [...vault.temps, ...plain.temps].filter(isCopy),
+    temps: vault.temps.filter((file) => !isCopy(file)),
+    links: vault.links,
+  };
+}
+
+/**
+ * Whether bytes that won't open are what an interrupted write leaves. Anything else may have been put
+ * there by hand, so it is never replaced automatically.
+ */
+function isInterruptedWrite(change: Change, data: Buffer): boolean {
+  if (data.every((byte) => byte === 0)) return true;
+  if (!isEncrypted(data)) return false;
+  return !data.includes('\n') || change.keys.has(keyIdOf(data));
+}
+
+/** Whether a file has to be restored from its copy; throws if it is unreadable for another reason. */
+function needsRestoring(change: Change, found: FileVersion | null, name: string): boolean {
+  if (!found) return true;
+  try {
+    decode(change.openSource, found.data, name);
+    return false;
+  } catch (err) {
+    if (isInterruptedWrite(change, found.data)) return true;
+    throw err;
+  }
+}
+
+/** Deal with a copy left by an earlier attempt, restoring the file from it if the file is damaged. */
+async function settleCopy(change: Change, copy: string): Promise<void> {
+  const name = path.basename(copy).replace(REKEY_COPY, '$1');
+  const file = path.join(path.dirname(copy), name);
+  const found = await readOptional(file);
+  if (needsRestoring(change, found, name)) {
+    const kept = await readOptional(copy);
+    if (!kept) return; // Another PC resuming the same change got here first
+    const plain = decode(change.openSource, kept.data, `the copy of ${name}`);
+    await place(change, file, plain, kept.mtimeMs, found);
+  }
+  await fs.promises.rm(copy, { force: true });
+}
+
+/** Encrypt one file with the new key, keeping its old bytes beside it until that has been proven. */
+async function rekeyFile(change: Change, file: string): Promise<void> {
+  const original = await readOptional(file);
+  if (!original) return;
+  const plain = decode(change.openSource, original.data, path.basename(file));
+  if (keyIdOf(original.data) === change.keyId) return;
+
+  const copy = rekeyCopyOf(file);
+  await fs.promises.writeFile(copy, original.data, { flush: true });
+  await fs.promises.utimes(copy, original.mtimeMs / 1000, original.mtimeMs / 1000);
+  if (!(await fs.promises.readFile(copy)).equals(original.data)) {
+    throw new Error('A copy of the old version did not save correctly');
+  }
+  await place(change, file, plain, original.mtimeMs, original);
+  await fs.promises.rm(copy, { force: true });
+}
+
+/** Replace the key of every encrypted file in one project. */
+async function rekeyProject(change: Change, project: string): Promise<void> {
+  const failuresBefore = change.failures.length;
+  await attempt(change, project, async () => {
+    const tree = await rekeyTree(project);
+    for (const link of tree.links) {
+      change.failures.push({ path: path.relative(change.root, link), error: LINK_ERROR });
+    }
+    // First, so a damaged file is whole again before it is read
+    for (const copy of tree.copies) await attempt(change, copy, () => settleCopy(change, copy));
+    for (const file of tree.files) {
+      await attempt(change, file, () => rekeyFile(change, file));
+      reportDone(change);
+    }
+    if (change.failures.length > failuresBefore) return;
+    // Left by a write that failed, and the old secrets may still open them
+    for (const temp of tree.temps) await fs.promises.rm(temp, { force: true });
+  });
+}
+
+/** Whether a project still has a file that the new key can't open, or a copy of an old one. */
+async function needsRekey(change: Change, project: string): Promise<boolean> {
+  const { files, copies } = await rekeyTree(project);
+  if (copies.length) return true;
+  for (const file of files) {
+    const found = await readOptional(file);
+    if (found && (!isEncrypted(found.data) || keyIdOf(found.data) !== change.keyId)) return true;
+  }
+  return false;
+}
+
 /** Whether a project is not yet laid out the way the change leaves it. */
 async function isUnfinished(change: Change, project: string): Promise<boolean> {
+  if (change.state === 'rotating') {
+    // One that can't be checked is looked at again, which reports what is wrong with it
+    return needsRekey(change, project).catch(() => true);
+  }
   const [plain, vault] = await Promise.all(
     [PLAIN_FOLDER, VAULT_FOLDER].map((name) => statOptional(path.join(project, name))),
   );
@@ -470,7 +613,8 @@ async function isUnfinished(change: Change, project: string): Promise<boolean> {
 /** Convert every project, then look again until nothing is left or something can't be converted. */
 async function convertShare(change: Change): Promise<ChangeResult> {
   const registered = await registeredFolders(change.root);
-  const encrypting = change.to === VAULT_FOLDER;
+  const encrypting = change.from === PLAIN_FOLDER;
+  const convert = change.state === 'rotating' ? rekeyProject : convertProject;
   const search = () => findProjects(change.root, registered, !encrypting);
   let found = await search();
   for (const project of found.projects) {
@@ -482,7 +626,7 @@ async function convertShare(change: Change): Promise<ChangeResult> {
 
   for (let pass = 1; ; pass++) {
     change.failures.push(...found.failures);
-    for (const project of found.projects) await convertProject(change, project);
+    for (const project of found.projects) await convert(change, project);
     const skipped = [...(encrypting ? found.others : []), ...found.denied];
     if (change.failures.length) return { success: false, failures: change.failures, skipped };
 
@@ -503,6 +647,13 @@ async function convertShare(change: Change): Promise<ChangeResult> {
   }
 }
 
+/** The key that new files are encrypted with, from keys already unlocked. */
+function activeKeyOf(file: KeyFile, keys: Map<string, Buffer>): Buffer {
+  const key = keys.get(file.activeKeyId);
+  if (!key) throw new ShareLockedError('needs-passphrase');
+  return key;
+}
+
 /** Describe a run that matches the key file's state, using keys already unlocked. */
 function newChange(
   root: string,
@@ -510,14 +661,14 @@ function newChange(
   keys: Map<string, Buffer>,
   onProgress?: OnProgress,
 ): Change {
-  const key = keys.get(file.activeKeyId);
-  if (!key) throw new ShareLockedError('needs-passphrase');
+  const key = activeKeyOf(file, keys);
   const decrypt = (data: Buffer): Buffer => decryptBytes(data, (keyId) => keys.get(keyId));
   const decryptIfNeeded = (data: Buffer): Buffer => (isEncrypted(data) ? decrypt(data) : data);
   const shared = {
     root,
     state: file.state,
     keyId: file.activeKeyId,
+    keys,
     failures: [],
     progress: { done: 0, total: 0 },
     onProgress,
@@ -532,6 +683,19 @@ function newChange(
       seal: (plain) => plain,
     };
   }
+  const seal = (plain: Buffer): Buffer => encryptBytes(plain, key, file.activeKeyId);
+  if (file.state === 'rotating') {
+    return {
+      ...shared,
+      from: VAULT_FOLDER,
+      to: VAULT_FOLDER,
+      openSource: decrypt,
+      // Only the new key counts, as it is the only one others will have
+      openTarget: (data) =>
+        decryptBytes(data, (keyId) => (keyId === file.activeKeyId ? key : undefined)),
+      seal,
+    };
+  }
   return {
     ...shared,
     from: PLAIN_FOLDER,
@@ -539,7 +703,7 @@ function newChange(
     // Encrypted files copied into the plain folder by hand must not be encrypted twice
     openSource: decryptIfNeeded,
     openTarget: decrypt,
-    seal: (plain) => encryptBytes(plain, key, file.activeKeyId),
+    seal,
   };
 }
 
@@ -554,30 +718,21 @@ async function runChange(
   // Two PCs may have started at once; only the one whose key file was kept goes on
   await requireCurrent(change);
   const { state, passphraseVersion } = file;
-  if (state === 'enabling') await saveStored(root, { lastState: state, passphraseVersion, keys });
-  else await saveLastState(root, state);
+  if (state === 'disabling') await saveLastState(root, state);
+  else await saveStored(root, { lastState: state, passphraseVersion, keys });
 
   const result = await convertShare(change);
   if (!result.success) return result;
 
   const current = await requireCurrent(change);
-  const finished: KeyFile =
-    state === 'enabling'
-      ? {
-          version: 1,
-          state: 'on',
-          passphraseVersion: current.passphraseVersion,
-          activeKeyId: current.activeKeyId,
-          keys: current.keys,
-        }
-      : {
-          version: 1,
-          state: 'off',
-          passphraseVersion: current.passphraseVersion,
-          activeKeyId: '',
-          // Kept so an encrypted file found later, or in a backup, can still be opened
-          keys: current.keys,
-        };
+  const finished: KeyFile = {
+    version: 1,
+    state: state === 'disabling' ? 'off' : 'on',
+    passphraseVersion: current.passphraseVersion,
+    activeKeyId: state === 'disabling' ? '' : current.activeKeyId,
+    // All kept, so an encrypted file found later, or in a backup, can still be opened
+    keys: current.keys,
+  };
   await writeKeyFile(root, finished);
   await saveLastState(root, finished.state);
   return result;
@@ -612,6 +767,17 @@ async function requireOff(root: string): Promise<KeyFile | null> {
   return file;
 }
 
+/** Report a `secrets` file that Hangar did not put there, which converting would have to delete. */
+async function checkPlaceholder(
+  project: string,
+  fail: (file: string, error: string) => void,
+): Promise<void> {
+  const plain = path.join(project, PLAIN_FOLDER);
+  if ((await statOptional(plain))?.isFile() && !(await isPlaceholder(plain))) {
+    fail(plain, NOT_PLACEHOLDER_ERROR);
+  }
+}
+
 /**
  * Look, without writing, for anything that would stop a change partway: once it starts, nobody can
  * sync until it finishes. Null when there is nothing.
@@ -628,11 +794,7 @@ async function precheck(
     failures.push({ path: path.relative(root, file), error });
   };
   for (const project of found.projects) {
-    const plain = path.join(project, PLAIN_FOLDER);
     try {
-      if ((await statOptional(plain))?.isFile() && !(await isPlaceholder(plain))) {
-        fail(plain, NOT_PLACEHOLDER_ERROR);
-      }
       await inspect(project, fail);
     } catch (err) {
       if (err instanceof ShareLockedError) throw err;
@@ -646,6 +808,7 @@ async function precheck(
 /** What would stop encryption being turned on, including files that only a lost key can read. */
 const checkBeforeEnabling = (root: string, file: KeyFile | null): Promise<ChangeResult | null> =>
   precheck(root, true, async (project, fail) => {
+    await checkPlaceholder(project, fail);
     const vault = path.join(project, VAULT_FOLDER);
     if ((await walk(vault)).files.length) {
       if (!file) throw new ShareLockedError('key-file-missing');
@@ -663,9 +826,43 @@ const checkBeforeEnabling = (root: string, file: KeyFile | null): Promise<Change
 /** What would stop encryption being turned off. */
 const checkBeforeDisabling = (root: string): Promise<ChangeResult | null> =>
   precheck(root, false, async (project, fail) => {
+    await checkPlaceholder(project, fail);
     const vault = await walk(path.join(project, VAULT_FOLDER));
     for (const link of vault.links) fail(link, LINK_ERROR);
   });
+
+/** What would stop the key being replaced, including any file the current key does not open. */
+const checkBeforeRotating = (
+  root: string,
+  keys: Map<string, Buffer>,
+): Promise<ChangeResult | null> =>
+  precheck(root, false, async (project, fail) => {
+    const { files, links } = await rekeyTree(project);
+    for (const link of links) fail(link, LINK_ERROR);
+    for (const file of files) {
+      try {
+        const found = await readOptional(file);
+        const open = (data: Buffer): Buffer => decryptBytes(data, (keyId) => keys.get(keyId));
+        if (found) decode(open, found.data, path.basename(file));
+      } catch (err) {
+        fail(file, errorMessage(err));
+      }
+    }
+  });
+
+/** One above any version seen, so every PC that knows an earlier passphrase asks for the new one. */
+const nextPassphraseVersion = (file: KeyFile | null, stored: StoredShare | null): number =>
+  Math.max(file?.passphraseVersion ?? 0, stored?.passphraseVersion ?? 0) + 1;
+
+/** Lock a data key with both of the secrets that will open it. */
+const wrapKey = async (
+  key: Buffer,
+  passphrase: string,
+  recoveryKey: string,
+): Promise<WrappedKey> => ({
+  passphrase: await wrapWithPassphrase(key, passphrase),
+  recovery: wrapWithKey(key, recoveryKeyBytes(recoveryKey)),
+});
 
 /**
  * Turn encryption on with a new data key and encrypt every project on the share. Problems that can be
@@ -684,20 +881,16 @@ export function enableEncryption(
     if (refused) return refused;
     const key = newDataKey();
     const keyId = newKeyId();
-    const wrapped = {
-      passphrase: await wrapWithPassphrase(key, passphrase),
-      recovery: wrapWithKey(key, recoveryKeyBytes(recoveryKey)),
-    };
+    const wrapped = await wrapKey(key, passphrase, recoveryKey);
     await requireWritable(root);
 
     const stored = await loadStored(root);
     // Read again right before writing: deriving the key takes long enough for another PC to start
     const previous = await requireOff(root);
-    const lastVersion = Math.max(previous?.passphraseVersion ?? 0, stored?.passphraseVersion ?? 0);
     const file: KeyFile = {
       version: 1,
       state: 'enabling',
-      passphraseVersion: lastVersion + 1,
+      passphraseVersion: nextPassphraseVersion(previous, stored),
       activeKeyId: keyId,
       keys: { ...previous?.keys, [keyId]: wrapped },
       change: startedNow(),
@@ -731,6 +924,104 @@ export function disableEncryption(
   });
 }
 
+/** The key file again, right before replacing it, provided no other PC changed the key or passphrase. */
+async function requireSameSecrets(root: string, file: KeyFile): Promise<KeyFile> {
+  const current = await requireOn(root);
+  if (
+    current.activeKeyId !== file.activeKeyId ||
+    current.passphraseVersion !== file.passphraseVersion
+  ) {
+    throw new ShareLockedError('needs-passphrase');
+  }
+  return current;
+}
+
+/**
+ * Give the share a new passphrase, using the current one or the recovery key. The data key stays the
+ * same, so no file is touched and the recovery key still works.
+ */
+export function changePassphrase(root: string, secret: ShareSecret, next: string): Promise<void> {
+  return exclusively(async () => {
+    requireSecureStorage();
+    const file = await requireOn(root);
+    const keys = await unlockKeys(file, secret);
+    const passphrase = await wrapWithPassphrase(activeKeyOf(file, keys), next);
+
+    const stored = await loadStored(root);
+    const current = await requireSameSecrets(root, file);
+    const { activeKeyId } = current;
+    const passphraseVersion = nextPassphraseVersion(current, stored);
+    await writeKeyFile(root, {
+      ...current,
+      passphraseVersion,
+      keys: { ...current.keys, [activeKeyId]: { ...current.keys[activeKeyId], passphrase } },
+    });
+    await saveStored(root, { lastState: 'on', passphraseVersion, keys });
+  });
+}
+
+/** Refuse secrets that already open the current key: whoever is being locked out may know them. */
+async function requireNewSecrets(
+  current: WrappedKey,
+  passphrase: string,
+  recoveryKey: string,
+): Promise<void> {
+  const samePassphrase = await unwrapWithPassphrase(current.passphrase, passphrase).then(
+    () => true,
+    () => false,
+  );
+  if (samePassphrase) throw new Error('The new passphrase must be different from the current one');
+  const recovery = recoveryKeyBytes(recoveryKey);
+  try {
+    unwrapWithKey(current.recovery, recovery);
+  } catch {
+    return;
+  }
+  throw new Error('The new recovery key must be different from the current one');
+}
+
+/**
+ * Replace the data key, passphrase and recovery key, and encrypt every file again, so that the old
+ * ones no longer open the share's files. Problems that can be seen beforehand are returned as failures
+ * with the state still `on`.
+ */
+export function rotateKey(
+  root: string,
+  secret: ShareSecret,
+  next: string,
+  recoveryKey: string,
+  onProgress?: OnProgress,
+): Promise<ChangeResult> {
+  return exclusively(async () => {
+    requireSecureStorage();
+    const file = await requireOn(root);
+    const oldKeys = await unlockKeys(file, secret);
+    const oldKey = activeKeyOf(file, oldKeys);
+    await requireNewSecrets(file.keys[file.activeKeyId], next, recoveryKey);
+    const key = newDataKey();
+    const keyId = newKeyId();
+    const wrapped = await wrapKey(key, next, recoveryKey);
+    const refused = await checkBeforeRotating(root, oldKeys);
+    if (refused) return refused;
+    await requireWritable(root);
+
+    const stored = await loadStored(root);
+    const current = await requireSameSecrets(root, file);
+    const rotating: KeyFile = {
+      ...current,
+      state: 'rotating',
+      passphraseVersion: nextPassphraseVersion(current, stored),
+      activeKeyId: keyId,
+      keys: { ...current.keys, [keyId]: wrapped },
+      // Lets the new passphrase alone finish the change
+      previous: { ...wrapWithKey(oldKey, key), keyId: current.activeKeyId },
+      change: startedNow(),
+    };
+    await writeKeyFile(root, rotating);
+    return runChange(root, rotating, new Map([...oldKeys, [keyId, key]]), onProgress);
+  });
+}
+
 /** Finish a change that stopped partway, from any PC that has the passphrase or recovery key. */
 export function resumeChange(
   root: string,
@@ -740,7 +1031,7 @@ export function resumeChange(
   return exclusively(async () => {
     const file = await readKeyFile(root);
     if (!file) throw new ShareLockedError('key-file-missing');
-    if (file.state !== 'enabling' && file.state !== 'disabling') {
+    if (file.state === 'on' || file.state === 'off') {
       throw new Error('No change to encryption is waiting to be finished');
     }
     return runChange(root, file, await unlockKeys(file, secret), onProgress);
