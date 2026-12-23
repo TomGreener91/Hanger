@@ -1,10 +1,11 @@
 ---
 name: Hangar
-description: Dark, dense developer-operations desktop app; navy panels lit by an indigo-to-violet signal.
+description: Dark, dense developer-operations desktop app; navy panels, indigo actions and an apricot mark.
 colors:
-  primary: '#3f32f1'
+  primary: '#5566d8'
   accent: '#be02f8'
-  primary-fg: '#9a92ff'
+  primary-fg: '#8ea2ff'
+  brand: '#ffb86b'
   accent-fg: '#dc8cff'
   success: '#05e560'
   warning: '#fbbf24'
@@ -132,14 +133,14 @@ components:
 
 **Creative North Star: "The Night Hangar"**
 
-Hangar is a quiet, dark workshop. The shell is layered navy, like a hangar after hours, and colour arrives only where something needs attention. The indigo-to-violet gradient is the floodlight: it marks the brand and the main action. Status colours report the state of a file, and almost everything else stays navy and mist.
+Hangar is a quiet, dark workshop. The shell is layered navy, like a hangar after hours, and colour arrives only where something needs attention. Indigo marks what you can act on, and apricot marks the brand and where you are. Status colours report the state of a file, and almost everything else stays navy and mist.
 
 The app is dense on purpose. Developers come to it between other tools, so text runs small (13px body) and panels sit edge to edge beside one full-height sidebar. Paths, keys and values are shown in monospace so they can be read and copied exactly. The system is dark only, and a site-wide redesign is deferred (see PRODUCT.md). Until then this file records the incumbent system, and new work should extend it rather than restyle it.
 
 **Key Characteristics:**
 
 - Dark only: five navy steps from console black to hover navy carry all the depth.
-- One brand gradient (indigo to violet), saved for the mark and primary actions.
+- Flat indigo for actions, apricot for the mark and the active-page marker only.
 - Compact type: system sans at 13px for body, and monospace for anything the user might copy.
 - Status is colour-coded and always has a text label.
 - Gently rounded corners (8px on controls, 12px on cards) with hairline navy borders.
@@ -150,12 +151,12 @@ A cold, low-light navy field with two saturated brand hues and a small set of st
 
 ### Primary
 
-- **Hangar Indigo** (primary): fills for the primary button gradient start, the solid button, "server ahead" badges, the active-state dot for local-only keys and the selection highlight. Never used for text; it fails contrast on navy.
+- **Hangar Indigo** (primary): fills for the primary and solid buttons, "server ahead" badges, the active-state dot for local-only keys and the selection highlight. Never used for text; it fails contrast on navy.
 - **Indigo Glow** (primary-fg): the text, icon and focus-ring form of Hangar Indigo. It is the focus ring on every control, the link colour in rendered READMEs and the icon tint in the sidebar.
 
 ### Secondary
 
-- **Signal Violet** (accent): the gradient end on the primary button and brand tile, and the fill for "local ahead" and "not on server" states (things to push).
+- **Signal Violet** (accent): the fill for "local ahead" and "not on server" states (things to push).
 - **Violet Glow** (accent-fg): the text form of Signal Violet for those same states.
 
 ### Tertiary
@@ -181,7 +182,7 @@ A cold, low-light navy field with two saturated brand hues and a small set of st
 
 **The Glow-For-Text Rule.** Hangar Indigo and Signal Violet are fills only. Any text, icon or focus ring in those hues uses the glow variant (primary-fg, accent-fg), which passes AA on every navy surface.
 
-**The Floodlight Rule.** The indigo-to-violet gradient belongs to the brand mark and to one primary-action button per screen (or dialog); repeated or always-visible actions such as Sync Bookmarks use the secondary style. It is never a background for cards, headers or page sections.
+**The Apricot Rule.** Apricot (brand) belongs to the mark and the 2px marker on the active page. It is never a button, a link or a status, because it sits too close to warning amber.
 
 **The Status Vocabulary Rule.** Sync state colours are fixed: green means in sync, amber means both changed, violet means local is ahead (push), indigo means the server is ahead (pull), and mist means missing locally. A status is always a coloured badge or dot plus a text label, never colour alone. These per-file states live on the Secrets tab. Project-level status (sidebar rows, project cards) uses icons, not dots: the Secrets tab icon (Boxes) and the Git tab icon (branch), each with its count and shown only when there is something to do. Secrets is indigo for anything to push or pull, amber when a file changed on both sides and red when the check failed. Git is sky (--color-git). A team project not cloned here gets a cloud. A clean project shows nothing, and screen readers get the state as text.
 
@@ -219,7 +220,7 @@ Depth is mostly tonal. Surfaces step up from Console Black through Night Navy, D
 
 ### Shadow Vocabulary
 
-- **Primary glow** (`box-shadow: 0 4px 6px -1px rgb(63 50 241 / 0.3), 0 2px 4px -2px rgb(63 50 241 / 0.3)`): under the gradient primary button and the brand tile (a smaller `shadow-sm` there), so they read as lit.
+- **Primary glow** (`box-shadow: 0 4px 6px -1px rgb(85 102 216 / 0.3), 0 2px 4px -2px rgb(85 102 216 / 0.3)`): under the primary button, so it reads as lit.
 - **Active nudge** (`box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05)`): the active nav item.
 - **Dialog float** (`box-shadow: 0 25px 50px -12px rgb(0 0 0 / 0.25)`): modal dialogs, over an 80% black backdrop with a light blur.
 
@@ -229,7 +230,7 @@ Depth is mostly tonal. Surfaces step up from Console Black through Night Navy, D
 
 ## Shapes
 
-Corners are gently rounded and scale with the size of the object: 4px for badges and the brand tile, 6px for icon buttons, 8px for buttons, inputs and nav items, 12px for cards and dialogs, and fully round for pills and status dots. Borders are 1px hairlines. The brand mark itself is a rounded tile (radius about 20% of its size) holding a white barrel-vault hangar whose doorway is cut out as an H.
+Corners are gently rounded and scale with the size of the object: 4px for badges and the brand tile, 6px for icon buttons, 8px for buttons, inputs and nav items, 12px for cards and dialogs, and fully round for pills and status dots. Borders are 1px hairlines. The brand mark is a rounded dark tile (radius about 20% of its size) holding stacked decks with an H on the apricot roof deck.
 
 ## Components
 
@@ -237,7 +238,7 @@ Corners are gently rounded and scale with the size of the object: 4px for badges
 
 Compact and confident. Every variant shares the base: 8px radius, 12px semibold label, 6px gap for an icon, a 2px Indigo Glow focus ring, and 50% opacity with a not-allowed cursor when disabled.
 
-- **Primary:** the indigo-to-violet gradient (left to right), white label, 6px × 14px padding, primary glow. It dims slightly on hover and presses in to 98% when active (motion-safe only).
+- **Primary:** flat Hangar Indigo, white label, 6px × 14px padding, primary glow. It brightens slightly on hover and presses in to 98% when active (motion-safe only).
 - **Solid:** flat Hangar Indigo at rest, 80% on hover. For secondary confirmations inside dialogs.
 - **Secondary:** Panel Navy with a Rivet Line border and Mist label. Hover lifts it to Lifted Navy and white text. The default for most actions.
 - **Danger:** Alert Coral at 80%, full on hover, with a white label. Only for destructive actions.
@@ -270,7 +271,7 @@ Compact and confident. Every variant shares the base: 8px radius, 12px semibold 
 
 ### Brand Mark
 
-The 24px gradient tile at the top of the sidebar holds the small cut of the Hangar mark in white, next to the wordmark "Hangar" (14px bold, tight tracking). The masters are `public/icon.svg` (48px and up) and `public/icon-small.svg` (16–32px). The tile and the app icon use the same indigo-to-violet gradient as the primary button.
+The 24px mark at the top of the sidebar is the small cut (a single apricot deck with the H), next to the wordmark "Hangar" (14px bold, tight tracking). The masters are `public/icon.svg` (48px and up, three decks) and `public/icon-small.svg` (16–32px).
 
 ### Dialogs
 
@@ -280,7 +281,7 @@ Native modal dialogs. Each is a card with the dialog float shadow, a Deep Navy h
 
 ### Do:
 
-- **Do** use primary-fg (#9a92ff) or accent-fg (#dc8cff) whenever indigo or violet appears as text, an icon or a focus ring.
+- **Do** use primary-fg (#8ea2ff) or accent-fg (#dc8cff) whenever indigo or violet appears as text, an icon or a focus ring.
 - **Do** give every form-control border the Control Edge colour (#4a7388) so it holds 3:1 against its fill.
 - **Do** show every sync state as a colour plus a text label, using the fixed status vocabulary.
 - **Do** keep interactive targets at 24px or more and give every control the 2px Indigo Glow focus ring.
@@ -291,7 +292,7 @@ Native modal dialogs. Each is a card with the dialog float shadow, a Deep Navy h
 
 - **Don't** add a light theme. The app is dark only.
 - **Don't** introduce new brand hues or restyle surfaces ahead of the planned redesign. Extend the existing tokens.
-- **Don't** use the indigo-to-violet gradient as a background for cards, headers or page sections.
-- **Don't** put Hangar Indigo (#3f32f1) or Signal Violet (#be02f8) on text.
+- **Don't** use gradients on cards, headers, buttons or page sections.
+- **Don't** put Hangar Indigo (#5566d8) or Signal Violet (#be02f8) on text.
 - **Don't** use Alert Coral for sync states. It means destructive or failed.
 - **Don't** bring back the old key-icon tile or the "CD" monogram. The Hangar mark is the only logo.

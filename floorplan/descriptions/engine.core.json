@@ -1,0 +1,16 @@
+{
+  "files": {
+    "electron/ipc.ts": {
+      "name": "Request handlers",
+      "description": "Answers every request from the screens: sync, git, scripts, bookmarks, floorplan, updates, checking the inputs first."
+    },
+    "electron/main.ts": {
+      "name": "Window and lifecycle",
+      "description": "Opens the app window, allows only one copy at a time and starts the engine and updater."
+    },
+    "electron/preload.ts": {
+      "name": "Screen-to-engine bridge",
+      "description": "Lists exactly which engine actions the screens may call and passes them across safely."
+    }
+  }
+}

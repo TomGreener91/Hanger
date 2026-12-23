@@ -166,3 +166,16 @@ export interface UpdateState {
   canInstall: boolean;
   error?: string;
 }
+
+/** The floorplan committed in a project's clone (`floorplan/map.html`). */
+export interface FloorplanInfo {
+  available: boolean;
+  /** Commit date, or the file's modified time when it isn't committed. */
+  updatedAt?: string;
+  commit?: string;
+  author?: string;
+  /** New or changed since the last commit, so teammates don't have this version. */
+  uncommitted?: boolean;
+  /** Git could not read the clone, so the commit state is unknown. */
+  gitUnavailable?: boolean;
+}

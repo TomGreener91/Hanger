@@ -1,0 +1,24 @@
+{
+  "files": {
+    "index.html": {
+      "name": "Page shell",
+      "description": "The starting page that holds the app and paints the loading screen."
+    },
+    "src/App.vue": {
+      "name": "App window layout",
+      "description": "Lays out the sidebar, message banner and current page."
+    },
+    "src/assets/main.css": {
+      "name": "App styles",
+      "description": "The colors, buttons, cards and other shared look of the whole app."
+    },
+    "src/main.ts": {
+      "name": "App start-up",
+      "description": "Creates the app, adds routing and memory, and shows it."
+    },
+    "src/vite-env.d.ts": {
+      "name": "Build type hints",
+      "description": "Tells the code checker about build-time values such as the app version."
+    }
+  }
+}

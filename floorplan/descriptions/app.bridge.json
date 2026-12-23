@@ -1,0 +1,12 @@
+{
+  "files": {
+    "src/services/mockPortal.service.ts": {
+      "name": "Pretend engine data",
+      "description": "Fake projects and files used when the app runs in a plain browser with no real engine behind it."
+    },
+    "src/services/portal.service.ts": {
+      "name": "Engine link",
+      "description": "The one place screens call to ask the engine to read, sync, open or run things, falling back to pretend data in a browser."
+    }
+  }
+}

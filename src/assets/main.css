@@ -16,9 +16,10 @@
   --color-brand-navy-750: #1f3947;
   --color-brand-navy-700: #274758;
   --color-brand-mist: #bedae5;
-  --color-brand-indigo: #3f32f1;
+  --color-brand-indigo: #5566d8;
   --color-brand-violet: #be02f8;
-  --color-brand-indigo-light: #9a92ff;
+  --color-brand-indigo-light: #8ea2ff;
+  --color-brand-apricot: #ffb86b;
   --color-brand-violet-light: #dc8cff;
   --color-brand-green: #05e560;
   --color-brand-amber: #fbbf24;
@@ -28,6 +29,9 @@
   /* Semantic / Generic Colors */
   --color-primary: var(--color-brand-indigo);
   --color-accent: var(--color-brand-violet);
+
+  /* The mark and the "you are here" marker only; never actions or states, so it cannot read as amber */
+  --color-brand: var(--color-brand-apricot);
 
   /* Fills use primary/accent; text, icons and focus rings use the -fg variants (WCAG AA on every surface) */
   --color-primary-fg: var(--color-brand-indigo-light);
@@ -112,7 +116,7 @@
 
 @layer components {
   .btn-primary {
-    @apply btn from-primary to-accent shadow-primary/30 bg-linear-to-r px-3.5 py-1.5 text-white shadow-md hover:opacity-95 motion-safe:active:scale-98;
+    @apply btn bg-primary shadow-primary/30 px-3.5 py-1.5 text-white shadow-md hover:brightness-110 motion-safe:active:scale-98;
   }
 
   .btn-solid {
@@ -136,7 +140,7 @@
   }
 
   .nav-item-active {
-    @apply bg-surface text-text-strong font-semibold shadow-xs;
+    @apply bg-surface text-text-strong font-semibold shadow-[inset_2px_0_0_var(--color-brand)];
   }
 
   .nav-item-idle {

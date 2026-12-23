@@ -1,0 +1,40 @@
+{
+  "files": {
+    "src/composables/useCurrentProject.ts": {
+      "name": "Current project lookup",
+      "description": "Finds the project named in the address so any screen can use it."
+    },
+    "src/stores/config.store.ts": {
+      "name": "Settings memory",
+      "description": "Keeps the share folder and registered projects, and saves changes through the engine."
+    },
+    "src/stores/hub.store.ts": {
+      "name": "Bookmarks memory",
+      "description": "Holds the open project's bookmarks, syncs them with the share and tracks conflicts."
+    },
+    "src/stores/notice.store.ts": {
+      "name": "Message memory",
+      "description": "Holds the single message banner so failures are shown instead of lost."
+    },
+    "src/stores/projectStatus.store.ts": {
+      "name": "Project health memory",
+      "description": "Checks sync and git state for every linked project, for the sidebar and Projects page."
+    },
+    "src/stores/scripts.store.ts": {
+      "name": "Scripts memory",
+      "description": "Tracks running npm scripts and their console output per project."
+    },
+    "src/stores/secrets.store.ts": {
+      "name": "Secrets memory",
+      "description": "Holds the open project's tracked files, runs sync actions and the compare dialog."
+    },
+    "src/stores/ui.store.ts": {
+      "name": "View preferences memory",
+      "description": "Remembers dialogs, layout, grouping and recently opened projects on this computer."
+    },
+    "src/stores/update.store.ts": {
+      "name": "Update memory",
+      "description": "Tracks the app's update status; it only checks or installs when the user asks in Settings."
+    }
+  }
+}

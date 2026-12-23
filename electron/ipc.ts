@@ -37,6 +37,7 @@ import {
   syncProjectFile,
   trackSecretFile,
 } from './lib/secretsSync';
+import { getFloorplanInfo, openFloorplan } from './lib/floorplan';
 import { getLinks, saveLinks, syncPortal } from './lib/hubLinks';
 import { runScript, stopScript } from './lib/scriptRunner';
 import {
@@ -406,6 +407,13 @@ export function registerIpcHandlers(getWindow: () => BrowserWindow | null): void
   ipcMain.handle('project:git-fetch', (_, localPath: unknown) => gitFetch(localPath));
   ipcMain.handle('project:get-scripts', (_, localPath: unknown) => getScripts(localPath));
   ipcMain.handle('project:get-readme', (_, localPath: unknown) => getReadme(localPath));
+
+  ipcMain.handle('project:get-floorplan', (_, projectId: unknown) =>
+    getFloorplanInfo(requireString(projectId, 'project id')),
+  );
+  ipcMain.handle('project:open-floorplan', (_, projectId: unknown) =>
+    openFloorplan(requireString(projectId, 'project id')),
+  );
 
   ipcMain.handle('project:get-links', (_, projectId: unknown) =>
     getLinks(requireString(projectId, 'project id')),

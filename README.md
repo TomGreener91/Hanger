@@ -56,6 +56,19 @@ Commit this in each project's repo root. The app only writes it when you registe
 
 The share root is per machine and never in git: set it in **Settings** (sidebar) on each PC, typing a path or using Browse, so a work machine on `O:\...` and a dev machine on `\\server\share\...` can each point at their own folder. A machine with no config opens Settings on first launch. Only `remoteFolder` (the subfolder name under the root) comes from the committed `.hangar.json`, so it's the same for everyone. It must be a single folder name (no `\`, `/` or leading `.`), and when the manifest sets it, it replaces the project's registered folder on every machine.
 
+## Floorplan
+
+A project can commit an architecture map (made with the `floorplan` Claude skill) at `floorplan/map.html`. The project's **Overview** page shows which commit last changed it and opens it in the browser. It needs a local clone, not the share. **How to run** gives a prompt to paste into Claude Code or Antigravity that rebuilds, commits and pushes the map; Hangar does not run it.
+
+Install the skill once from [TomGreener91/floorplan](https://github.com/TomGreener91/floorplan) (Node.js 18+); **How to run** lists the commands for Antigravity, Claude Code and Codex. A project's first map needs `/floorplan` run once in Claude Code. To update it after that, run inside the project repo:
+
+```
+npm run floorplan              # in Hangar: refresh, build, export
+node "<Hangar clone>/scripts/floorplan.mjs"   # the same, from any other project
+```
+
+If new files lack descriptions the command stops and says so (`--force` overrides); run `/floorplan` in Claude Code, then run it again. The skill ignores the whole `floorplan/` folder, so always add the committed parts with `git add -f floorplan/map.html floorplan/architecture.json floorplan/descriptions`. A merge conflict in `map.html` is fixed by regenerating it, never by hand.
+
 ## Security notes
 
 - Every page in the window gets `window.api`, so inside Electron the CSP allows no inline script and the window can't navigate away; links open in the browser. README HTML is also sanitised with DOMPurify.
