@@ -53,11 +53,16 @@ export async function loadStored(root: string): Promise<StoredShare | null> {
   return { lastState: entry.lastState, passphraseVersion: entry.passphraseVersion, keys };
 }
 
-/** Remember a share, refusing to fall back to storing its keys in plain text. */
-export async function saveStored(root: string, share: StoredShare): Promise<void> {
+/** Throws when the OS can't protect keys, so nothing falls back to storing them in plain text. */
+export function requireSecureStorage(): void {
   if (!safeStorage.isEncryptionAvailable()) {
     throw new Error('This PC cannot store the share key securely');
   }
+}
+
+/** Remember a share, with its keys protected by the OS. */
+export async function saveStored(root: string, share: StoredShare): Promise<void> {
+  requireSecureStorage();
   const keys = Object.fromEntries(
     [...share.keys].map(([keyId, key]) => [
       keyId,

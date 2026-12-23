@@ -22,23 +22,28 @@ const isRetryableRename = (err: unknown): boolean =>
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** Rename `tmp` over `file`, retrying transient Windows/SMB lock errors before falling back to an in-place write. */
-async function replaceFile(tmp: string, file: string, data: string | Buffer): Promise<void> {
+/** Rename a file, waiting out the brief locks antivirus and SMB put on new files. */
+export async function renameWithRetry(from: string, to: string): Promise<void> {
   for (let attempt = 0; ; attempt++) {
     try {
-      await fsp.rename(tmp, file);
+      await fsp.rename(from, to);
       return;
     } catch (err) {
-      if (!isRetryableRename(err)) throw err;
-      if (attempt < RENAME_BACKOFF_MS.length) {
-        await sleep(RENAME_BACKOFF_MS[attempt]);
-        continue;
-      }
-      // Some Windows SMB shares deny rename-over-existing while AV/oplocks or share permissions hold the target;
-      // fall back to writing directly so we don't fail when the file is actually writable.
-      await fsp.writeFile(file, data);
-      return;
+      if (!isRetryableRename(err) || attempt >= RENAME_BACKOFF_MS.length) throw err;
+      await sleep(RENAME_BACKOFF_MS[attempt]);
     }
+  }
+}
+
+/** Rename `tmp` over `file`, retrying transient Windows/SMB lock errors before falling back to an in-place write. */
+async function replaceFile(tmp: string, file: string, data: string | Buffer): Promise<void> {
+  try {
+    await renameWithRetry(tmp, file);
+  } catch (err) {
+    if (!isRetryableRename(err)) throw err;
+    // Some Windows SMB shares deny rename-over-existing while AV/oplocks or share permissions hold the target;
+    // fall back to writing directly so we don't fail when the file is actually writable.
+    await fsp.writeFile(file, data);
   }
 }
 

@@ -10,9 +10,9 @@ import { decryptBytes, encryptBytes, isEncrypted } from './vaultCrypto';
 
 export type { BlockReason };
 
-const PLAIN_FOLDER = 'secrets';
-const VAULT_FOLDER = 'vault';
-const PLACEHOLDER =
+export const PLAIN_FOLDER = 'secrets';
+export const VAULT_FOLDER = 'vault';
+export const PLACEHOLDER =
   'Encrypted by Hangar. Update Hangar to the latest version to read these secrets.';
 
 const BLOCK_MESSAGES: Record<BlockReason, string> = {
@@ -64,20 +64,20 @@ interface ShareAccess {
 }
 
 /** Stat that tells "not there" apart from "could not look". */
-const statOptional = (file: string): Promise<fs.Stats | null> =>
+export const statOptional = (file: string): Promise<fs.Stats | null> =>
   fs.promises.stat(file).catch((err: unknown) => {
     if (isMissing(err)) return null;
     throw err;
   });
 
 /** Ciphertext in a plain folder must never reach a developer's local file. */
-function requirePlain(data: Buffer): Buffer {
+export function requirePlain(data: Buffer): Buffer {
   if (isEncrypted(data)) throw new Error('it is encrypted but the share is not');
   return data;
 }
 
 /** Any state but `off` counts as encrypted, since a change in progress leaves encrypted files too. */
-const lastSawEncrypted = (stored: StoredShare | null): boolean =>
+export const lastSawEncrypted = (stored: StoredShare | null): boolean =>
   stored !== null && stored.lastState !== 'off';
 
 /** The key file, unless it is missing from a share that shows signs of having been encrypted. */
@@ -120,7 +120,7 @@ const hasPlaceholder = async (projectRoot: string): Promise<boolean> =>
   (await statOptional(path.join(projectRoot, PLAIN_FOLDER)))?.isFile() ?? false;
 
 /** The active key, if this PC has it and has been given the current passphrase. */
-function activeKey(file: KeyFile, stored: StoredShare | null): Buffer {
+export function activeKey(file: KeyFile, stored: StoredShare | null): Buffer {
   const key = stored?.keys.get(file.activeKeyId);
   if (!stored || !key || stored.passphraseVersion < file.passphraseVersion) {
     throw new ShareLockedError('needs-passphrase');
@@ -220,8 +220,21 @@ export async function openShareStore(shareRoot: string, projectRoot: string): Pr
 }
 
 /**
- * Create the folder a project's secrets go in. An encrypted share also gets a file named `secrets`,
- * which stops older versions from creating that folder and writing plain text. Needs no key.
+ * Put a file where the plain folder would be, which stops older versions from creating that folder
+ * and writing plain text. Anything already there is kept.
+ */
+export async function writePlaceholder(projectRoot: string): Promise<void> {
+  try {
+    await fs.promises.writeFile(path.join(projectRoot, PLAIN_FOLDER), PLACEHOLDER, { flag: 'wx' });
+  } catch (err) {
+    // Already the placeholder, or a plain folder that must be kept for someone to encrypt
+    if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
+  }
+}
+
+/**
+ * Create the folder a project's secrets go in. An encrypted share also gets the placeholder.
+ * Needs no key.
  */
 export async function ensureSecretsFolder(shareRoot: string, projectRoot: string): Promise<void> {
   const { file, keyFileMissing } = await readShareState(shareRoot, projectRoot);
@@ -236,10 +249,5 @@ export async function ensureSecretsFolder(shareRoot: string, projectRoot: string
   }
   if (file.state !== 'on') throw new ShareLockedError('change-in-progress');
   await fs.promises.mkdir(path.join(projectRoot, VAULT_FOLDER), { recursive: true });
-  try {
-    await fs.promises.writeFile(plainFolder, PLACEHOLDER, { flag: 'wx' });
-  } catch (err) {
-    // Already the placeholder, or a plain folder that must be kept for someone to encrypt
-    if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
-  }
+  await writePlaceholder(projectRoot);
 }
