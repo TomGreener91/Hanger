@@ -11,6 +11,7 @@ import type {
   FloorplanInfo,
   GitStatus,
   LinkSyncResult,
+  MasterSecret,
   ProjectLink,
   ProjectManifest,
   ProjectScanResult,
@@ -25,12 +26,13 @@ import type {
 import { logger } from '@/utils/logger';
 import {
   mockAcknowledgePlainShare,
+  mockEnableEncryption,
   mockEncryptionChange,
   mockGetEncryptionStatus,
   mockGitFetch,
   mockGitStatus,
-  mockNewRecoveryKey,
   mockOnEncryptionProgress,
+  mockReplaceMasterKey,
   mockResumeEncryption,
   mockShareWarning,
   mockState,
@@ -342,15 +344,12 @@ export const portalService = {
     return ipc ? ipc.getEncryptionStatus() : mockGetEncryptionStatus();
   },
 
-  /** A recovery key to show the user before turning encryption on or replacing the key. */
-  newRecoveryKey(): Promise<string> {
-    return ipc ? ipc.newRecoveryKey() : Promise.resolve(mockNewRecoveryKey());
-  },
-
-  /** Encrypt every project on the share. */
-  enableEncryption(passphrase: string, recoveryKey: string): Promise<ChangeResult> {
-    if (ipc) return ipc.enableEncryption(passphrase, recoveryKey);
-    return mockEncryptionChange('enabling');
+  /**
+   * Encrypt every project on the share. Asks where to save a master key file if the share never had
+   * one; null when that is cancelled.
+   */
+  enableEncryption(passphrase: string): Promise<ChangeResult | null> {
+    return ipc ? ipc.enableEncryption(passphrase) : mockEnableEncryption();
   },
 
   /** Put every project's secrets back as plain text. */
@@ -365,14 +364,15 @@ export const portalService = {
     return mockResumeEncryption(secret);
   },
 
-  /** Replace the key, passphrase and recovery key, and encrypt every file again. */
-  rotateEncryptionKey(
-    secret: ShareSecret,
-    next: string,
-    recoveryKey: string,
-  ): Promise<ChangeResult> {
-    if (ipc) return ipc.rotateEncryptionKey(plain(secret), next, recoveryKey);
+  /** Replace the key and passphrase, and encrypt every file again. */
+  rotateEncryptionKey(secret: MasterSecret, next: string): Promise<ChangeResult> {
+    if (ipc) return ipc.rotateEncryptionKey(plain(secret), next);
     return mockEncryptionChange('rotating', secret);
+  },
+
+  /** Save a new master key file and stop the current one working; false when saving is cancelled. */
+  replaceMasterKey(secret: MasterSecret): Promise<boolean> {
+    return ipc ? ipc.replaceMasterKey(plain(secret)) : mockReplaceMasterKey(secret);
   },
 
   /** Encrypt the folders older versions wrote as plain text. */
@@ -386,7 +386,7 @@ export const portalService = {
     return ipc ? ipc.changePassphrase(plain(secret), next) : mockUnlockShare(secret);
   },
 
-  /** Check a passphrase or recovery key and remember the share's key on this PC. */
+  /** Check a passphrase or master key and remember the share's key on this PC. */
   unlockShare(secret: ShareSecret): Promise<void> {
     return ipc ? ipc.unlockShare(plain(secret)) : mockUnlockShare(secret);
   },

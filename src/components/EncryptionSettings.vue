@@ -43,7 +43,7 @@
             }}<template v-if="startedAt"> ({{ startedAt }})</template>.
           </template>
           Nobody can sync secrets until it finishes. If it has stopped, anyone with the passphrase
-          or recovery key can resume it.
+          or the master key file can resume it.
         </p>
       </template>
       <template v-else-if="status.blocked === 'confirm-plain'">
@@ -133,6 +133,7 @@
   const ON_BUTTONS: ActionButton[] = [
     { action: 'change-passphrase', label: 'Change Passphrase' },
     { action: 'rotate', label: 'Replace Key' },
+    { action: 'replace-master', label: 'Replace Master Key' },
     { action: 'disable', label: 'Turn Off' },
   ];
 

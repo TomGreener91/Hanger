@@ -1,20 +1,21 @@
 // Debug tool: decrypt one file, or a whole project folder, from an encrypted share. It only reads
 // the share.
 //
-//   npm run decrypt -- <share root> <file or project folder> <output folder>
+//   npm run decrypt -- [--master-key <file>] <share root> <file or project folder> <output folder>
 //
-// The second path may be relative to the share root. The passphrase or recovery key is prompted for.
-// Unlike the app it also uses the earlier keys kept in the key file, so files left on an old key
-// open with the last passphrase used with that key, or its recovery key.
+// The second path may be relative to the share root. Without a master key file the passphrase is
+// prompted for. Unlike the app it also uses the earlier keys kept in the key file, so files left on an
+// old key open with the master key, or the last passphrase used with that key.
 import fs from 'node:fs';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { Writable } from 'node:stream';
+import { parseArgs } from 'node:util';
 import {
   decryptBytes,
   isEncrypted,
   keyIdOf,
-  recoveryKeyBytes,
+  openWithMaster,
   unwrapWithKey,
   unwrapWithPassphrase,
 } from '../electron/lib/vaultCrypto.ts';
@@ -22,7 +23,8 @@ import {
 const KEY_FILE = '.hangar-key.json';
 /** Any of these in a folder marks it as a share, whichever folder was given as the share root. */
 const SHARE_MARKERS = [KEY_FILE, `${KEY_FILE}.bak`, 'projects.json'];
-const USAGE = 'Usage: npm run decrypt -- <share root> <file or project folder> <output folder>';
+const USAGE =
+  'Usage: npm run decrypt -- [--master-key <file>] <share root> <file or project folder> <output folder>';
 /** npm runs scripts from the Hangar folder, so relative paths start where the user typed them. */
 const CWD = process.env.INIT_CWD || process.cwd();
 
@@ -114,24 +116,18 @@ function askSecret(question) {
   });
 }
 
-/** Every key the secret opens, by key ID. Each key has its own passphrase and recovery wrap. */
+/** Every key the secret opens, by key ID. All are sealed to the master key; each has its own passphrase. */
 async function unlock(keyFiles, secret) {
   const keys = new Map();
-  let recovery;
-  try {
-    recovery = recoveryKeyBytes(secret);
-  } catch {
-    // Not shaped like a recovery key, so it can only be a passphrase
-  }
   for (const keyFile of keyFiles) {
     for (const [keyId, wrapped] of Object.entries(keyFile.keys)) {
       if (keys.has(keyId)) continue;
       try {
         keys.set(
           keyId,
-          recovery
-            ? unwrapWithKey(wrapped.recovery, recovery)
-            : await unwrapWithPassphrase(wrapped.passphrase, secret),
+          'masterKey' in secret
+            ? openWithMaster(wrapped.master, secret.masterKey)
+            : await unwrapWithPassphrase(wrapped.passphrase, secret.passphrase),
         );
       } catch {
         // This secret belongs to another key
@@ -183,8 +179,14 @@ function plan(target, links) {
   ];
 }
 
-async function main(args) {
+async function main(argv) {
+  const { values, positionals: args } = parseArgs({
+    args: argv,
+    allowPositionals: true,
+    options: { 'master-key': { type: 'string' } },
+  });
   if (args.length !== 3) throw new Error(USAGE);
+  const masterKeyFile = values['master-key'];
   const shareRoot = path.resolve(CWD, args[0]);
   const target = path.resolve(shareRoot, args[1]);
   const output = path.resolve(CWD, args[2]);
@@ -198,8 +200,13 @@ async function main(args) {
     process.exitCode = 1;
   }
   if (!files.length) throw new Error(`No files to decrypt in ${target}`);
-  const keys = await unlock(keyFiles, await askSecret('Passphrase or recovery key: '));
-  if (!keys.size) throw new Error('That passphrase or recovery key does not open any key');
+  const secret = masterKeyFile
+    ? { masterKey: fs.readFileSync(path.resolve(CWD, masterKeyFile), 'utf-8') }
+    : { passphrase: await askSecret('Passphrase: ') };
+  const keys = await unlock(keyFiles, secret);
+  if (!keys.size) {
+    throw new Error(`That ${masterKeyFile ? 'master key' : 'passphrase'} does not open any key`);
+  }
 
   const written = new Set();
   for (const [source, rel] of files) {
@@ -207,7 +214,7 @@ async function main(args) {
       const data = fs.readFileSync(source);
       if (isEncrypted(data) && !keys.has(keyIdOf(data))) {
         throw new Error(
-          `it uses key ${keyIdOf(data)}, which this does not open. Try the last passphrase used with that key, or its recovery key`,
+          `it uses key ${keyIdOf(data)}, which this does not open. Try the master key, or the last passphrase used with that key`,
         );
       }
       const plain = isEncrypted(data) ? decryptBytes(data, (keyId) => keys.get(keyId)) : data;

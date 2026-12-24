@@ -11,6 +11,7 @@ import type {
   FloorplanInfo,
   GitStatus,
   LinkSyncResult,
+  MasterSecret,
   ProjectLink,
   ProjectManifest,
   ProjectScanResult,
@@ -126,19 +127,16 @@ export const api = {
   onScriptExit: (callback: (data: ScriptExitEvent) => void) =>
     subscribe('project:script-exit', callback),
   getEncryptionStatus: (): Promise<EncryptionStatus> => ipcRenderer.invoke('encryption:get-status'),
-  newRecoveryKey: (): Promise<string> => ipcRenderer.invoke('encryption:new-recovery-key'),
-  enableEncryption: (passphrase: string, recoveryKey: string): Promise<ChangeResult> =>
-    ipcRenderer.invoke('encryption:enable', passphrase, recoveryKey),
+  enableEncryption: (passphrase: string): Promise<ChangeResult | null> =>
+    ipcRenderer.invoke('encryption:enable', passphrase),
   disableEncryption: (secret: ShareSecret): Promise<ChangeResult> =>
     ipcRenderer.invoke('encryption:disable', secret),
   resumeEncryption: (secret: ShareSecret): Promise<ChangeResult> =>
     ipcRenderer.invoke('encryption:resume', secret),
-  rotateEncryptionKey: (
-    secret: ShareSecret,
-    next: string,
-    recoveryKey: string,
-  ): Promise<ChangeResult> =>
-    ipcRenderer.invoke('encryption:rotate-key', secret, next, recoveryKey),
+  rotateEncryptionKey: (secret: MasterSecret, next: string): Promise<ChangeResult> =>
+    ipcRenderer.invoke('encryption:rotate-key', secret, next),
+  replaceMasterKey: (secret: MasterSecret): Promise<boolean> =>
+    ipcRenderer.invoke('encryption:replace-master-key', secret),
   encryptPlainFolders: (): Promise<ChangeResult> =>
     ipcRenderer.invoke('encryption:encrypt-plain-folders'),
   changePassphrase: (secret: ShareSecret, next: string): Promise<void> =>

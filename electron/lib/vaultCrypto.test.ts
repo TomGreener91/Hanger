@@ -1,4 +1,4 @@
-import { randomBytes } from 'crypto';
+import { generateKeyPairSync, randomBytes } from 'crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
   decryptBytes,
@@ -7,9 +7,11 @@ import {
   keyIdOf,
   newDataKey,
   newKeyId,
-  newRecoveryKey,
+  masterPublicKey,
+  newMasterKeyPair,
   normalisePassphrase,
-  recoveryKeyBytes,
+  openWithMaster,
+  sealToMaster,
   unwrapWithKey,
   unwrapWithPassphrase,
   wrapWithKey,
@@ -35,28 +37,6 @@ describe('keys', () => {
     expect(newDataKey()).toHaveLength(32);
     expect(newKeyId()).toMatch(/^[0-9a-f]{8}$/);
   });
-
-  it('makes a recovery key of dash-grouped base32 holding 32 bytes', () => {
-    const recoveryKey = newRecoveryKey();
-
-    expect(recoveryKey).toMatch(/^([A-Z2-7]{4}-){12}[A-Z2-7]{4}$/);
-    expect(recoveryKeyBytes(recoveryKey)).toHaveLength(32);
-  });
-
-  it('reads a recovery key typed in lower case, without dashes or with spaces', () => {
-    const recoveryKey = newRecoveryKey();
-    const bytes = recoveryKeyBytes(recoveryKey);
-
-    expect(recoveryKeyBytes(recoveryKey.toLowerCase().replaceAll('-', ''))).toEqual(bytes);
-    expect(recoveryKeyBytes(` ${recoveryKey.replaceAll('-', ' ')} `)).toEqual(bytes);
-  });
-
-  it.each(['', 'ABCD-EFGH', `${'A'.repeat(51)}1`, 'A'.repeat(53), `${'A'.repeat(51)}B`])(
-    'rejects %j as a recovery key',
-    (value) => {
-      expect(() => recoveryKeyBytes(value)).toThrow(/recovery key/i);
-    },
-  );
 });
 
 describe('file encryption', () => {
@@ -149,8 +129,8 @@ describe('passphrases', () => {
 });
 
 describe('wrapping with a key', () => {
-  it('unwraps with the recovery key that wrapped it', () => {
-    const wrappingKey = recoveryKeyBytes(newRecoveryKey());
+  it('unwraps with the key that wrapped it', () => {
+    const wrappingKey = newDataKey();
     const sealed = wrapWithKey(key, wrappingKey);
 
     expect(unwrapWithKey(sealed, wrappingKey)).toEqual(key);
@@ -162,6 +142,32 @@ describe('wrapping with a key', () => {
     const tag = Buffer.from(sealed.tag, 'base64').subarray(0, 4).toString('base64');
 
     expect(() => unwrapWithKey({ ...sealed, tag }, key)).toThrow();
+  });
+});
+
+describe('master key', () => {
+  it('opens only what was sealed to its own public half', async () => {
+    const [mine, other] = await Promise.all([newMasterKeyPair(), newMasterKeyPair()]);
+    const sealed = sealToMaster(key, mine.publicKey);
+
+    expect(openWithMaster(sealed, mine.privateKey)).toEqual(key);
+    // As a text editor on Windows may save it
+    expect(openWithMaster(sealed, mine.privateKey.replaceAll('\n', '\r\n'))).toEqual(key);
+    expect(() => openWithMaster(sealed, other.privateKey)).toThrow(/^Wrong master key$/);
+    expect(masterPublicKey(mine.privateKey)).toBe(mine.publicKey);
+  });
+
+  it('tells a file that is no master key, and a damaged key file, from a wrong key', async () => {
+    const { publicKey, privateKey } = await newMasterKeyPair();
+    const sealed = sealToMaster(key, publicKey);
+    const pem = { type: 'pkcs8', format: 'pem' } as const;
+    const ed25519 = generateKeyPairSync('ed25519').privateKey.export(pem).toString();
+
+    for (const file of ['', 'A=1', ed25519]) {
+      expect(() => openWithMaster(sealed, file)).toThrow(/not a master key file/);
+    }
+    expect(() => openWithMaster(sealed.slice(4), privateKey)).toThrow(/key file is damaged/);
+    expect(() => sealToMaster(key, 'AAAA')).toThrow(/key file is damaged/);
   });
 });
 

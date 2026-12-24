@@ -32,8 +32,13 @@ export type ShareState = 'off' | 'enabling' | 'on' | 'rotating' | 'disabling';
 export type BlockReason =
   'needs-passphrase' | 'change-in-progress' | 'key-file-missing' | 'confirm-plain';
 
+/** The private half of the share's master key: the text of the master key file, as PEM. */
+export interface MasterSecret {
+  masterKey: string;
+}
+
 /** Either of the two things that open an encrypted share. */
-export type ShareSecret = { passphrase: string } | { recoveryKey: string };
+export type ShareSecret = { passphrase: string } | MasterSecret;
 
 export interface EncryptionStatus {
   /** What the share's key file says; `off` when there is none. */
@@ -44,6 +49,8 @@ export interface EncryptionStatus {
    * unlocked.
    */
   plainFolders: string[];
+  /** Encryption is off but was on before: turning it on uses the same master key, so saves no file. */
+  reusesMasterKey?: true;
   /** Why the share could not be checked for `plainFolders`. */
   plainFoldersError?: string;
   change?: { by: string; startedAt: string };

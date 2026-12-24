@@ -1,6 +1,18 @@
 // Pure crypto and on-disk formats for share encryption. Imports only `crypto` and stays
 // erasable TypeScript so Node can load it directly.
-import { createCipheriv, createDecipheriv, randomBytes, scrypt } from 'crypto';
+import {
+  constants,
+  createCipheriv,
+  createDecipheriv,
+  createPrivateKey,
+  createPublicKey,
+  generateKeyPair,
+  type KeyObject,
+  privateDecrypt,
+  publicEncrypt,
+  randomBytes,
+  scrypt,
+} from 'crypto';
 
 export interface Sealed {
   iv: string;
@@ -20,12 +32,11 @@ const KEY_BYTES = 32;
 const IV_BYTES = 12;
 const TAG_BYTES = 16;
 const SALT_BYTES = 16;
+const MASTER_KEY_BITS = 3072;
 const SCRYPT_COST = { N: 2 ** 17, r: 8, p: 1 };
 const SCRYPT_MAX_MEMORY = 256 * 1024 * 1024;
 const MIN_PASSPHRASE_LENGTH = 12;
 const MAGIC = Buffer.from('HGRENC1 ');
-const BASE32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
-const RECOVERY_KEY_LENGTH = Math.ceil((KEY_BYTES * 8) / 5);
 const KEY_ID_PATTERN = /^[0-9a-f]{8}$/;
 const DAMAGED_KEY_FILE = 'The key file is damaged or unsupported';
 const DAMAGED_HEADER = 'Damaged encrypted file: header is invalid';
@@ -35,45 +46,6 @@ export const newDataKey = (): Buffer => randomBytes(KEY_BYTES);
 
 /** Short ID that lets a file say which key encrypted it. */
 export const newKeyId = (): string => randomBytes(4).toString('hex');
-
-/** Random key for a password manager, in a form that can also be typed by hand. */
-export function newRecoveryKey(): string {
-  let bits = 0;
-  let value = 0;
-  let encoded = '';
-  for (const byte of randomBytes(KEY_BYTES)) {
-    value = ((value << 8) | byte) & 0xfff;
-    bits += 8;
-    while (bits >= 5) {
-      bits -= 5;
-      encoded += BASE32[(value >> bits) & 31];
-    }
-  }
-  if (bits > 0) encoded += BASE32[(value << (5 - bits)) & 31];
-  return encoded.match(/.{1,4}/g)!.join('-');
-}
-
-/** The 32 bytes of a recovery key, however the user typed or pasted it. */
-export function recoveryKeyBytes(recoveryKey: string): Buffer {
-  const text = recoveryKey.replace(/[\s-]/g, '').toUpperCase();
-  if (text.length !== RECOVERY_KEY_LENGTH || [...text].some((char) => !BASE32.includes(char))) {
-    throw new Error('That is not a valid recovery key');
-  }
-  const bytes: number[] = [];
-  let bits = 0;
-  let value = 0;
-  for (const char of text) {
-    value = ((value << 5) | BASE32.indexOf(char)) & 0xfff;
-    bits += 5;
-    if (bits >= 8) {
-      bits -= 8;
-      bytes.push((value >> bits) & 0xff);
-    }
-  }
-  // Leftover bits are always zero in a generated key, so anything else is a typo
-  if (value & ((1 << bits) - 1)) throw new Error('That is not a valid recovery key');
-  return Buffer.from(bytes);
-}
 
 /** Make the same passphrase match across PCs that compose accents or pad input differently. */
 export function normalisePassphrase(value: string): string {
@@ -232,4 +204,67 @@ export function decryptBytes(data: Buffer, keyFor: (keyId: string) => Buffer | u
     throw new Error('Damaged encrypted file: contents are incomplete');
   }
   return open(data.subarray(header.length, -TAG_BYTES), key, iv, data.subarray(-TAG_BYTES), header);
+}
+
+// The master key is a key pair, so new data keys can be locked to it by PCs that never saw the
+// private half. Only the public half is ever on the share.
+const MASTER_PADDING = { padding: constants.RSA_PKCS1_OAEP_PADDING, oaepHash: 'sha256' };
+
+/** A master key: the public half as base64 for the key file, the private half as PEM to keep. */
+export function newMasterKeyPair(): Promise<{ publicKey: string; privateKey: string }> {
+  return new Promise((resolve, reject) => {
+    generateKeyPair(
+      'rsa',
+      {
+        modulusLength: MASTER_KEY_BITS,
+        publicKeyEncoding: { type: 'spki', format: 'der' },
+        privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+      },
+      (error, publicKey, privateKey) =>
+        error ? reject(error) : resolve({ publicKey: publicKey.toString('base64'), privateKey }),
+    );
+  });
+}
+
+/** Lock a data key so that only the master key's private half can open it. */
+export function sealToMaster(key: Buffer, publicKey: string): string {
+  try {
+    const der = Buffer.from(publicKey, 'base64');
+    const master = createPublicKey({ key: der, format: 'der', type: 'spki' });
+    return publicEncrypt({ key: master, ...MASTER_PADDING }, key).toString('base64');
+  } catch (cause) {
+    throw new Error(DAMAGED_KEY_FILE, { cause });
+  }
+}
+
+/** Parse the master key file's text, so choosing some other file is not reported as a wrong key. */
+function readMasterKey(privateKey: string): KeyObject {
+  let key: KeyObject | undefined;
+  try {
+    key = createPrivateKey(privateKey);
+  } catch {
+    // Reported below, without details of a file that may hold another secret
+  }
+  if (key?.asymmetricKeyType !== 'rsa') throw new Error('That is not a master key file');
+  return key;
+}
+
+/** The public half of a master key file, in the form the key file holds. */
+export const masterPublicKey = (privateKey: string): string =>
+  createPublicKey(readMasterKey(privateKey))
+    .export({ type: 'spki', format: 'der' })
+    .toString('base64');
+
+/** The data key inside `sealed`, given the master key file's text. */
+export function openWithMaster(sealed: string, privateKey: string): Buffer {
+  const master = readMasterKey(privateKey);
+  const data = decodeBase64(sealed, MASTER_KEY_BITS / 8, DAMAGED_KEY_FILE);
+  let key: Buffer;
+  try {
+    key = privateDecrypt({ key: master, ...MASTER_PADDING }, data);
+  } catch (cause) {
+    throw new Error('Wrong master key', { cause });
+  }
+  if (key.length !== KEY_BYTES) throw new Error(DAMAGED_KEY_FILE);
+  return key;
 }

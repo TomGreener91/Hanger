@@ -23,13 +23,14 @@ import { forgetStored, loadStored, saveStored, type StoredShare } from './keySto
 import {
   newDataKey,
   newKeyId,
-  newRecoveryKey,
-  recoveryKeyBytes,
+  newMasterKeyPair,
+  sealToMaster,
   wrapWithKey,
   wrapWithPassphrase,
 } from './vaultCrypto';
 
 const PASSPHRASE = 'correct horse battery';
+const { publicKey, privateKey: masterKey } = await newMasterKeyPair();
 
 let sb: Sandbox;
 
@@ -43,7 +44,6 @@ afterAll(() => removeUserData());
 async function encryptedShare() {
   const key = newDataKey();
   const keyId = newKeyId();
-  const recoveryKey = newRecoveryKey();
   const file: KeyFile = {
     version: 1,
     state: 'on',
@@ -52,25 +52,26 @@ async function encryptedShare() {
     keys: {
       [keyId]: {
         passphrase: await wrapWithPassphrase(key, PASSPHRASE),
-        recovery: wrapWithKey(key, recoveryKeyBytes(recoveryKey)),
+        master: sealToMaster(key, publicKey),
       },
     },
+    master: { publicKey },
   };
-  return { file, key, keyId, recoveryKey };
+  return { file, key, keyId };
 }
 
 /** Put arbitrary text where the key file lives. */
 const writeRawKeyFile = (content: string) => writeText(path.join(sb.share, KEY_FILE), content);
 
 describe('unlockKeys', () => {
-  it('gives the same data key for the passphrase and the recovery key', async () => {
-    const { file, key, keyId, recoveryKey } = await encryptedShare();
+  it('gives the same data key for the passphrase and the master key', async () => {
+    const { file, key, keyId } = await encryptedShare();
     await writeKeyFile(sb.share, file);
     const read = (await readKeyFile(sb.share))!;
 
     expect(read).toEqual(file);
     expect(await unlockKeys(read, { passphrase: PASSPHRASE })).toEqual(new Map([[keyId, key]]));
-    expect(await unlockKeys(read, { recoveryKey })).toEqual(new Map([[keyId, key]]));
+    expect(await unlockKeys(read, { masterKey })).toEqual(new Map([[keyId, key]]));
   });
 
   it('returns the old key too while rotating', async () => {
@@ -94,14 +95,15 @@ describe('unlockKeys', () => {
     );
   });
 
-  it('rejects a wrong passphrase or recovery key, and an unencrypted share', async () => {
+  it('rejects a wrong passphrase or master key, and an unencrypted share', async () => {
     const { file } = await encryptedShare();
 
     await expect(unlockKeys(file, { passphrase: 'wrong horse battery' })).rejects.toThrow(
       'Wrong passphrase',
     );
-    await expect(unlockKeys(file, { recoveryKey: newRecoveryKey() })).rejects.toThrow(
-      'Wrong recovery key',
+    const other = await newMasterKeyPair();
+    await expect(unlockKeys(file, { masterKey: other.privateKey })).rejects.toThrow(
+      'Wrong master key',
     );
     await expect(
       unlockKeys({ ...file, state: 'off', activeKeyId: '', keys: {} }, { passphrase: PASSPHRASE }),
@@ -124,7 +126,14 @@ describe('readKeyFile', () => {
   });
 
   it('accepts a share with encryption turned off', async () => {
-    const off = { version: 1, state: 'off', passphraseVersion: 2, activeKeyId: '', keys: {} };
+    const off = {
+      version: 1,
+      state: 'off',
+      passphraseVersion: 2,
+      activeKeyId: '',
+      keys: {},
+      master: { publicKey },
+    };
     await writeRawKeyFile(JSON.stringify(off));
     expect(await readKeyFile(sb.share)).toEqual(off);
   });
@@ -151,9 +160,11 @@ describe('readKeyFile', () => {
       { ...file, keys: { [keyId]: { passphrase: wrap.passphrase } } },
       { ...file, keys: { [keyId]: { ...wrap, passphrase: { ...wrap.passphrase, salt: 1 } } } },
       { ...file, keys: { [keyId]: { ...wrap, passphrase: { ...wrap.passphrase, N: '2' } } } },
-      { ...file, keys: { [keyId]: { ...wrap, recovery: { ...wrap.recovery, tag: null } } } },
+      { ...file, keys: { [keyId]: { ...wrap, master: undefined } } },
+      { ...file, master: undefined },
+      { ...file, master: { publicKey: 1 } },
       { ...file, state: 'rotating' },
-      { ...file, previous: { ...wrap.recovery, keyId: 'short' } },
+      { ...file, previous: { ...wrap.passphrase, keyId: 'short' } },
       { ...file, previous: null },
       { ...file, change: { by: 'Alice' } },
     ];

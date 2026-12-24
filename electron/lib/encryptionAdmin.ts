@@ -9,6 +9,7 @@ import type {
   ChangeProgress,
   ChangeResult,
   EncryptionStatus,
+  MasterSecret,
   ShareState,
 } from '../../src/types';
 import {
@@ -58,8 +59,10 @@ import {
   keyIdOf,
   newDataKey,
   newKeyId,
-  recoveryKeyBytes,
-  unwrapWithKey,
+  masterPublicKey,
+  newMasterKeyPair,
+  openWithMaster,
+  sealToMaster,
   unwrapWithPassphrase,
   wrapWithKey,
   wrapWithPassphrase,
@@ -68,6 +71,9 @@ import {
 export type { ChangeProgress, ChangeResult };
 
 type OnProgress = (p: ChangeProgress) => void;
+
+/** Keeps the private half of a new master key off the share; false when the user cancels. */
+type SaveMasterKey = (privateKey: string) => Promise<boolean>;
 
 type FileVersion = NonNullable<Awaited<ReturnType<typeof readOptional>>>;
 
@@ -753,6 +759,7 @@ async function runChange(
     activeKeyId: state === 'disabling' ? '' : current.activeKeyId,
     // All kept, so an encrypted file found later, or in a backup, can still be opened
     keys: current.keys,
+    master: current.master,
   };
   await writeKeyFile(root, finished);
   await saveLastState(root, finished.state);
@@ -971,48 +978,63 @@ function unusedKeyId(file: KeyFile | null): string {
 const nextPassphraseVersion = (file: KeyFile | null, stored: StoredShare | null): number =>
   Math.max(file?.passphraseVersion ?? 0, stored?.passphraseVersion ?? 0) + 1;
 
-/** Lock a data key with both of the secrets that will open it. */
-const wrapKey = async (
-  key: Buffer,
-  passphrase: string,
-  recoveryKey: string,
-): Promise<WrappedKey> => ({
-  passphrase: await wrapWithPassphrase(key, passphrase),
-  recovery: wrapWithKey(key, recoveryKeyBytes(recoveryKey)),
-});
+/** An error for a master key file that was saved for a change that did not happen. */
+const unusedMasterKey = (cause: unknown): Error =>
+  new Error(
+    `${errorMessage(cause).replace(/\.$/, '')}. The master key file you just saved is not in use, so you can delete it.`,
+    { cause },
+  );
 
 /**
  * Turn encryption on with a new data key and encrypt every project on the share. Problems that can be
- * seen beforehand are returned as failures with the state still `off`.
+ * seen beforehand are returned as failures with the state still `off`. A share that never had a master
+ * key gets one, which `save` must keep first; null when the user cancels that.
  */
 export function enableEncryption(
   root: string,
   passphrase: string,
-  recoveryKey: string,
+  save: SaveMasterKey,
   onProgress?: OnProgress,
-): Promise<ChangeResult> {
+): Promise<ChangeResult | null> {
   return exclusively(async () => {
     requireSecureStorage();
     await requireDirectory(root);
-    const refused = await checkBeforeEnabling(root, await requireOff(root));
+    const before = await requireOff(root);
+    const refused = await checkBeforeEnabling(root, before);
     if (refused) return refused;
     const key = newDataKey();
-    const wrapped = await wrapKey(key, passphrase, recoveryKey);
+    const passphraseWrap = await wrapWithPassphrase(key, passphrase);
     await requireWritable(root);
 
-    const stored = await loadStored(root);
-    // Read again right before writing: deriving the key takes long enough for another PC to start
-    const previous = await requireOff(root);
-    const keyId = unusedKeyId(previous);
-    const file: KeyFile = {
-      version: 1,
-      state: 'enabling',
-      passphraseVersion: nextPassphraseVersion(previous, stored),
-      activeKeyId: keyId,
-      keys: { ...previous?.keys, [keyId]: wrapped },
-      change: startedNow(),
+    /** Record the change and run it, with the data key also sealed to this master key. */
+    const start = async (master: KeyFile['master']): Promise<ChangeResult> => {
+      const stored = await loadStored(root);
+      // Read again right before writing: the steps before this take long enough for another PC to start
+      const previous = await requireOff(root);
+      if (previous && previous.master.publicKey !== master.publicKey) throw new SupersededError();
+      const keyId = unusedKeyId(previous);
+      const wrapped = { passphrase: passphraseWrap, master: sealToMaster(key, master.publicKey) };
+      const file: KeyFile = {
+        version: 1,
+        state: 'enabling',
+        passphraseVersion: nextPassphraseVersion(previous, stored),
+        activeKeyId: keyId,
+        keys: { ...previous?.keys, [keyId]: wrapped },
+        master,
+        change: startedNow(),
+      };
+      return carryOut(root, file, new Map([[keyId, key]]), onProgress);
     };
-    return carryOut(root, file, new Map([[keyId, key]]), onProgress);
+
+    if (before) return start(before.master);
+    const { publicKey, privateKey } = await newMasterKeyPair();
+    if (!(await save(privateKey))) return null;
+    try {
+      return await start({ publicKey });
+    } catch (cause) {
+      // `carryOut` only throws when nothing reached the share
+      throw unusedMasterKey(cause);
+    }
   });
 }
 
@@ -1039,7 +1061,7 @@ export function disableEncryption(
   });
 }
 
-/** The key file again, right before replacing it, provided no other PC changed the key or passphrase. */
+/** The key file again, right before replacing it, provided no other PC changed what opens it. */
 async function requireSameSecrets(root: string, file: KeyFile): Promise<KeyFile> {
   const current = await requireOn(root);
   if (
@@ -1048,12 +1070,13 @@ async function requireSameSecrets(root: string, file: KeyFile): Promise<KeyFile>
   ) {
     throw new ShareLockedError('needs-passphrase');
   }
+  if (current.master.publicKey !== file.master.publicKey) throw new SupersededError();
   return current;
 }
 
 /**
- * Give the share a new passphrase, using the current one or the recovery key. The data key stays the
- * same, so no file is touched and the recovery key still works.
+ * Give the share a new passphrase, using the current one or the master key. The data key stays the
+ * same, so no file is touched and the master key still works.
  */
 export function changePassphrase(root: string, secret: ShareSecret, next: string): Promise<void> {
   return exclusively(async () => {
@@ -1075,36 +1098,24 @@ export function changePassphrase(root: string, secret: ShareSecret, next: string
   });
 }
 
-/** Refuse secrets that already open the current key: whoever is being locked out may know them. */
-async function requireNewSecrets(
-  current: WrappedKey,
-  passphrase: string,
-  recoveryKey: string,
-): Promise<void> {
-  const samePassphrase = await unwrapWithPassphrase(current.passphrase, passphrase).then(
+/** Refuse a passphrase that already opens the current key: whoever is being locked out may know it. */
+async function requireNewPassphrase(current: WrappedKey, passphrase: string): Promise<void> {
+  const isSame = await unwrapWithPassphrase(current.passphrase, passphrase).then(
     () => true,
     () => false,
   );
-  if (samePassphrase) throw new Error('The new passphrase must be different from the current one');
-  const recovery = recoveryKeyBytes(recoveryKey);
-  try {
-    unwrapWithKey(current.recovery, recovery);
-  } catch {
-    return;
-  }
-  throw new Error('The new recovery key must be different from the current one');
+  if (isSame) throw new Error('The new passphrase must be different from the current one');
 }
 
 /**
- * Replace the data key, passphrase and recovery key, and encrypt every file again, so that the old
- * ones no longer open the share's files. Problems that can be seen beforehand are returned as failures
- * with the state still `on`.
+ * Replace the data key and passphrase, and encrypt every file again, so that the old ones no longer
+ * open the share's files. The master key stays the same. Problems that can be seen beforehand are
+ * returned as failures with the state still `on`.
  */
 export function rotateKey(
   root: string,
-  secret: ShareSecret,
+  secret: MasterSecret,
   next: string,
-  recoveryKey: string,
   onProgress?: OnProgress,
 ): Promise<ChangeResult> {
   return exclusively(async () => {
@@ -1112,9 +1123,19 @@ export function rotateKey(
     const file = await requireOn(root);
     const oldKeys = await unlockKeys(file, secret);
     const oldKey = activeKeyOf(file, oldKeys);
-    await requireNewSecrets(file.keys[file.activeKeyId], next, recoveryKey);
+    const { publicKey } = file.master;
+    // Sealing the new key to someone else's master key would lock this one out
+    if (masterPublicKey(secret.masterKey) !== publicKey) {
+      throw new Error(
+        'The key file names a different master key, so someone may have changed it. Use Replace Master Key first, then try again',
+      );
+    }
+    await requireNewPassphrase(file.keys[file.activeKeyId], next);
     const key = newDataKey();
-    const wrapped = await wrapKey(key, next, recoveryKey);
+    const wrapped: WrappedKey = {
+      passphrase: await wrapWithPassphrase(key, next),
+      master: sealToMaster(key, publicKey),
+    };
     const refused = await checkBeforeRotating(root, oldKeys);
     if (refused) return refused;
     await requireWritable(root);
@@ -1136,7 +1157,71 @@ export function rotateKey(
   });
 }
 
-/** Finish a change that stopped partway, from any PC that has the passphrase or recovery key. */
+/** Every data key in the key file, all of which are sealed to the master key. */
+function openAllWithMaster(file: KeyFile, masterKey: string): Map<string, Buffer> {
+  return new Map(
+    Object.entries(file.keys).map(([keyId, { master }]) => {
+      try {
+        return [keyId, openWithMaster(master, masterKey)];
+      } catch (cause) {
+        // Leaving one behind would lose it once the old master key is thrown away
+        throw new Error(`${errorMessage(cause)} (key ID ${keyId})`, { cause });
+      }
+    }),
+  );
+}
+
+/** Whether the share's key file names this master key; null when that can't be read. */
+const usesMasterKey = (root: string, publicKey: string): Promise<boolean | null> =>
+  readKeyFile(root).then(
+    (file) => file?.master.publicKey === publicKey,
+    () => null,
+  );
+
+/**
+ * Replace the master key, sealing every data key to the new one. No file is touched and the passphrase
+ * stays the same. `save` must keep the new private half first; false when the user cancels that.
+ */
+export function replaceMasterKey(
+  root: string,
+  { masterKey }: MasterSecret,
+  save: SaveMasterKey,
+): Promise<boolean> {
+  return exclusively(async () => {
+    const file = await requireOn(root);
+    // On its own first, so a wrong master key is reported without a key ID
+    await unlockKeys(file, { masterKey });
+    const dataKeys = openAllWithMaster(file, masterKey);
+    await requireWritable(root);
+    const { publicKey, privateKey } = await newMasterKeyPair();
+    if (!(await save(privateKey))) return false;
+
+    try {
+      // Read again: choosing where to save it takes long enough for another PC to change something
+      const current = await requireSameSecrets(root, file);
+      const keys = Object.fromEntries(
+        Object.entries(current.keys).map(([keyId, wrapped]) => {
+          const key = dataKeys.get(keyId);
+          if (!key) throw new SupersededError();
+          return [keyId, { ...wrapped, master: sealToMaster(key, publicKey) }];
+        }),
+      );
+      await writeKeyFile(root, { ...current, master: { publicKey }, keys });
+    } catch (cause) {
+      const isInUse = await usesMasterKey(root, publicKey);
+      if (isInUse === false) throw unusedMasterKey(cause);
+      if (isInUse === null) {
+        throw new Error(
+          `${errorMessage(cause).replace(/\.$/, '')}. Hangar could not check whether the master key file you just saved is in use, so keep both it and the current one until you have tried them.`,
+          { cause },
+        );
+      }
+    }
+    return true;
+  });
+}
+
+/** Finish a change that stopped partway, from any PC that has the passphrase or master key. */
 export function resumeChange(
   root: string,
   secret: ShareSecret,
@@ -1186,7 +1271,7 @@ export async function listPlainFolders(root: string): Promise<string[]> {
   return projects.filter((_, i) => plain[i]).map((project) => path.relative(root, project));
 }
 
-/** Check a passphrase or recovery key and remember the share's key on this PC. */
+/** Check a passphrase or master key and remember the share's key on this PC. */
 export function unlockShare(root: string, secret: ShareSecret): Promise<void> {
   // A change saves this PC's keys too, and an older set must not replace them
   return exclusively(async () => {
@@ -1247,5 +1332,6 @@ export async function getEncryptionStatus(root: string): Promise<EncryptionStatu
     ...(blocked ? { plainFolders: [] } : await plainFolderStatus(root)),
     // Only the known fields, as anyone with share access can edit the file
     ...(change && { change: { by: change.by, startedAt: change.startedAt } }),
+    ...(state === 'off' && { reusesMasterKey: true as const }),
   };
 }

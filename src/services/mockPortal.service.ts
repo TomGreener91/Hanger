@@ -7,6 +7,7 @@ import type {
   FileSyncResult,
   GitChange,
   GitStatus,
+  MasterSecret,
   ProjectEntry,
   ProjectLink,
   SecretResolution,
@@ -487,11 +488,12 @@ export function mockGitFetch(localPath: string): GitStatus {
 /** Every encryption screen, by the name used in `?encryption=<name>`. */
 const ENCRYPTION_SCREENS: Record<string, Partial<EncryptionStatus>> = {
   on: { state: 'on' },
+  'off-again': { reusesMasterKey: true },
   'needs-passphrase': { state: 'on', blocked: 'needs-passphrase' },
   enabling: { state: 'enabling', blocked: 'change-in-progress' },
   disabling: { state: 'disabling', blocked: 'change-in-progress' },
   rotating: { state: 'rotating', blocked: 'change-in-progress' },
-  'confirm-plain': { blocked: 'confirm-plain' },
+  'confirm-plain': { blocked: 'confirm-plain', reusesMasterKey: true },
   'key-file-missing': { blocked: 'key-file-missing' },
   'plain-folders': { state: 'on', plainFolders: ['billing-platform', '.trash\\old-api'] },
   'plain-folders-error': { state: 'on', plainFoldersError: 'EBUSY: resource busy' },
@@ -508,13 +510,14 @@ const previewOption = (name: string): string =>
   (import.meta.env.DEV && new URLSearchParams(globalThis.location?.search).get(name)) || '';
 
 /**
- * Share encryption in the preview; no secret is kept, and any secret works unless it contains
- * "wrong". `?encryption=` picks the starting screen from `ENCRYPTION_SCREENS`, or `error` for a status
- * that can't be read. `&encryption-result=` sets how the first change ends: `refused` (nothing
+ * Share encryption in the preview; no secret is kept, and any passphrase, or text file as the master
+ * key, works unless it contains "wrong". `?encryption=` picks the starting screen from
+ * `ENCRYPTION_SCREENS`, or `error` for a status that can't be read. `&encryption-result=` sets how the first change ends: `refused` (nothing
  * started), `partial` (stops partway), `dropped` (stops partway with an error), `unknown` (the same, and
  * the share can't be read after), `taken` (another PC started its own change first),
  * `replaced` (another PC started at the same moment and won),
- * `finished-elsewhere` (as `partial`, but another PC finishes it before Resume) or `skipped`.
+ * `finished-elsewhere` (as `partial`, but another PC finishes it before Resume), `skipped` or
+ * `cancelled` (the master key file was not saved).
  */
 const mockEncryption: EncryptionStatus = {
   state: 'off',
@@ -549,9 +552,6 @@ export function mockShareWarning(remoteFolder: string): string | undefined {
     : undefined;
 }
 
-/** A fixed, obviously fake recovery key in the real format. */
-export const mockNewRecoveryKey = (): string => Array(13).fill('MOCK').join('-');
-
 /** Listen for the preview's progress events; returns an unsubscribe function. */
 export function mockOnEncryptionProgress(callback: (progress: ChangeProgress) => void): () => void {
   progressListeners.add(callback);
@@ -562,10 +562,30 @@ export function mockOnEncryptionProgress(callback: (progress: ChangeProgress) =>
 function checkMockSecret(secret?: ShareSecret): void {
   if (!secret) return;
   const isPassphrase = 'passphrase' in secret;
-  const typed = isPassphrase ? secret.passphrase : secret.recoveryKey;
-  if (typed.toLowerCase().includes('wrong')) {
-    throw new Error(isPassphrase ? 'Wrong passphrase' : 'Wrong recovery key');
+  const given = isPassphrase ? secret.passphrase : secret.masterKey;
+  if (given.toLowerCase().includes('wrong')) {
+    throw new Error(isPassphrase ? 'Wrong passphrase' : 'Wrong master key');
   }
+}
+
+/** Whether the preview should act as if saving the master key file was cancelled, once. */
+function isMockSaveCancelled(): boolean {
+  if (nextChangeResult !== 'cancelled') return false;
+  nextChangeResult = '';
+  return true;
+}
+
+/** Turn the preview's encryption on; no master key file is really saved. */
+export function mockEnableEncryption(): Promise<ChangeResult | null> {
+  return isMockSaveCancelled() ? Promise.resolve(null) : mockEncryptionChange('enabling');
+}
+
+/** Replace the preview's master key, which changes nothing that can be seen. */
+export function mockReplaceMasterKey(secret: MasterSecret): Promise<boolean> {
+  return Promise.resolve().then(() => {
+    checkMockSecret(secret);
+    return !isMockSaveCancelled();
+  });
 }
 
 /**
@@ -623,6 +643,7 @@ export async function mockEncryptionChange(
     blocked: null,
     plainFolders: wasOff ? ['reporting-tool'] : [],
     change: undefined,
+    reusesMasterKey: during === 'disabling' ? true : undefined,
   });
   return { success: true, failures: [], skipped: outcome === 'skipped' ? MOCK_SKIPPED : [] };
 }

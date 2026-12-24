@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import type { BrowserWindow } from 'electron';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ipcMain, shell, type IpcHandler } from './__mocks__/electron';
+import { dialog, ipcMain, shell, type IpcHandler } from './__mocks__/electron';
 import { registerIpcHandlers } from './ipc';
 import { KEY_FILE, readKeyFile, writeKeyFile } from './lib/keyFile';
 import { forgetStored } from './lib/keyStore';
@@ -170,41 +170,42 @@ describe('share encryption', () => {
   const PASSPHRASE = 'correct horse battery';
   const NEXT = 'another long passphrase';
   const secret = { passphrase: PASSPHRASE };
-  const recovery = { recoveryKey: 'K' };
-  const newRecoveryKey = () => invoke('encryption:new-recovery-key') as Promise<string>;
+  const master = { masterKey: 'K' };
   const status = () => invoke('encryption:get-status');
 
-  /** A registered project with one secret, on a share with encryption turned on. */
+  /** Answer the next save dialog with a file on this PC, or cancel it. */
+  const chooseFile = (filePath = '') =>
+    dialog.showSaveDialog.mockResolvedValueOnce({ canceled: !filePath, filePath });
+  const keyPath = (name = 'hangar-master-key.pem') => path.join(sb.root, name);
+
+  /** A registered project with one secret, on a share with encryption on; gives the master key. */
   async function enable(): Promise<string> {
     await registerProject(sb);
     await writeText(sb.remote('.env'), 'A=1\n');
-    const recoveryKey = await newRecoveryKey();
-    await expect(invoke('encryption:enable', PASSPHRASE, recoveryKey)).resolves.toEqual({
+    chooseFile(keyPath());
+    await expect(invoke('encryption:enable', PASSPHRASE)).resolves.toEqual({
       success: true,
       failures: [],
       skipped: [],
     });
-    return recoveryKey;
+    return readText(keyPath());
   }
 
   it.each([
-    ['encryption:enable', [42, 'KEY'], /Invalid passphrase/],
-    ['encryption:enable', [PASSPHRASE, ''], /Invalid recovery key/],
+    ['encryption:enable', [42], /Invalid passphrase/],
     ['encryption:unlock', [PASSPHRASE], /Invalid secret/],
     ['encryption:unlock', [null], /Invalid secret/],
     ['encryption:unlock', [{}], /Invalid secret/],
     ['encryption:unlock', [{ passphrase: 42 }], /Invalid passphrase/],
-    ['encryption:unlock', [{ recoveryKey: ['K'] }], /Invalid recovery key/],
-    ['encryption:disable', [{ passphrase: PASSPHRASE, recoveryKey: 'K' }], /Invalid secret/],
+    ['encryption:unlock', [{ masterKey: ['K'] }], /Invalid master key/],
+    ['encryption:disable', [{ passphrase: PASSPHRASE, masterKey: 'K' }], /Invalid secret/],
     ['encryption:resume', [[PASSPHRASE]], /Invalid secret/],
-    ['encryption:rotate-key', [{}, NEXT, 'K'], /Invalid secret/],
-    ['encryption:rotate-key', [recovery, 42, 'K'], /Invalid new passphrase/],
-    ['encryption:rotate-key', [recovery, NEXT, undefined], /Invalid recovery key/],
-    ['encryption:change-passphrase', [recovery, { not: 'text' }], /Invalid new passphrase/],
-    // Only whoever holds the recovery key may change the key, the passphrase or turn it off
-    ['encryption:disable', [secret], /needs the recovery key/],
-    ['encryption:rotate-key', [secret, NEXT, 'K'], /needs the recovery key/],
-    ['encryption:change-passphrase', [secret, NEXT], /needs the recovery key/],
+    ['encryption:rotate-key', [{}, NEXT], /Invalid secret/],
+    ['encryption:rotate-key', [master, 42], /Invalid new passphrase/],
+    ['encryption:change-passphrase', [master, { not: 'text' }], /Invalid new passphrase/],
+    // Only whoever holds the master key may replace either key
+    ['encryption:rotate-key', [secret, NEXT], /needs the master key/],
+    ['encryption:replace-master-key', [secret], /needs the master key/],
   ] as const)('%s rejects bad arguments %j', async (channel, args, error) => {
     await registerProject(sb);
     await expect(invoke(channel, ...args)).rejects.toThrow(error);
@@ -212,12 +213,13 @@ describe('share encryption', () => {
 
   it.each([
     ['encryption:get-status', []],
-    ['encryption:enable', [PASSPHRASE, 'K']],
-    ['encryption:disable', [recovery]],
+    ['encryption:enable', [PASSPHRASE]],
+    ['encryption:disable', [master]],
     ['encryption:resume', [secret]],
-    ['encryption:rotate-key', [recovery, NEXT, 'K']],
+    ['encryption:rotate-key', [master, NEXT]],
+    ['encryption:replace-master-key', [master]],
     ['encryption:encrypt-plain-folders', []],
-    ['encryption:change-passphrase', [recovery, NEXT]],
+    ['encryption:change-passphrase', [master, NEXT]],
     ['encryption:unlock', [secret]],
     ['encryption:acknowledge-plain', []],
   ] as const)('%s refuses to run without a share folder', async (channel, args) => {
@@ -236,7 +238,7 @@ describe('share encryption', () => {
   });
 
   it('asks for the passphrase on a PC without the key, then lists plain folders', async () => {
-    const recoveryKey = await enable();
+    const masterKey = await enable();
     await forgetStored(sb.share);
     await writeText(path.join(sb.share, 'old', 'project.json'), '{"trackedProjectSecrets":[]}');
     await writeText(path.join(sb.share, 'old', 'secrets', '.env'), 'B=2\n');
@@ -247,7 +249,7 @@ describe('share encryption', () => {
       plainFolders: [],
     });
 
-    await invoke('encryption:unlock', { recoveryKey, passphrase: undefined });
+    await invoke('encryption:unlock', { masterKey, passphrase: undefined });
     await expect(status()).resolves.toMatchObject({ blocked: null, plainFolders: ['old'] });
     await expect(invoke('encryption:encrypt-plain-folders')).resolves.toMatchObject({
       success: true,
@@ -290,20 +292,58 @@ describe('share encryption', () => {
     await expect(status()).resolves.toMatchObject({ state: 'off', blocked: null });
   });
 
+  it('changes nothing when the master key file is not saved, or would be on the share', async () => {
+    await registerProject(sb);
+    await writeText(keyPath(), 'an older master key');
+    chooseFile();
+    await expect(invoke('encryption:enable', PASSPHRASE)).resolves.toBeNull();
+    chooseFile(path.join(sb.share.toUpperCase(), 'key.pem'));
+    await expect(invoke('encryption:enable', PASSPHRASE)).rejects.toThrow(
+      /not be saved on the share/,
+    );
+    chooseFile(keyPath());
+    await expect(invoke('encryption:enable', PASSPHRASE)).rejects.toThrow(/already exists/);
+
+    expect(await readText(keyPath())).toBe('an older master key');
+    expect(await exists(path.join(sb.share, KEY_FILE))).toBe(false);
+    expect(await exists(path.join(sb.share, 'key.pem'))).toBe(false);
+  });
+
+  it('replaces the master key', async () => {
+    const masterKey = await enable();
+    chooseFile(keyPath('new.pem'));
+    await expect(invoke('encryption:replace-master-key', { masterKey })).resolves.toBe(true);
+
+    await expect(invoke('encryption:unlock', { masterKey })).rejects.toThrow(/^Wrong master key$/);
+    await invoke('encryption:unlock', { masterKey: await readText(keyPath('new.pem')) });
+  });
+
+  it('changes the passphrase and turns off with the passphrase alone', async () => {
+    await enable();
+    await invoke('encryption:change-passphrase', secret, NEXT);
+    await expect(invoke('encryption:disable', { passphrase: NEXT })).resolves.toMatchObject({
+      success: true,
+    });
+  });
+
   it('changes the passphrase, replaces the key and turns off', async () => {
-    const recoveryKey = await enable();
-    await invoke('encryption:change-passphrase', { recoveryKey }, NEXT);
+    const masterKey = await enable();
+    await invoke('encryption:change-passphrase', { masterKey }, NEXT);
     await expect(invoke('encryption:unlock', secret)).rejects.toThrow(/^Wrong passphrase$/);
 
-    const replacement = await newRecoveryKey();
-    await expect(
-      invoke('encryption:rotate-key', { recoveryKey }, PASSPHRASE, replacement),
-    ).resolves.toMatchObject({ success: true });
-    await expect(invoke('encryption:disable', { recoveryKey: replacement })).resolves.toMatchObject(
+    await expect(invoke('encryption:rotate-key', { masterKey }, PASSPHRASE)).resolves.toMatchObject(
       { success: true },
     );
+    await expect(invoke('encryption:disable', { masterKey })).resolves.toMatchObject({
+      success: true,
+    });
 
-    await expect(status()).resolves.toEqual({ state: 'off', blocked: null, plainFolders: [] });
+    await expect(status()).resolves.toEqual({
+      state: 'off',
+      blocked: null,
+      plainFolders: [],
+      reusesMasterKey: true,
+    });
     expect(await readText(sb.remote('.env'))).toBe('A=1\n');
   });
 });

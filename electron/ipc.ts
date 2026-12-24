@@ -6,6 +6,7 @@ import type {
   AppConfig,
   ConflictResolution,
   GitStatus,
+  MasterSecret,
   ProjectLink,
   ProjectManifest,
   ProjectScript,
@@ -22,6 +23,7 @@ import {
   enableEncryption,
   encryptPlainFolders,
   getEncryptionStatus,
+  replaceMasterKey,
   resumeChange,
   rotateKey,
   unlockShare,
@@ -52,6 +54,7 @@ import {
 } from './lib/secretsSync';
 import { getFloorplanInfo, openFloorplan } from './lib/floorplan';
 import { getLinks, saveLinks, syncPortal } from './lib/hubLinks';
+import { MASTER_KEY_FILE, writeMasterKeyFile } from './lib/masterKeyFile';
 import { runScript, stopScript } from './lib/scriptRunner';
 import {
   checkForUpdate,
@@ -60,7 +63,6 @@ import {
   initUpdater,
   installUpdate,
 } from './lib/updater';
-import { newRecoveryKey } from './lib/vaultCrypto';
 import { guardWrite } from './lib/writeGuard';
 import { parseGitStatus } from '../src/utils/gitStatus';
 
@@ -95,22 +97,21 @@ function optionalResolutions(value: unknown): Record<string, SecretResolution> |
   return choices as Record<string, SecretResolution>;
 }
 
-/** A passphrase or a recovery key, never both, rebuilt so nothing else travels with it. */
+/** A passphrase or a master key, never both, rebuilt so nothing else travels with it. */
 function requireSecret(value: unknown): ShareSecret {
-  const { passphrase, recoveryKey } = requireObject<Record<string, unknown>>(value, 'secret');
-  if ((passphrase === undefined) === (recoveryKey === undefined)) {
+  const { passphrase, masterKey } = requireObject<Record<string, unknown>>(value, 'secret');
+  if ((passphrase === undefined) === (masterKey === undefined)) {
     throw new Error('Invalid secret');
   }
   return passphrase === undefined
-    ? { recoveryKey: requireString(recoveryKey, 'recovery key') }
+    ? { masterKey: requireString(masterKey, 'master key') }
     : { passphrase: requireString(passphrase, 'passphrase') };
 }
 
-/** For changes that can lock the team out or expose the secrets: the passphrase is not enough. */
-function requireRecoverySecret(value: unknown): ShareSecret {
+/** For replacing either key, which locks others out of the share: the passphrase is not enough. */
+function requireMasterSecret(value: unknown): MasterSecret {
   const secret = requireSecret(value);
-  if (!('recoveryKey' in secret))
-    throw new Error('This needs the recovery key, not the passphrase');
+  if (!('masterKey' in secret)) throw new Error('This needs the master key, not the passphrase');
   return secret;
 }
 
@@ -340,42 +341,62 @@ function handleWrite(
   ipcMain.handle(channel, (event, ...args: unknown[]) => guardWrite(() => handler(event, ...args)));
 }
 
+/** Ask where to keep a new master key and save it there; false when the user cancels. */
+async function saveMasterKey(
+  win: BrowserWindow | null,
+  shareRoot: string,
+  privateKey: string,
+): Promise<boolean> {
+  if (!win) return false;
+  const { canceled, filePath } = await dialog.showSaveDialog(win, {
+    title: 'Save the master key file',
+    defaultPath: MASTER_KEY_FILE,
+    filters: [{ name: 'Master key', extensions: ['pem'] }],
+  });
+  if (canceled || !filePath) return false;
+  await writeMasterKeyFile(shareRoot, filePath, privateKey);
+  return true;
+}
+
 /** Register the handlers that read and change the share's encryption. */
-function registerEncryptionHandlers(send: (channel: string, payload: unknown) => void): void {
+function registerEncryptionHandlers(
+  getWindow: () => BrowserWindow | null,
+  send: (channel: string, payload: unknown) => void,
+): void {
   /** Pass a change's progress on to the window. */
   const report = (progress: ChangeProgress) => send('encryption:progress', progress);
 
   ipcMain.handle('encryption:get-status', async () =>
     getEncryptionStatus(await requireShareRoot()),
   );
-  ipcMain.handle('encryption:new-recovery-key', () => newRecoveryKey());
-  handleWrite('encryption:enable', async (_, passphrase: unknown, recoveryKey: unknown) => {
+  handleWrite('encryption:enable', async (_, passphrase: unknown) => {
     const next = requireString(passphrase, 'passphrase');
-    const recovery = requireString(recoveryKey, 'recovery key');
-    return enableEncryption(await requireShareRoot(), next, recovery, report);
+    const root = await requireShareRoot();
+    return enableEncryption(root, next, (pem) => saveMasterKey(getWindow(), root, pem), report);
   });
   handleWrite('encryption:disable', async (_, secret: unknown) => {
-    const current = requireRecoverySecret(secret);
+    const current = requireSecret(secret);
     return disableEncryption(await requireShareRoot(), current, report);
   });
   handleWrite('encryption:resume', async (_, secret: unknown) => {
     const current = requireSecret(secret);
     return resumeChange(await requireShareRoot(), current, report);
   });
-  handleWrite(
-    'encryption:rotate-key',
-    async (_, secret: unknown, passphrase: unknown, recoveryKey: unknown) => {
-      const current = requireRecoverySecret(secret);
-      const next = requireString(passphrase, 'new passphrase');
-      const recovery = requireString(recoveryKey, 'recovery key');
-      return rotateKey(await requireShareRoot(), current, next, recovery, report);
-    },
-  );
+  handleWrite('encryption:rotate-key', async (_, secret: unknown, passphrase: unknown) => {
+    const current = requireMasterSecret(secret);
+    const next = requireString(passphrase, 'new passphrase');
+    return rotateKey(await requireShareRoot(), current, next, report);
+  });
+  handleWrite('encryption:replace-master-key', async (_, secret: unknown) => {
+    const current = requireMasterSecret(secret);
+    const root = await requireShareRoot();
+    return replaceMasterKey(root, current, (pem) => saveMasterKey(getWindow(), root, pem));
+  });
   handleWrite('encryption:encrypt-plain-folders', async () =>
     encryptPlainFolders(await requireShareRoot(), report),
   );
   handleWrite('encryption:change-passphrase', async (_, secret: unknown, passphrase: unknown) => {
-    const current = requireRecoverySecret(secret);
+    const current = requireSecret(secret);
     const next = requireString(passphrase, 'new passphrase');
     await changePassphrase(await requireShareRoot(), current, next);
   });
@@ -395,7 +416,7 @@ export function registerIpcHandlers(getWindow: () => BrowserWindow | null): void
     if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
   };
 
-  registerEncryptionHandlers(send);
+  registerEncryptionHandlers(getWindow, send);
   initUpdater((state) => send('update:state', state));
   ipcMain.handle('update:get-state', () => getUpdateState());
   ipcMain.handle('update:check', () => checkForUpdate());

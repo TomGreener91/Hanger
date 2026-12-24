@@ -19,7 +19,7 @@
         <fieldset class="min-w-0 space-y-4" :disabled="isBusy">
           <legend class="sr-only">{{ text.title }}</legend>
           <ul class="list-outside list-disc space-y-1 ps-4 leading-relaxed">
-            <li v-for="point in text.points" :key="point">{{ point }}</li>
+            <li v-for="point in points" :key="point">{{ point }}</li>
           </ul>
 
           <ul
@@ -31,7 +31,7 @@
           </ul>
 
           <template v-if="needsCurrent">
-            <fieldset v-if="!needsRecoveryKey" class="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <fieldset v-if="!needsMasterKey" class="flex flex-wrap items-center gap-x-4 gap-y-2">
               <legend class="text-text-main mb-1.5 text-xs font-medium">Confirm with</legend>
               <label
                 v-for="option in SECRET_KINDS"
@@ -49,7 +49,14 @@
                 {{ option.label }}
               </label>
             </fieldset>
+            <MasterKeyInput
+              v-if="secretKind === 'masterKey'"
+              v-model="masterKeyFile"
+              :label="currentLabel"
+              :error="errors.current"
+            />
             <SecretInput
+              v-else
               v-model="current"
               :label="currentLabel"
               :hint="currentHint"
@@ -77,7 +84,7 @@
           </template>
 
           <label
-            v-if="needsCurrent || needsNew"
+            v-if="needsNew || (needsCurrent && secretKind === 'passphrase')"
             class="flex min-h-6 w-fit cursor-pointer items-center gap-2"
           >
             <input v-model="showSecrets" type="checkbox" :class="CHECKBOX_CLASS" />
@@ -103,55 +110,8 @@
             </p>
           </div>
         </fieldset>
-        <div v-if="formError" :class="ERROR_CLASS" class="space-y-1" role="alert" tabindex="-1">
-          <p>{{ formError }}</p>
-          <p v-if="unusedKeyNote">{{ unusedKeyNote }}</p>
-        </div>
+        <p v-if="formError" :class="ERROR_CLASS" role="alert" tabindex="-1">{{ formError }}</p>
       </form>
-
-      <div v-else-if="step === 'recovery'" class="space-y-4">
-        <h3 tabindex="-1" data-step class="focus:outline-none">Save the recovery key</h3>
-        <p class="leading-relaxed">
-          Keep this in your team's password manager. It is the only way in if the passphrase is
-          forgotten, is needed to change or turn off encryption, and Hangar can't show it again. If
-          you lose both, nobody can read the encrypted secrets.
-        </p>
-        <p v-if="action === 'rotate'" class="text-warning leading-relaxed">
-          Save it as a new entry. Keep the current key until this finishes.
-        </p>
-        <div class="border-border bg-bg-base space-y-3 rounded-lg border p-3">
-          <div class="space-y-1.5">
-            <label :for="`${formId}-recovery`" class="text-text-main block text-xs font-medium">
-              Recovery key
-            </label>
-            <textarea
-              :id="`${formId}-recovery`"
-              :value="recoveryKey"
-              readonly
-              rows="2"
-              class="input resize-none font-mono text-sm leading-relaxed"
-              @focus="($event.target as HTMLTextAreaElement).select()"
-            />
-          </div>
-          <div class="flex items-center gap-3">
-            <button type="button" class="btn-secondary" @click="copyRecoveryKey">
-              <Copy class="size-3.5" aria-hidden="true" />
-              <span>Copy</span>
-            </button>
-            <span role="status" :class="copyFailed ? 'text-danger' : 'text-success'">
-              {{ copyMessage }}
-            </span>
-          </div>
-        </div>
-        <p class="text-text-muted leading-relaxed">
-          This key only works once you start. If you close this first, you will be given a different
-          one next time.
-        </p>
-        <label class="flex min-h-6 w-fit cursor-pointer items-center gap-2">
-          <input v-model="isRecoverySaved" type="checkbox" :class="CHECKBOX_CLASS" />
-          I have saved this
-        </label>
-      </div>
 
       <div v-else-if="step === 'running'" class="space-y-3">
         <h3 tabindex="-1" data-step class="focus:outline-none">
@@ -224,13 +184,7 @@
           :disabled="isBusy"
         >
           <RefreshCw v-if="isBusy" class="size-3.5 animate-spin" aria-hidden="true" />
-          <span>{{ makesRecoveryKey ? 'Continue' : text.confirm }}</span>
-        </button>
-      </template>
-      <template v-else-if="step === 'recovery'">
-        <button type="button" class="btn-secondary" @click="goTo('form')">Back</button>
-        <button type="button" class="btn-solid" :disabled="!isRecoverySaved" @click="startChange">
-          {{ text.confirm }}
+          <span>{{ text.confirm }}</span>
         </button>
       </template>
       <template v-else>
@@ -248,27 +202,30 @@
 
 <script setup lang="ts">
   import { computed, nextTick, onBeforeUnmount, ref, useId, useTemplateRef } from 'vue';
-  import { AlertTriangle, Copy, KeyRound, RefreshCw } from '@lucide/vue';
+  import { AlertTriangle, KeyRound, RefreshCw } from '@lucide/vue';
   import BaseModal from '@/components/base/BaseModal.vue';
+  import MasterKeyInput from '@/components/MasterKeyInput.vue';
   import SecretInput from '@/components/SecretInput.vue';
-  import type { ChangeResult, ShareSecret } from '@/types';
+  import type { ChangeResult, MasterSecret, ShareSecret } from '@/types';
   import { portalService } from '@/services/portal.service';
   import { useEncryptionStore } from '@/stores/encryption.store';
   import { readableMessage, useNoticeStore } from '@/stores/notice.store';
   import {
     ACTION_TEXT,
     type EncryptionAction,
+    MASTER_KEY_SAVED,
     MIN_PASSPHRASE_LENGTH,
+    NEW_MASTER_KEY_POINT,
     normalisePassphrase,
-    OLD_KEY_DONE,
+    SAME_MASTER_KEY_POINT,
   } from '@/utils/encryptionText';
 
-  type Step = 'form' | 'recovery' | 'running' | 'result';
+  type Step = 'form' | 'running' | 'result';
 
   interface Outcome extends Pick<ChangeResult, 'failures' | 'skipped'> {
     heading: string;
     detail: string;
-    /** Which recovery key to keep, when a new one was shown. */
+    /** What to do with the master key file, when one was just saved. */
     keyNote?: string;
     error?: string;
   }
@@ -278,8 +235,11 @@
 
   const SECRET_KINDS = [
     { value: 'passphrase', label: 'Passphrase' },
-    { value: 'recoveryKey', label: 'Recovery key' },
+    { value: 'masterKey', label: 'Master key file' },
   ] as const;
+  /** Far more than a master key needs, so a wrong choice such as a disk image is never read. */
+  const MAX_MASTER_KEY_BYTES = 100_000;
+  const NOT_SAVED = 'Nothing was changed, because the master key file was not saved.';
   const CHECKBOX_CLASS =
     'border-border-strong bg-bg-base text-primary focus:ring-primary-fg focus:ring-offset-surface size-4 shrink-0 rounded';
   const ERROR_CLASS =
@@ -295,30 +255,23 @@
   const text = computed(() => ACTION_TEXT[action]);
   const needsNew = ['enable', 'rotate', 'change-passphrase', 'reset-passphrase'].includes(action);
   const needsCurrent = !['enable', 'encrypt-plain', 'acknowledge'].includes(action);
-  const makesRecoveryKey = action === 'enable' || action === 'rotate';
-  // Changing or removing the key is for whoever holds the recovery key, not everyone with the passphrase
-  const needsRecoveryKey = ['rotate', 'change-passphrase', 'reset-passphrase', 'disable'].includes(
-    action,
-  );
+  // Replacing either key is for whoever holds the master key, not everyone with the passphrase
+  const needsMasterKey = ['rotate', 'replace-master', 'reset-passphrase'].includes(action);
 
   // As they were on opening, since the status behind the dialog moves on
   const stateBefore = store.status?.state;
   const plainFolders = store.status?.plainFolders ?? [];
+  const savesMasterKey = action === 'enable' && !store.status?.reusesMasterKey;
 
   const step = ref<Step>('form');
   const isBusy = ref(false);
-  const secretKind = ref<'passphrase' | 'recoveryKey'>(
-    needsRecoveryKey ? 'recoveryKey' : 'passphrase',
-  );
+  const secretKind = ref<'passphrase' | 'masterKey'>(needsMasterKey ? 'masterKey' : 'passphrase');
   const current = ref('');
+  const masterKeyFile = ref<File | null>(null);
   const next = ref('');
   const repeat = ref('');
-  const recoveryKey = ref('');
   const showSecrets = ref(false);
   const isAcknowledged = ref(false);
-  const isRecoverySaved = ref(false);
-  const copyMessage = ref('');
-  const copyFailed = ref(false);
   const formError = ref('');
   const errors = ref<{ current?: string; next?: string; repeat?: string; acknowledged?: string }>(
     {},
@@ -329,7 +282,7 @@
   const started = ref<ChangeResult['started']>();
   /**
    * Set once this dialog's change was, or may have been, recorded on the share, and never cleared: from
-   * then on its new secrets may be the live ones, whatever a later attempt reports.
+   * then on its new passphrase and master key may be the live ones, whatever a later attempt reports.
    */
   const hasReachedShare = ref(false);
 
@@ -349,32 +302,37 @@
   const canRetry = computed(
     () => !hasSucceeded.value && !hasReachedShare.value && !store.changeInProgress,
   );
-  /** For a change that did not start, after its new recovery key may have been saved. */
-  const unusedKeyNote = computed(() => {
-    if (!recoveryKey.value || hasReachedShare.value) return '';
-    const note = 'The new recovery key is not in use.';
-    // If another PC replaced the key meanwhile, this one is locked out until it is given the new one
-    const isKeyUnchanged = store.status?.state === 'on' && !store.status.blocked;
-    return action === 'rotate' && isKeyUnchanged ? `${note} Your current one still works.` : note;
-  });
 
   const currentLabel = computed(() => {
-    if (secretKind.value === 'recoveryKey') {
-      return action === 'rotate' ? 'Current recovery key' : 'Recovery key';
+    if (secretKind.value === 'masterKey') {
+      return action === 'replace-master' ? 'Current master key file' : 'Master key file';
     }
     return action === 'unlock' || action === 'resume' ? 'Team passphrase' : 'Current passphrase';
   });
   const currentHint = computed(() =>
     action === 'resume' && stateBefore !== 'disabling'
-      ? 'Use the new passphrase or recovery key that was chosen when this change was started.'
+      ? 'Use the new passphrase that was chosen when this change was started.'
       : '',
   );
+  const points = computed(() => {
+    if (action !== 'enable') return text.value.points;
+    return [savesMasterKey ? NEW_MASTER_KEY_POINT : SAME_MASTER_KEY_POINT, ...text.value.points];
+  });
+
+  /** The text of the chosen master key file, read only when it is about to be used. */
+  async function readMasterKey(): Promise<MasterSecret> {
+    const file = masterKeyFile.value;
+    if (!file || file.size > MAX_MASTER_KEY_BYTES) throw new Error('That is not a master key file');
+    try {
+      return { masterKey: await file.text() };
+    } catch {
+      throw new Error('Could not read the master key file. Choose it again.');
+    }
+  }
 
   /** The secret that opens the share as it is now. */
-  const currentSecret = (): ShareSecret =>
-    secretKind.value === 'passphrase'
-      ? { passphrase: current.value }
-      : { recoveryKey: current.value };
+  const currentSecret = async (): Promise<ShareSecret> =>
+    secretKind.value === 'passphrase' ? { passphrase: current.value } : readMasterKey();
 
   /** Move to a step and put focus on its message or heading, as the old step's controls are gone. */
   async function goTo(target: Step) {
@@ -386,16 +344,20 @@
     start?.focus();
   }
 
-  /** A half-typed passphrase makes no sense as a recovery key, or the other way round. */
+  /** Start over when the other kind of secret is picked. */
   function clearCurrent() {
     current.value = '';
+    masterKeyFile.value = null;
     errors.value = { ...errors.value, current: undefined };
   }
 
   /** Check what was typed, showing each problem under its field. */
   function validate(): boolean {
     const found: typeof errors.value = {};
-    if (needsCurrent && !current.value.trim()) {
+    if (needsCurrent && secretKind.value === 'masterKey' && !masterKeyFile.value) {
+      found.current = `Choose the ${currentLabel.value.toLowerCase()}.`;
+    }
+    if (needsCurrent && secretKind.value === 'passphrase' && !current.value.trim()) {
       found.current = `Enter the ${currentLabel.value.toLowerCase()}.`;
     }
     if (needsNew) {
@@ -414,7 +376,7 @@
     return Object.keys(found).length === 0;
   }
 
-  /** Go on from the form: to the recovery key when a new one is needed, otherwise straight to work. */
+  /** Check the form, then do the work. */
   async function submitForm() {
     if (isBusy.value) return;
     formError.value = '';
@@ -423,8 +385,8 @@
       content.value?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
       return;
     }
-    if (makesRecoveryKey) await prepareRecoveryKey();
-    else if (['disable', 'resume', 'encrypt-plain'].includes(action)) await startChange();
+    const rewritesFiles = ['enable', 'rotate', 'disable', 'resume', 'encrypt-plain'];
+    if (rewritesFiles.includes(action)) await runChange(requestChange);
     else await applyToThisShare();
   }
 
@@ -440,47 +402,28 @@
     content.value?.querySelector<HTMLElement>('[data-step]')?.focus();
   }
 
-  /**
-   * Get the recovery key to show. Made once per dialog, so going back never invalidates one already
-   * saved. The current secret is checked first, so nobody saves a key for a change that can't start.
-   */
-  async function prepareRecoveryKey() {
-    holdForm();
-    try {
-      if (needsCurrent) await portalService.unlockShare(currentSecret());
-      recoveryKey.value ||= await portalService.newRecoveryKey();
-      await goTo('recovery');
-    } catch (err) {
-      // The error says which key works, and another PC may have replaced it since the dialog opened
-      await store.refresh(true);
-      await failForm(err);
-    } finally {
-      isBusy.value = false;
-    }
-  }
-
-  /** Copy the recovery key, saying so for screen readers as well. */
-  async function copyRecoveryKey() {
-    try {
-      await navigator.clipboard.writeText(recoveryKey.value);
-      copyFailed.value = false;
-      copyMessage.value = 'Copied';
-    } catch {
-      copyFailed.value = true;
-      copyMessage.value = 'Could not copy. Select the key and copy it yourself.';
-    }
-  }
-
-  /** Actions that finish at once and touch no files: close on success, stay on the form otherwise. */
+  /** Actions that finish at once and touch no files: stay on the form if they fail. */
   async function applyToThisShare() {
     holdForm();
     try {
-      await store.run(() => {
+      const done = await store.run(async () => {
         if (action === 'acknowledge') return portalService.acknowledgePlainShare();
-        if (action === 'unlock') return portalService.unlockShare(currentSecret());
-        return portalService.changePassphrase(currentSecret(), next.value);
+        if (action === 'replace-master') {
+          return portalService.replaceMasterKey(await readMasterKey());
+        }
+        const secret = await currentSecret();
+        if (action === 'unlock') return portalService.unlockShare(secret);
+        return portalService.changePassphrase(secret, next.value);
       });
       isBusy.value = false;
+      if (done === false) return await failForm(NOT_SAVED);
+      if (action === 'replace-master') {
+        // Says what to do with two files, which is too much for a notice that goes away
+        hasSucceeded.value = true;
+        clearSecrets();
+        result.value = { heading: 'Finished', detail: text.value.done, failures: [], skipped: [] };
+        return await goTo('result');
+      }
       noticeStore.showInfo(text.value.done);
       emit('close');
     } catch (err) {
@@ -489,30 +432,26 @@
     }
   }
 
-  /** Call the service for the change this dialog is for. */
-  function requestChange(): Promise<ChangeResult> {
-    if (action === 'enable') return portalService.enableEncryption(next.value, recoveryKey.value);
+  /** Call the service for the change this dialog is for; null when saving the master key was cancelled. */
+  async function requestChange(): Promise<ChangeResult | null> {
+    if (action === 'enable') return portalService.enableEncryption(next.value);
     if (action === 'rotate') {
-      return portalService.rotateEncryptionKey(currentSecret(), next.value, recoveryKey.value);
+      return portalService.rotateEncryptionKey(await readMasterKey(), next.value);
     }
-    if (action === 'disable') return portalService.disableEncryption(currentSecret());
-    if (action === 'resume') return portalService.resumeEncryption(currentSecret());
+    if (action === 'disable') return portalService.disableEncryption(await currentSecret());
+    if (action === 'resume') return portalService.resumeEncryption(await currentSecret());
     return portalService.encryptPlainFolders();
-  }
-
-  /** Start the change and show how it ends. */
-  async function startChange() {
-    await runChange(requestChange);
   }
 
   /** Finish a change this dialog started. Its own new passphrase, if any, is the one in use. */
   async function resumeChange() {
-    const secret: ShareSecret = makesRecoveryKey ? { passphrase: next.value } : currentSecret();
-    await runChange(() => portalService.resumeEncryption(secret));
+    await runChange(async () =>
+      portalService.resumeEncryption(needsNew ? { passphrase: next.value } : await currentSecret()),
+    );
   }
 
   /** Run a change that rewrites files, with progress, and show how it ended. */
-  async function runChange(request: () => Promise<ChangeResult>) {
+  async function runChange(request: () => Promise<ChangeResult | null>) {
     if (isBusy.value) return;
     isBusy.value = true;
     formError.value = '';
@@ -520,6 +459,7 @@
     try {
       const res = await store.run(request);
       isBusy.value = false;
+      if (!res) return await failForm(NOT_SAVED);
       hasSucceeded.value = res.success;
       started.value = res.started;
       if (res.started) hasReachedShare.value = true;
@@ -547,7 +487,7 @@
       detail: wasStarted
         ? 'Close this and check the Encryption section in Settings for where it stands.'
         : `Another change to this share's encryption is in progress${startedBy()}. Close this and check with them.`,
-      keyNote: wasStarted ? keepBothNote() : unusedKeyNote.value,
+      keyNote: wasStarted ? keepFileNote() : undefined,
       error: readableMessage(err),
       failures: [],
       skipped: [],
@@ -559,20 +499,17 @@
   const startedBy = (): string =>
     store.status?.change ? `, started by ${store.status.change.by}` : '';
 
-  /** For when it isn't settled which recovery key will be the one to keep. */
-  function keepBothNote(until = 'this is finished'): string {
-    if (!recoveryKey.value) return '';
-    return action === 'rotate'
-      ? `Keep both the old and the new recovery key until ${until}.`
-      : `Keep the new recovery key until ${until}.`;
-  }
+  /** For when it isn't settled whether the master key file that was just saved is the one in use. */
+  const keepFileNote = (): string =>
+    savesMasterKey
+      ? 'Keep the master key file you saved until the share has been checked, as it may be in use.'
+      : '';
 
-  /** Say how a change ended, and which recovery key to keep. */
+  /** Say how a change ended, and what to do with a master key file it saved. */
   function describe(res: ChangeResult): Pick<Outcome, 'heading' | 'detail' | 'keyNote'> {
     if (res.success) {
-      const replacedKey = action === 'resume' && stateBefore === 'rotating';
-      const detail = replacedKey ? `${text.value.done} ${OLD_KEY_DONE}` : text.value.done;
-      return { heading: 'Finished', detail };
+      const keyNote = savesMasterKey ? MASTER_KEY_SAVED : undefined;
+      return { heading: 'Finished', detail: text.value.done, keyNote };
     }
     if (action === 'encrypt-plain') {
       return {
@@ -584,14 +521,13 @@
       return {
         heading: 'Nothing was changed',
         detail: 'Hangar checked the share first and found files that would stop this partway.',
-        keyNote: unusedKeyNote.value,
       };
     }
     if (res.started === 'replaced') {
       return {
         heading: 'Another PC changed encryption at the same time',
         detail: `This PC stopped so that only one change goes on${startedBy()}. Check with your team, then look at the Encryption section in Settings.`,
-        keyNote: keepBothNote('the share has been checked'),
+        keyNote: keepFileNote(),
       };
     }
     if (res.started === 'unknown' || !store.status) {
@@ -599,7 +535,7 @@
         heading: 'The change may not be finished',
         detail:
           'Hangar could not check how far it got. No files are lost. Reconnect to the share, then use Check Again in Settings.',
-        keyNote: keepBothNote(),
+        keyNote: keepFileNote(),
       };
     }
     if (!store.changeInProgress) {
@@ -607,7 +543,7 @@
         heading: 'The change is no longer in progress',
         detail:
           'It stopped on this PC, and another PC seems to have finished it. Check the Encryption section in Settings.',
-        keyNote: keepBothNote(),
+        keyNote: keepFileNote(),
       };
     }
     return {
@@ -615,16 +551,16 @@
       detail: `Nobody can sync secrets until it is finished. No files are lost. ${
         res.failures.length ? 'Fix these, then resume.' : 'Resume to carry on.'
       }`,
-      keyNote: keepBothNote(),
+      keyNote: savesMasterKey ? 'The master key file you saved is in use, so keep it safe.' : '',
     };
   }
 
-  /** Forget every passphrase and recovery key this dialog holds. */
+  /** Forget every passphrase and master key this dialog holds. */
   function clearSecrets() {
     current.value = '';
     next.value = '';
     repeat.value = '';
-    recoveryKey.value = '';
+    masterKeyFile.value = null;
   }
 
   onBeforeUnmount(clearSecrets);

@@ -5,8 +5,8 @@ import path from 'path';
 import type { ShareSecret, ShareState } from '../../src/types';
 import { parseJsonText, readOptional, requireDirectory, writeFileAtomic } from './files';
 import {
+  openWithMaster,
   type PassphraseWrap,
-  recoveryKeyBytes,
   type Sealed,
   unwrapWithKey,
   unwrapWithPassphrase,
@@ -16,7 +16,7 @@ export type { ShareSecret, ShareState };
 
 export interface WrappedKey {
   passphrase: PassphraseWrap;
-  recovery: Sealed;
+  master: string; // sealed to the master key's public half
 }
 
 export interface KeyFile {
@@ -24,7 +24,8 @@ export interface KeyFile {
   state: ShareState;
   passphraseVersion: number;
   activeKeyId: string; // '' when off
-  keys: Record<string, WrappedKey>; // the active key and every earlier one, each under its own secrets
+  keys: Record<string, WrappedKey>; // the active key and every earlier one, each under its own passphrase
+  master: { publicKey: string }; // the private half is never on the share
   previous?: Sealed & { keyId: string }; // old key sealed by the new one, while rotating
   change?: { by: string; startedAt: string };
 }
@@ -59,9 +60,9 @@ const hasStrings = (value: unknown, ...fields: string[]): boolean =>
 /** The fields every wrapped key has. */
 const isSealed = (value: unknown): boolean => hasStrings(value, 'iv', 'tag', 'data');
 
-/** A data key locked by both the passphrase and the recovery key. */
+/** A data key locked by the passphrase, and separately by the master key. */
 function isWrappedKey(value: unknown): boolean {
-  if (!isRecord(value) || !isSealed(value.recovery)) return false;
+  if (!isRecord(value) || typeof value.master !== 'string') return false;
   const wrap = value.passphrase;
   return (
     isRecord(wrap) &&
@@ -88,6 +89,7 @@ function isKeyFile(value: Record<string, unknown>): boolean {
   if (previous !== undefined) {
     if (!isRecord(previous) || !isSealed(previous) || !isKeyId(previous.keyId)) return false;
   }
+  if (!hasStrings(value.master, 'publicKey')) return false;
   return change === undefined || hasStrings(change, 'by', 'startedAt');
 }
 
@@ -188,17 +190,9 @@ export async function writeKeyFile(root: string, file: KeyFile): Promise<void> {
 
 /** Open the active data key with whichever secret the user has. */
 async function unlockActiveKey(wrapped: WrappedKey, secret: ShareSecret): Promise<Buffer> {
-  if ('passphrase' in secret) {
-    return unwrapWithPassphrase(wrapped.passphrase, secret.passphrase);
-  }
-  const recovery = recoveryKeyBytes(secret.recoveryKey);
-  try {
-    return unwrapWithKey(wrapped.recovery, recovery);
-  } catch (cause) {
-    // Damage is reported as such; only a failed authentication means the key is wrong
-    if (cause instanceof Error && cause.message.includes('damaged')) throw cause;
-    throw new Error('Wrong recovery key', { cause });
-  }
+  return 'passphrase' in secret
+    ? unwrapWithPassphrase(wrapped.passphrase, secret.passphrase)
+    : openWithMaster(wrapped.master, secret.masterKey);
 }
 
 /** Every data key this secret gives access to, by key ID: the active one, plus the old one mid-rotation. */

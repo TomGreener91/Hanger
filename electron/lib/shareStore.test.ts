@@ -32,8 +32,8 @@ import {
   isEncrypted,
   keyIdOf,
   newDataKey,
-  recoveryKeyBytes,
-  newRecoveryKey,
+  newMasterKeyPair,
+  sealToMaster,
   wrapWithKey,
   wrapWithPassphrase,
 } from './vaultCrypto';
@@ -44,6 +44,7 @@ const PLACEHOLDER =
   'Encrypted by Hangar. Update Hangar to the latest version to read these secrets.';
 const key = newDataKey();
 const newKey = newDataKey();
+const { publicKey } = await newMasterKeyPair();
 
 let sb: Sandbox;
 let wrapped: WrappedKey;
@@ -51,7 +52,7 @@ let wrapped: WrappedKey;
 beforeAll(async () => {
   wrapped = {
     passphrase: await wrapWithPassphrase(key, 'correct horse battery'),
-    recovery: wrapWithKey(key, recoveryKeyBytes(newRecoveryKey())),
+    master: sealToMaster(key, publicKey),
   };
 });
 beforeEach(async () => {
@@ -78,6 +79,7 @@ async function setShare(state: ShareState, overrides: Partial<KeyFile> = {}): Pr
     passphraseVersion: 1,
     activeKeyId: state === 'off' ? '' : KEY_ID,
     keys: state === 'off' ? {} : { [KEY_ID]: wrapped },
+    master: { publicKey },
     ...(state === 'rotating' && { previous: { keyId: NEW_KEY_ID, ...wrapWithKey(newKey, key) } }),
     ...overrides,
   };

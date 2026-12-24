@@ -9,7 +9,7 @@ import { useProjectStatusStore } from './projectStatus.store';
 import { useSecretsStore } from './secrets.store';
 
 /**
- * Whether the share is encrypted and what this PC can do about it. Passphrases and recovery keys are
+ * Whether the share is encrypted and what this PC can do about it. Passphrases and master keys are
  * never kept here; they live in the dialog that asks for them.
  */
 export const useEncryptionStore = defineStore('encryption', () => {

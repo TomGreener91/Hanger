@@ -1,5 +1,7 @@
 # Share Encryption Implementation Plan
 
+> Superseded in part: on 2026-12-24 a master key file replaced the recovery key described here. See the design spec and README.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** A team can turn encryption of its share's secrets on and off, change the passphrase and replace the key, without losing a file.

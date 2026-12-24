@@ -10,8 +10,7 @@ import {
   type Sandbox,
   writeText,
 } from '../test/sandbox';
-import { enableEncryption } from './encryptionAdmin';
-import { newRecoveryKey } from './vaultCrypto';
+import { changePassphrase, enableEncryption } from './encryptionAdmin';
 
 const PASSPHRASE = 'correct horse battery';
 const SCRIPT = path.resolve('scripts/decrypt.mjs');
@@ -40,10 +39,27 @@ it('goes on after writing a secret named like a share file in another case', asy
   await writeText(path.join(project, 'project.json'), '{"trackedProjectSecrets":[]}');
   await writeText(path.join(project, 'secrets', 'Projects.json'), 'P=1\n');
   await writeText(path.join(project, 'secrets', 'z.env'), 'Z=1\n');
-  await enableEncryption(sb.share, PASSPHRASE, newRecoveryKey());
+  await enableEncryption(sb.share, PASSPHRASE, () => Promise.resolve(true));
   const out = path.join(sb.root, 'out');
 
   expect(await decrypt(sb.share, 'billing', out)).toMatchObject({ code: 0 });
   expect((await fs.promises.readdir(out)).sort()).toEqual(['Projects.json', 'z.env']);
   expect(await readText(path.join(out, 'z.env'))).toBe('Z=1\n');
+});
+
+it('opens files with the master key file, whatever the passphrase is now', async () => {
+  const project = path.join(sb.share, 'billing');
+  const pem = path.join(sb.root, 'key.pem');
+  await writeText(path.join(project, 'project.json'), '{"trackedProjectSecrets":[]}');
+  await writeText(path.join(project, 'secrets', '.env'), 'A=1\n');
+  await enableEncryption(sb.share, PASSPHRASE, async (privateKey) => {
+    await writeText(pem, privateKey);
+    return true;
+  });
+  await changePassphrase(sb.share, { passphrase: PASSPHRASE }, 'only they know this');
+  const out = path.join(sb.root, 'out');
+
+  expect(await decrypt(sb.share, 'billing', out)).toMatchObject({ code: 1 });
+  expect(await decrypt('--master-key', pem, sb.share, 'billing', out)).toMatchObject({ code: 0 });
+  expect(await readText(path.join(out, '.env'))).toBe('A=1\n');
 });

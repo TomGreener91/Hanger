@@ -33,4 +33,5 @@ export const safeStorage = {
 
 export const dialog = {
   showOpenDialog: vi.fn(),
+  showSaveDialog: vi.fn(),
 };
