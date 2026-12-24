@@ -27,9 +27,17 @@ export const isRetryableRename = (err: unknown): boolean =>
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** Throws when a file must not be replaced after all; run right before each attempt to do so. */
+type BeforeReplace = () => Promise<void>;
+
 /** Rename a file, waiting out the brief locks antivirus and SMB put on new files. */
-export async function renameWithRetry(from: string, to: string): Promise<void> {
+export async function renameWithRetry(
+  from: string,
+  to: string,
+  beforeReplace?: BeforeReplace,
+): Promise<void> {
   for (let attempt = 0; ; attempt++) {
+    await beforeReplace?.();
     try {
       await fsp.rename(from, to);
       return;
@@ -41,19 +49,29 @@ export async function renameWithRetry(from: string, to: string): Promise<void> {
 }
 
 /** Rename `tmp` over `file`, retrying transient Windows/SMB lock errors before falling back to an in-place write. */
-async function replaceFile(tmp: string, file: string, data: string | Buffer): Promise<void> {
+async function replaceFile(
+  tmp: string,
+  file: string,
+  data: string | Buffer,
+  beforeReplace?: BeforeReplace,
+): Promise<void> {
   try {
-    await renameWithRetry(tmp, file);
+    await renameWithRetry(tmp, file, beforeReplace);
   } catch (err) {
     if (!isRetryableRename(err)) throw err;
     // Some Windows SMB shares deny rename-over-existing while AV/oplocks or share permissions hold the target;
     // fall back to writing directly so we don't fail when the file is actually writable.
+    await beforeReplace?.();
     await fsp.writeFile(file, data);
   }
 }
 
 /** Write via temp file + rename so a crash or a dropped share never leaves a truncated file. */
-export async function writeFileAtomic(file: string, data: string | Buffer): Promise<void> {
+export async function writeFileAtomic(
+  file: string,
+  data: string | Buffer,
+  beforeReplace?: BeforeReplace,
+): Promise<void> {
   await fsp.mkdir(path.dirname(file), { recursive: true });
   // `.~` prefix keeps tracked patterns like `.env*` from ever matching the temp file
   const tmp = path.join(
@@ -62,7 +80,7 @@ export async function writeFileAtomic(file: string, data: string | Buffer): Prom
   );
   try {
     await fsp.writeFile(tmp, data);
-    await replaceFile(tmp, file, data);
+    await replaceFile(tmp, file, data, beforeReplace);
   } finally {
     await fsp.rm(tmp, { force: true }).catch(() => undefined);
   }

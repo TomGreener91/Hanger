@@ -49,8 +49,11 @@ export interface EncryptionStatus {
    * unlocked.
    */
   plainFolders: string[];
-  /** Encryption is off but was on before: turning it on uses the same master key, so saves no file. */
-  reusesMasterKey?: true;
+  /**
+   * Tells which master key the share has, whenever it has a key file. While `off`, turning encryption on
+   * uses that master key again.
+   */
+  masterKeyFingerprint?: string;
   /** Why the share could not be checked for `plainFolders`. */
   plainFoldersError?: string;
   change?: { by: string; startedAt: string };
@@ -69,6 +72,8 @@ export interface ChangeResult {
    * another PC began a change at the same moment and that one was kept. Absent when nothing was started.
    */
   started?: true | 'unknown' | 'replaced';
+  /** A new master key file was saved for this change. */
+  savedMasterKey?: true;
   /** What stopped a started change, when it was not a problem with particular files. */
   error?: string;
   /** Files or folders left as they were, by path relative to the share. */

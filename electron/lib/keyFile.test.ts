@@ -175,6 +175,22 @@ describe('readKeyFile', () => {
   });
 });
 
+describe('replacing a key file that another PC may have changed', () => {
+  it('writes only over the version that was read', async () => {
+    const { file } = await encryptedShare();
+    await writeKeyFile(sb.share, file, null);
+    const read = await readKeyFile(sb.share);
+    const theirs = { ...file, passphraseVersion: 2 };
+    await writeKeyFile(sb.share, theirs, read);
+
+    for (const stale of [read, null]) {
+      const write = writeKeyFile(sb.share, { ...file, passphraseVersion: 3 }, stale);
+      await expect(write).rejects.toBeInstanceOf(SupersededError);
+    }
+    expect(await readKeyFile(sb.share)).toEqual(theirs);
+  });
+});
+
 describe('key file backup', () => {
   const mainFile = () => path.join(sb.share, KEY_FILE);
   const backupFile = () => `${mainFile()}.bak`;

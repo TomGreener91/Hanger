@@ -171,6 +171,7 @@ describe('share encryption', () => {
   const NEXT = 'another long passphrase';
   const secret = { passphrase: PASSPHRASE };
   const master = { masterKey: 'K' };
+  const FINGERPRINT = expect.stringMatching(/^[0-9A-F-]{19}$/) as string;
   const status = () => invoke('encryption:get-status');
 
   /** Answer the next save dialog with a file on this PC, or cancel it. */
@@ -185,6 +186,7 @@ describe('share encryption', () => {
     chooseFile(keyPath());
     await expect(invoke('encryption:enable', PASSPHRASE)).resolves.toEqual({
       success: true,
+      savedMasterKey: true,
       failures: [],
       skipped: [],
     });
@@ -233,7 +235,12 @@ describe('share encryption', () => {
 
     await enable();
 
-    await expect(status()).resolves.toEqual({ state: 'on', blocked: null, plainFolders: [] });
+    await expect(status()).resolves.toEqual({
+      state: 'on',
+      blocked: null,
+      plainFolders: [],
+      masterKeyFingerprint: FINGERPRINT,
+    });
     expect(send).toHaveBeenCalledWith('encryption:progress', { done: 1, total: 1 });
   });
 
@@ -247,6 +254,7 @@ describe('share encryption', () => {
       state: 'on',
       blocked: 'needs-passphrase',
       plainFolders: [],
+      masterKeyFingerprint: FINGERPRINT,
     });
 
     await invoke('encryption:unlock', { masterKey, passphrase: undefined });
@@ -267,6 +275,7 @@ describe('share encryption', () => {
       blocked: 'change-in-progress',
       plainFolders: [],
       change,
+      masterKeyFingerprint: FINGERPRINT,
     });
     await expect(invoke('encryption:resume', secret)).resolves.toMatchObject({ success: true });
     await expect(status()).resolves.toMatchObject({ state: 'on', blocked: null });
@@ -342,7 +351,7 @@ describe('share encryption', () => {
       state: 'off',
       blocked: null,
       plainFolders: [],
-      reusesMasterKey: true,
+      masterKeyFingerprint: FINGERPRINT,
     });
     expect(await readText(sb.remote('.env'))).toBe('A=1\n');
   });

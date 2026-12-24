@@ -49,6 +49,7 @@ import {
   newDataKey,
   newKeyId,
   newMasterKeyPair,
+  masterKeyFingerprint as masterKeyFingerprintOf,
   openWithMaster,
   sealToMaster,
   wrapWithKey,
@@ -102,8 +103,16 @@ afterAll(() => removeUserData());
 const at = (rel: string) => path.join(sb.share, rel);
 const seal = (text: string) => encryptBytes(Buffer.from(text), key, KEY_ID);
 /** Turn encryption on, with the master key file always saved. */
-const enable = async (passphrase = PASSPHRASE, onProgress?: (p: ChangeProgress) => void) =>
-  (await enableEncryption(sb.share, passphrase, () => Promise.resolve(true), onProgress))!;
+const enable = async (passphrase = PASSPHRASE, onProgress?: (p: ChangeProgress) => void) => {
+  const save = () => Promise.resolve(true);
+  const { savedMasterKey: _, ...result } = (await enableEncryption(
+    sb.share,
+    passphrase,
+    save,
+    onProgress,
+  ))!;
+  return result;
+};
 const stateNow = async () => (await readKeyFile(sb.share))?.state;
 
 /** Write bytes on the share with a fixed modified time. */
@@ -1210,6 +1219,7 @@ describe('getEncryptionStatus', () => {
       blocked: null,
       plainFolders: [],
       plainFoldersError: expect.stringContaining('EBUSY') as string,
+      masterKeyFingerprint: masterKeyFingerprintOf(masterPair.publicKey),
     });
   });
 });
@@ -1695,7 +1705,10 @@ describe('master key', () => {
         expect(await exists(at(KEY_FILE))).toBe(false);
         return true;
       });
-      expect(await enableEncryption(sb.share, PASSPHRASE, save)).toMatchObject({ success: true });
+      expect(await enableEncryption(sb.share, PASSPHRASE, save)).toMatchObject({
+        success: true,
+        savedMasterKey: true,
+      });
 
       expect(save.mock.calls).toEqual([[master.masterKey]]);
       expect(await opens(master)).toBe(true);
@@ -1733,15 +1746,16 @@ describe('master key', () => {
     it('is reused, saving nothing, when encryption was on before', async () => {
       await enable();
       await disableEncryption(sb.share, master);
-      expect(await getEncryptionStatus(sb.share)).toMatchObject({ reusesMasterKey: true });
+      const { masterKeyFingerprint } = await getEncryptionStatus(sb.share);
+      expect(masterKeyFingerprint).toBe(masterKeyFingerprintOf(masterPair.publicKey));
       const save = vi.fn(() => Promise.resolve(true));
-      expect(await enableEncryption(sb.share, NEXT_PASSPHRASE, save)).toMatchObject({
-        success: true,
-      });
+      const result = await enableEncryption(sb.share, NEXT_PASSPHRASE, save);
+      expect(result).toMatchObject({ success: true });
+      expect(result).not.toHaveProperty('savedMasterKey');
 
       expect(save).not.toHaveBeenCalled();
       expect(await opens(master)).toBe(true);
-      expect(await getEncryptionStatus(sb.share)).not.toHaveProperty('reusesMasterKey');
+      expect(await getEncryptionStatus(sb.share)).toMatchObject({ masterKeyFingerprint });
     });
 
     it('is made anew once the key file of a share that is off is moved away', async () => {
@@ -1841,6 +1855,48 @@ describe('master key', () => {
         /just saved is not in use/,
       );
       expect(await readKeyFile(sb.share)).toEqual(theirs);
+    });
+
+    it('checks the key file backup before saving', async () => {
+      const file = (await readKeyFile(sb.share))!;
+      const lone = { ...file, keys: { ...file.keys, ffffffff: wrapped } };
+      await writeText(at(`${KEY_FILE}.bak`), JSON.stringify(lone));
+      const save = vi.fn(keep);
+      await expect(replaceMasterKey(sb.share, master, save)).rejects.toThrow(/ffffffff/);
+      expect(save).not.toHaveBeenCalled();
+    });
+
+    it.each<[string, () => Promise<unknown>]>([
+      [
+        'changing the passphrase',
+        () => changePassphrase(sb.share, { passphrase: PASSPHRASE }, NEXT_PASSPHRASE),
+      ],
+      ['replacing the key', () => rotateKey(sb.share, master, NEXT_PASSPHRASE)],
+      ['turning off', () => disableEncryption(sb.share, master)],
+    ])('is not undone by another PC that was %s', async (_, theirs) => {
+      const before = (await readKeyFile(sb.share))!;
+      const replaced: KeyFile = {
+        ...before,
+        master: { publicKey: otherPair.publicKey },
+        keys: Object.fromEntries(
+          Object.entries(before.keys).map(([id, entry]) => [
+            id,
+            { ...entry, master: sealToMaster(id === KEY_ID ? key : oldKey, otherPair.publicKey) },
+          ]),
+        ),
+      };
+      // Lands once the other PC has its new key file ready beside the old one
+      const real = fsp.writeFile;
+      vi.spyOn(fsp, 'writeFile').mockImplementation(async (file, ...rest) => {
+        await real(file, ...rest);
+        const name = typeof file === 'string' ? path.basename(file) : '';
+        if (!name.startsWith(`.~${KEY_FILE}.`) || name.includes('.bak.')) return;
+        vi.restoreAllMocks();
+        await real(at(KEY_FILE), JSON.stringify(replaced));
+      });
+
+      await expect(theirs()).rejects.toThrow(/another PC/);
+      expect(await readKeyFile(sb.share)).toEqual(replaced);
     });
 
     it('says to keep both files when the key file cannot be read back', async () => {

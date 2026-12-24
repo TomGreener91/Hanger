@@ -4,6 +4,7 @@ import {
   constants,
   createCipheriv,
   createDecipheriv,
+  createHash,
   createPrivateKey,
   createPublicKey,
   generateKeyPair,
@@ -210,7 +211,19 @@ export function decryptBytes(data: Buffer, keyFor: (keyId: string) => Buffer | u
 // private half. Only the public half is ever on the share.
 const MASTER_PADDING = { padding: constants.RSA_PKCS1_OAEP_PADDING, oaepHash: 'sha256' };
 
-/** A master key: the public half as base64 for the key file, the private half as PEM to keep. */
+/** Short text that tells master keys apart, from the public half as the key file holds it. */
+export const masterKeyFingerprint = (publicKey: string): string =>
+  createHash('sha256')
+    .update(Buffer.from(publicKey, 'base64'))
+    .digest('hex')
+    .slice(0, 16)
+    .toUpperCase()
+    .replace(/(.{4})(?=.)/g, '$1-');
+
+/**
+ * A master key: the public half as base64 for the key file, the private half as PEM to keep. The PEM
+ * starts with its fingerprint, as text before the key is ignored when it is read.
+ */
 export function newMasterKeyPair(): Promise<{ publicKey: string; privateKey: string }> {
   return new Promise((resolve, reject) => {
     generateKeyPair(
@@ -220,8 +233,12 @@ export function newMasterKeyPair(): Promise<{ publicKey: string; privateKey: str
         publicKeyEncoding: { type: 'spki', format: 'der' },
         privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
       },
-      (error, publicKey, privateKey) =>
-        error ? reject(error) : resolve({ publicKey: publicKey.toString('base64'), privateKey }),
+      (error, der, pem) => {
+        if (error) return reject(error);
+        const publicKey = der.toString('base64');
+        const title = `Hangar master key, fingerprint ${masterKeyFingerprint(publicKey)}`;
+        resolve({ publicKey, privateKey: `${title}\n${pem}` });
+      },
     );
   });
 }

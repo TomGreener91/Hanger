@@ -69,13 +69,19 @@
       </p>
     </div>
 
+    <p v-if="status?.masterKeyFingerprint" class="text-text-muted text-xs leading-relaxed">
+      Master key fingerprint:
+      <code class="text-text-main font-mono">{{ status.masterKeyFingerprint }}</code
+      >. The first line of the team's master key file should say the same.
+    </p>
+
     <div class="flex flex-wrap items-center gap-2">
       <button
         v-for="button in buttons"
         :key="button.action"
         type="button"
         :class="button.primary ? 'btn-primary' : 'btn-secondary'"
-        @click="openAction = button.action"
+        @click="openDialog(button.action)"
       >
         {{ button.label }}
       </button>
@@ -207,6 +213,16 @@
     if (store.isLoading) return;
     await store.refresh(true);
     await keepFocus();
+  }
+
+  /** Open a dialog. Turning on says which master key it will use, so that is checked again first. */
+  async function openDialog(action: EncryptionAction) {
+    if (action === 'enable') {
+      await store.refresh(true);
+      await keepFocus();
+      if (!buttons.value.some((button) => button.action === action)) return;
+    }
+    openAction.value = action;
   }
 
   /** Close the dialog, which hands focus back to the button that opened it if it is still there. */

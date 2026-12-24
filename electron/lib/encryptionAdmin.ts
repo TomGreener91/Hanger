@@ -25,7 +25,9 @@ import {
 import {
   type KeyFile,
   readKeyFile,
+  requireBackupCovered,
   type ShareSecret,
+  StaleKeyFileError,
   SupersededError,
   unlockKeys,
   type WrappedKey,
@@ -59,6 +61,7 @@ import {
   keyIdOf,
   newDataKey,
   newKeyId,
+  masterKeyFingerprint,
   masterPublicKey,
   newMasterKeyPair,
   openWithMaster,
@@ -761,7 +764,7 @@ async function runChange(
     keys: current.keys,
     master: current.master,
   };
-  await writeKeyFile(root, finished);
+  await writeKeyFile(root, finished, current);
   await saveLastState(root, finished.state);
   return result;
 }
@@ -784,20 +787,25 @@ async function isRecorded(root: string, file: KeyFile): Promise<boolean | null> 
 
 /**
  * Record a change and run it. An error is thrown only when the change certainly never reached the
- * share; otherwise it is returned, so nobody discards secrets that are, or may be, in use.
+ * share; otherwise it is returned, so nobody discards secrets that are, or may be, in use. `before` is the
+ * key file that `file` replaces; leave it out to go on with a change that is already recorded.
  */
 async function carryOut(
   root: string,
   file: KeyFile,
   keys: Map<string, Buffer>,
   onProgress?: OnProgress,
-  isNew = true,
+  before?: KeyFile | null,
 ): Promise<ChangeResult> {
+  const isNew = before !== undefined;
+  let isWritten = !isNew;
   try {
-    if (isNew) await writeKeyFile(root, file);
+    if (isNew) await writeKeyFile(root, file, before);
+    isWritten = true;
     const result = await runChange(root, file, keys, onProgress);
     return result.success ? result : { ...result, started: true };
   } catch (err) {
+    if (!isWritten && err instanceof StaleKeyFileError) throw err;
     const recorded = await isRecorded(root, file);
     // Two PCs began at once and the other's key file was kept, but this one's may have been in use
     const isReplaced = isNew && recorded === false && err instanceof SupersededError;
@@ -1023,14 +1031,14 @@ export function enableEncryption(
         master,
         change: startedNow(),
       };
-      return carryOut(root, file, new Map([[keyId, key]]), onProgress);
+      return carryOut(root, file, new Map([[keyId, key]]), onProgress, previous);
     };
 
     if (before) return start(before.master);
     const { publicKey, privateKey } = await newMasterKeyPair();
     if (!(await save(privateKey))) return null;
     try {
-      return await start({ publicKey });
+      return { ...(await start({ publicKey })), savedMasterKey: true };
     } catch (cause) {
       // `carryOut` only throws when nothing reached the share
       throw unusedMasterKey(cause);
@@ -1057,7 +1065,7 @@ export function disableEncryption(
     const current = await requireOn(root);
     if (current.activeKeyId !== file.activeKeyId) throw new ShareLockedError('needs-passphrase');
     const next: KeyFile = { ...current, state: 'disabling', change: startedNow() };
-    return carryOut(root, next, keys, onProgress);
+    return carryOut(root, next, keys, onProgress, current);
   });
 }
 
@@ -1089,11 +1097,12 @@ export function changePassphrase(root: string, secret: ShareSecret, next: string
     const current = await requireSameSecrets(root, file);
     const { activeKeyId } = current;
     const passphraseVersion = nextPassphraseVersion(current, stored);
-    await writeKeyFile(root, {
+    const updated: KeyFile = {
       ...current,
       passphraseVersion,
       keys: { ...current.keys, [activeKeyId]: { ...current.keys[activeKeyId], passphrase } },
-    });
+    };
+    await writeKeyFile(root, updated, current);
     await saveStored(root, { lastState: 'on', passphraseVersion, keys });
   });
 }
@@ -1153,7 +1162,7 @@ export function rotateKey(
       previous: { ...wrapWithKey(oldKey, key), keyId: current.activeKeyId },
       change: startedNow(),
     };
-    return carryOut(root, rotating, new Map([...oldKeys, [keyId, key]]), onProgress);
+    return carryOut(root, rotating, new Map([...oldKeys, [keyId, key]]), onProgress, current);
   });
 }
 
@@ -1193,6 +1202,7 @@ export function replaceMasterKey(
     await unlockKeys(file, { masterKey });
     const dataKeys = openAllWithMaster(file, masterKey);
     await requireWritable(root);
+    await requireBackupCovered(root, file);
     const { publicKey, privateKey } = await newMasterKeyPair();
     if (!(await save(privateKey))) return false;
 
@@ -1206,7 +1216,7 @@ export function replaceMasterKey(
           return [keyId, { ...wrapped, master: sealToMaster(key, publicKey) }];
         }),
       );
-      await writeKeyFile(root, { ...current, master: { publicKey }, keys });
+      await writeKeyFile(root, { ...current, master: { publicKey }, keys }, current);
     } catch (cause) {
       const isInUse = await usesMasterKey(root, publicKey);
       if (isInUse === false) throw unusedMasterKey(cause);
@@ -1233,7 +1243,7 @@ export function resumeChange(
     if (file.state === 'on' || file.state === 'off') {
       throw new Error('No change to encryption is waiting to be finished');
     }
-    return carryOut(root, file, await unlockKeys(file, secret), onProgress, false);
+    return carryOut(root, file, await unlockKeys(file, secret), onProgress);
   });
 }
 
@@ -1332,6 +1342,6 @@ export async function getEncryptionStatus(root: string): Promise<EncryptionStatu
     ...(blocked ? { plainFolders: [] } : await plainFolderStatus(root)),
     // Only the known fields, as anyone with share access can edit the file
     ...(change && { change: { by: change.by, startedAt: change.startedAt } }),
-    ...(state === 'off' && { reusesMasterKey: true as const }),
+    masterKeyFingerprint: masterKeyFingerprint(file.master.publicKey),
   };
 }

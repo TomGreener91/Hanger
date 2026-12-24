@@ -62,7 +62,7 @@ The share root is per machine and never in git: set it in **Settings** (sidebar)
 
 ## Encryption
 
-Optional and off by default. A team turns it on in **Settings → Encryption** for its whole share: one team passphrase, entered once per PC, and one master key file (`hangar-master-key.pem`) for emergencies, saved once when encryption is first turned on. Give that file to someone you trust, to keep apart from the passphrase and off the share. Hangar can't make another copy.
+Optional and off by default. A team turns it on in **Settings → Encryption** for its whole share: one team passphrase, entered once per PC, and one master key file (`hangar-master-key.pem`) for emergencies, saved once when encryption is first turned on. Give that file to someone you trust, to keep apart from the passphrase and off the share. Hangar can't make another copy. Its first line has a fingerprint, which should match the one in **Settings → Encryption**; check it before turning encryption on again, as anyone who can write to the share can change the key file.
 
 | To do this                                                        | You need                      |
 | ----------------------------------------------------------------- | ----------------------------- |
@@ -72,7 +72,7 @@ Optional and off by default. A team turns it on in **Settings → Encryption** f
 
 The master key keeps working when the passphrase is changed, the key is replaced, or encryption is turned off and on again, so it gets the team back in if someone changes the passphrase and leaves. These rules stop mistakes in the app, not someone editing files on the share: share permissions do that.
 
-**Replace Key** (new data key and passphrase, every file encrypted again) is for when someone leaves or a passphrase leaks. **Replace Master Key** saves a new master key file and stops the current one working, without touching any secret. If the current file may have been copied, use **Replace Key** afterwards too: with an older copy of `.hangar-key.json`, the old file still opens the key in use at the time.
+**Replace Key** (new data key and passphrase, every file encrypted again) is for when someone leaves or a passphrase leaks. **Replace Master Key** saves a new master key file and stops the current one working, without touching any secret. Keep the old file until you have tried the new one. If the current file may have been copied, use **Replace Key** afterwards too: with an older copy of `.hangar-key.json`, the old file still opens the key in use at the time.
 
 | Encryption | Secrets              | History                       |
 | ---------- | -------------------- | ----------------------------- |
@@ -97,10 +97,12 @@ Limits to tell the team:
 ### When something is stuck
 
 - **A file cannot be read** (damaged, locked, or not saved by Hangar): Hangar names it. Close whatever has it open, then **Resume** (or try again). If it still cannot be read, move it somewhere safe off the share first. A change that has started cannot be cancelled, only finished, and nobody can sync until it is. If the check beforehand refused (**Nothing was changed**), nobody is blocked.
-- **The error says an earlier copy was kept at `.hangar-key.json.bak`:** saving the key file failed. Make sure nobody is changing encryption, move any damaged `.hangar-key.json` somewhere safe off the share, rename the `.bak` to `.hangar-key.json`, then **Check Again**. It is the earlier version, so the passphrase may be the previous one, and a change may need **Resume**.
+- **The error says an earlier copy was kept at `.hangar-key.json.bak`:** saving the key file failed. Make sure nobody is changing encryption, move any damaged `.hangar-key.json` somewhere safe off the share, rename the `.bak` to `.hangar-key.json`, then **Check Again**. It is the earlier version, so the passphrase and the master key file may be the previous ones, and a change may need **Resume**. After replacing the master key, keep both files until you have tried them.
 - **The error says the `.bak` holds a key that the key file does not:** move the `.bak` somewhere safe off the share and keep it, as it may be the only way to open some files.
 
 ### If the master key file is lost
+
+This is also what to do if the fingerprint in Settings is not the one in your file. If encryption is already off, start at step 2.
 
 Everyone with the passphrase can still sync, change the passphrase and turn encryption off. Only **Replace Key**, **Replace Master Key** and **Forgot Passphrase** are unavailable. To get a new master key file:
 

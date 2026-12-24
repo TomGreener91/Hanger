@@ -44,7 +44,8 @@ A was chosen for its simplicity.
 
 - A random 256-bit data key encrypts files. The passphrase never encrypts a file directly.
 - The data key is stored twice in `<share root>\.hangar-key.json`: wrapped by a key derived from the passphrase (`scrypt`), and sealed to the public half of the master key.
-- The master key is an RSA-3072 key pair (OAEP, SHA-256). The public half is in the key file, so any PC can seal a new data key to it. The private half is saved once, as a PEM file, before encryption starts, and is never written to the share. Saving inside the share root, or over an existing file, is refused.
+- The master key is an RSA-3072 key pair (OAEP, SHA-256). The public half is in the key file, so any PC can seal a new data key to it. The private half is saved once, as a PEM file, before encryption starts, and is never written to the share. Saving inside the share root, or over an existing file, is refused. Settings shows a fingerprint of the public half, which is also the first line of the file, so a swapped public key can be noticed.
+- A PC replaces the key file only if it is still the version it read, so it cannot undo another PC's change.
 - Each PC keeps the unwrapped data key in AppData, protected with Electron `safeStorage`. The passphrase is not stored.
 - Anyone who can read the share can copy the key file and guess passphrases offline, so the passphrase needs a minimum length (12 characters).
 - All cryptography comes from Node's `crypto` module.

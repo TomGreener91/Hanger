@@ -38,10 +38,10 @@ export const NEW_MASTER_KEY_POINT =
 
 /** For a share where encryption was on before. */
 export const SAME_MASTER_KEY_POINT =
-  'Uses the same master key as before, so no new file is saved. Keep the one you have.';
+  'Uses the same master key as before, so no new file is saved. Check that the fingerprint below is the one at the top of your master key file. If it is not, or the file is lost, do not go on: follow "If the master key file is lost" in the README.';
 
 export const MASTER_KEY_SAVED =
-  'Give the master key file to someone you trust, to keep apart from the passphrase. It is only needed in an emergency.';
+  'Give the master key file to someone you trust, to keep apart from the passphrase. It is only needed in an emergency. Its first line has the fingerprint shown in Settings.';
 
 export const ACTION_TEXT: Record<EncryptionAction, ActionText> = {
   enable: {
@@ -102,7 +102,7 @@ export const ACTION_TEXT: Record<EncryptionAction, ActionText> = {
       'If someone may have copied the current file, use Replace Key afterwards too, as it still opens older copies of the key file.',
     ],
     confirm: 'Replace Master Key',
-    done: 'Master key replaced. Give the new file to whoever keeps it, and delete the old one unless you may need to open older backups of the share.',
+    done: 'Master key replaced. Keep the old file until you have tried the new one, for example with Forgot Passphrase or Replace Key, then give the new one to whoever holds it. Older backups of the share still need the old one.',
   },
   unlock: {
     title: 'Unlock Secrets',

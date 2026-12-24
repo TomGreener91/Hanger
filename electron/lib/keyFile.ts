@@ -40,6 +40,9 @@ export class SupersededError extends Error {
   }
 }
 
+/** The key file changed after it was read, so this PC's version was never put in its place. */
+export class StaleKeyFileError extends SupersededError {}
+
 export const KEY_FILE = '.hangar-key.json';
 
 const STATES: readonly string[] = ['off', 'enabling', 'on', 'rotating', 'disabling'];
@@ -150,12 +153,13 @@ async function createKeyFile(target: string, content: Buffer): Promise<void> {
   }
 }
 
-/**
- * Replace the share's key file, which holds the only copy of the wrapped data key. The atomic
- * write can fall back to writing in place on SMB, so the old file is kept until the new one reads
- * back intact. A backup that holds a key found nowhere else is never overwritten or removed.
- */
-export async function writeKeyFile(root: string, file: KeyFile): Promise<void> {
+/** Whether bytes from the share are still the key file that was read earlier; null when there was none. */
+const isStill = (expected: KeyFile | null, data: Buffer | undefined, file: string): boolean =>
+  JSON.stringify(data ? parseKeyFile(data, file) : null) === JSON.stringify(expected) &&
+  (data !== undefined || expected === null);
+
+/** Fail if a backup holds a key that neither the share's key file nor, without one, `file` holds. */
+export async function requireBackupCovered(root: string, file: KeyFile): Promise<void> {
   const target = path.join(root, KEY_FILE);
   const backup = `${target}.bak`;
   const current = await readOptional(target);
@@ -168,12 +172,40 @@ export async function writeKeyFile(root: string, file: KeyFile): Promise<void> {
       `${backup} holds a key that the key file does not (${keyIds}). Move it somewhere safe off the share, then try again`,
     );
   }
+}
+
+/**
+ * Replace the share's key file, which holds the only copy of the wrapped data key. The atomic
+ * write can fall back to writing in place on SMB, so the old file is kept until the new one reads
+ * back intact. A backup that holds a key found nowhere else is never overwritten or removed.
+ *
+ * `expected` is the key file that `file` was made from, or null for none: if another PC has changed it
+ * since, theirs is kept. Leaving it out replaces whatever is there.
+ */
+export async function writeKeyFile(
+  root: string,
+  file: KeyFile,
+  expected?: KeyFile | null,
+): Promise<void> {
+  const target = path.join(root, KEY_FILE);
+  const backup = `${target}.bak`;
+  const current = await readOptional(target);
+  const parsed = current && parseKeyFile(current.data, target);
+  /** Stop if the key file is no longer the one this change was made from. */
+  const requireExpected = async (): Promise<void> => {
+    if (expected === undefined) return;
+    const now = await readOptional(target);
+    if (!isStill(expected, now?.data, target)) throw new StaleKeyFileError();
+  };
+  await requireExpected();
+  await requireBackupCovered(root, file);
   // A damaged file must not replace a backup that may be the last good copy
   const backedUp = current !== null && parsed !== null;
   if (backedUp) await writeFileAtomic(backup, current.data);
 
   const content = Buffer.from(JSON.stringify(file, null, 2) + '\n');
-  if (current) await writeFileAtomic(target, content);
+  // ponytail: a write landing between the last check and the rename is not seen; the share has no lock
+  if (current) await writeFileAtomic(target, content, requireExpected);
   else await createKeyFile(target, content);
   const written = await readOptional(target);
   if (!written?.data.equals(content)) {

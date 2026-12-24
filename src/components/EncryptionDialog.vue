@@ -22,6 +22,11 @@
             <li v-for="point in points" :key="point">{{ point }}</li>
           </ul>
 
+          <p v-if="reusedFingerprint">
+            Master key fingerprint:
+            <code class="text-text-strong font-mono">{{ reusedFingerprint }}</code>
+          </p>
+
           <ul
             v-if="action === 'encrypt-plain'"
             class="border-border bg-bg-base text-text-strong max-h-40 space-y-0.5 overflow-y-auto rounded-lg border p-3 font-mono"
@@ -261,7 +266,7 @@
   // As they were on opening, since the status behind the dialog moves on
   const stateBefore = store.status?.state;
   const plainFolders = store.status?.plainFolders ?? [];
-  const savesMasterKey = action === 'enable' && !store.status?.reusesMasterKey;
+  const reusedFingerprint = action === 'enable' ? store.status?.masterKeyFingerprint : undefined;
 
   const step = ref<Step>('form');
   const isBusy = ref(false);
@@ -285,6 +290,8 @@
    * then on its new passphrase and master key may be the live ones, whatever a later attempt reports.
    */
   const hasReachedShare = ref(false);
+  /** Whether main saved a master key file for this dialog's change, kept through a later Resume. */
+  const savedMasterKey = ref(false);
 
   const progress = computed(() => store.progress);
   // Files added while it runs are counted late, so `done` can pass `total`
@@ -316,7 +323,7 @@
   );
   const points = computed(() => {
     if (action !== 'enable') return text.value.points;
-    return [savesMasterKey ? NEW_MASTER_KEY_POINT : SAME_MASTER_KEY_POINT, ...text.value.points];
+    return [reusedFingerprint ? SAME_MASTER_KEY_POINT : NEW_MASTER_KEY_POINT, ...text.value.points];
   });
 
   /** The text of the chosen master key file, read only when it is about to be used. */
@@ -463,6 +470,7 @@
       hasSucceeded.value = res.success;
       started.value = res.started;
       if (res.started) hasReachedShare.value = true;
+      if (res.savedMasterKey) savedMasterKey.value = true;
       const { failures, skipped, error } = res;
       result.value = { ...describe(res), failures, skipped, error };
       if (res.success) clearSecrets();
@@ -501,14 +509,14 @@
 
   /** For when it isn't settled whether the master key file that was just saved is the one in use. */
   const keepFileNote = (): string =>
-    savesMasterKey
+    savedMasterKey.value
       ? 'Keep the master key file you saved until the share has been checked, as it may be in use.'
       : '';
 
   /** Say how a change ended, and what to do with a master key file it saved. */
   function describe(res: ChangeResult): Pick<Outcome, 'heading' | 'detail' | 'keyNote'> {
     if (res.success) {
-      const keyNote = savesMasterKey ? MASTER_KEY_SAVED : undefined;
+      const keyNote = savedMasterKey.value ? MASTER_KEY_SAVED : undefined;
       return { heading: 'Finished', detail: text.value.done, keyNote };
     }
     if (action === 'encrypt-plain') {
@@ -551,7 +559,9 @@
       detail: `Nobody can sync secrets until it is finished. No files are lost. ${
         res.failures.length ? 'Fix these, then resume.' : 'Resume to carry on.'
       }`,
-      keyNote: savesMasterKey ? 'The master key file you saved is in use, so keep it safe.' : '',
+      keyNote: savedMasterKey.value
+        ? 'The master key file you saved is in use, so keep it safe.'
+        : '',
     };
   }
 

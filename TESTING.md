@@ -123,9 +123,9 @@ Start from a sandbox where both teammates have synced Billing API (sections 1 an
 
 4. **Change passphrase.** Alice: **Change Passphrase**, confirming with the current passphrase (the master key file works too). Bob is asked to **Unlock** again: the old passphrase is refused and the new one works. Before unlocking, Bob can instead use **Forgot Passphrase** with the master key file to set another; then Alice's **Settings** asks her to **Unlock** with Bob's new one.
 5. **Replace key.** If Bob set a new passphrase in step 4, Alice unlocks with it first, as **Replace Key** is only offered once her PC is unlocked. Alice: **Replace Key**, with the master key file (the passphrase is not offered) and a new passphrase. Bob unlocks with the new passphrase. In the script, the new passphrase decrypts everything and the previous one reports each file as using a key it does not open (use a new output folder each time). `--master-key` still decrypts everything.
-6. **Replace master key.** Alice: **Replace Master Key**, choose the current file, and save the new one under another name; choosing the current file's name is refused. **Replace Key** then refuses the old file and accepts the new one. Bob stays unlocked.
+6. **Replace master key.** Alice: **Replace Master Key**, choose the current file, and save the new one under another name; choosing the current file's name is refused. **Replace Key** then refuses the old file and accepts the new one. Bob stays unlocked, and the fingerprint in **Settings** is the one on the first line of the new file.
 7. **Turn off.** Alice: **Turn Off**, enter the passphrase, tick the acknowledgement, **Turn Off Encryption**. Expect `secrets\` to be a folder again and `vault\` gone. Bob's **Settings** offers **Continue Without Encryption**; until then he can't push.
-8. **On again.** Alice: **Turn On** says the same master key is used, and no save dialog opens. The file from step 6 still works in the script.
+8. **On again.** Alice: **Turn On** says the same master key is used and shows its fingerprint, and no save dialog opens. The file from step 6 still works in the script.
 
 ### Required before release
 

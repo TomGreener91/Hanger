@@ -485,15 +485,17 @@ export function mockGitFetch(localPath: string): GitStatus {
   return mockGitStatus(localPath);
 }
 
+const MOCK_FINGERPRINT = '3F9A-07C2-B81E-5D64';
+
 /** Every encryption screen, by the name used in `?encryption=<name>`. */
 const ENCRYPTION_SCREENS: Record<string, Partial<EncryptionStatus>> = {
-  on: { state: 'on' },
-  'off-again': { reusesMasterKey: true },
+  on: { state: 'on', masterKeyFingerprint: MOCK_FINGERPRINT },
+  'off-again': { masterKeyFingerprint: MOCK_FINGERPRINT },
   'needs-passphrase': { state: 'on', blocked: 'needs-passphrase' },
   enabling: { state: 'enabling', blocked: 'change-in-progress' },
   disabling: { state: 'disabling', blocked: 'change-in-progress' },
   rotating: { state: 'rotating', blocked: 'change-in-progress' },
-  'confirm-plain': { blocked: 'confirm-plain', reusesMasterKey: true },
+  'confirm-plain': { blocked: 'confirm-plain', masterKeyFingerprint: MOCK_FINGERPRINT },
   'key-file-missing': { blocked: 'key-file-missing' },
   'plain-folders': { state: 'on', plainFolders: ['billing-platform', '.trash\\old-api'] },
   'plain-folders-error': { state: 'on', plainFoldersError: 'EBUSY: resource busy' },
@@ -576,8 +578,11 @@ function isMockSaveCancelled(): boolean {
 }
 
 /** Turn the preview's encryption on; no master key file is really saved. */
-export function mockEnableEncryption(): Promise<ChangeResult | null> {
-  return isMockSaveCancelled() ? Promise.resolve(null) : mockEncryptionChange('enabling');
+export async function mockEnableEncryption(): Promise<ChangeResult | null> {
+  if (isMockSaveCancelled()) return null;
+  const savesFile = !mockEncryption.masterKeyFingerprint;
+  const result = await mockEncryptionChange('enabling');
+  return savesFile ? { ...result, savedMasterKey: true } : result;
 }
 
 /** Replace the preview's master key, which changes nothing that can be seen. */
@@ -643,7 +648,7 @@ export async function mockEncryptionChange(
     blocked: null,
     plainFolders: wasOff ? ['reporting-tool'] : [],
     change: undefined,
-    reusesMasterKey: during === 'disabling' ? true : undefined,
+    masterKeyFingerprint: MOCK_FINGERPRINT,
   });
   return { success: true, failures: [], skipped: outcome === 'skipped' ? MOCK_SKIPPED : [] };
 }

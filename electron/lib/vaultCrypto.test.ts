@@ -7,6 +7,7 @@ import {
   keyIdOf,
   newDataKey,
   newKeyId,
+  masterKeyFingerprint,
   masterPublicKey,
   newMasterKeyPair,
   normalisePassphrase,
@@ -155,6 +156,10 @@ describe('master key', () => {
     expect(openWithMaster(sealed, mine.privateKey.replaceAll('\n', '\r\n'))).toEqual(key);
     expect(() => openWithMaster(sealed, other.privateKey)).toThrow(/^Wrong master key$/);
     expect(masterPublicKey(mine.privateKey)).toBe(mine.publicKey);
+    const fingerprint = masterKeyFingerprint(mine.publicKey);
+    expect(fingerprint).toMatch(/^([0-9A-F]{4}-){3}[0-9A-F]{4}$/);
+    expect(mine.privateKey.split('\n')[0]).toContain(fingerprint);
+    expect(masterKeyFingerprint(other.publicKey)).not.toBe(fingerprint);
   });
 
   it('tells a file that is no master key, and a damaged key file, from a wrong key', async () => {
