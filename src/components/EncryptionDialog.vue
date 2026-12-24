@@ -153,7 +153,9 @@
           <ul :class="LIST_CLASS" aria-label="Files that need attention">
             <li v-for="failure in result.failures" :key="failure.path + failure.error">
               <span class="text-text-strong font-mono wrap-anywhere">{{ failure.path }}</span>
-              <span class="text-danger block wrap-anywhere">{{ failure.error }}</span>
+              <span class="text-danger block wrap-anywhere">{{
+                friendlyError(failure.error)
+              }}</span>
             </li>
           </ul>
           <p v-if="canResume || canRetry" class="leading-relaxed">
@@ -212,6 +214,7 @@
   import MasterKeyInput from '@/components/MasterKeyInput.vue';
   import SecretInput from '@/components/SecretInput.vue';
   import type { ChangeResult, MasterSecret, ShareSecret } from '@/types';
+  import { friendlyError } from '@/utils/friendlyError';
   import { portalService } from '@/services/portal.service';
   import { useEncryptionStore } from '@/stores/encryption.store';
   import { readableMessage, useNoticeStore } from '@/stores/notice.store';

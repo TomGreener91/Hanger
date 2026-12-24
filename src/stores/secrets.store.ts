@@ -2,6 +2,8 @@ import { ref } from 'vue';
 import { defineStore } from 'pinia';
 import type { FileSyncItem, SecretConflict, SecretResolution, SyncDirection } from '@/types';
 import { portalService } from '@/services/portal.service';
+import { summariseFailures } from '@/utils/friendlyError';
+import { logger } from '@/utils/logger';
 import { isLockMessage } from '@/utils/shareLock';
 import { useEncryptionStore } from './encryption.store';
 import { readableMessage, useNoticeStore } from './notice.store';
@@ -41,6 +43,8 @@ export const useSecretsStore = defineStore('secrets', () => {
       // Ignore a slow scan that finishes after the user switched projects
       if (targetProjectId === projectId.value) {
         files.value = res.files;
+        // The cards show these in plain words, so the detail is kept here
+        for (const file of res.files) if (file.error) logger.warn(file.relativePath, file.error);
         shareWarning.value = res.shareWarning ?? '';
       }
       useProjectStatusStore().recordScan(targetProjectId, res.files);
@@ -127,7 +131,11 @@ export const useSecretsStore = defineStore('secrets', () => {
       const res = await portalService.syncAll(projectId.value, direction);
       await refresh();
       if (res.errors.length) {
-        notice.showError(res.errors.map((e) => `${e.path}: ${e.error}`).join('; '), 'Sync All');
+        logger.error('Sync All', res.errors);
+        notice.showError(
+          summariseFailures(res.errors.map((e) => ({ name: e.path, error: e.error }))),
+          'Sync All',
+        );
       }
       const [first, ...rest] = res.conflicts;
       if (first) {

@@ -54,7 +54,7 @@
       class="border-danger/40 bg-danger/15 text-text-main border-t px-5 py-3 text-xs"
       role="alert"
     >
-      {{ file.error }}
+      {{ friendlyError(file.error ?? '') }}
     </p>
     <div v-else-if="isExpanded" class="bg-bg-subtle p-4">
       <div class="mb-3 flex items-center justify-between text-xs">
@@ -227,6 +227,7 @@
     Trash2,
     X,
   } from '@lucide/vue';
+  import { friendlyError } from '@/utils/friendlyError';
   import { portalService } from '@/services/portal.service';
   import { useNoticeStore } from '@/stores/notice.store';
   import { useSecretsStore } from '@/stores/secrets.store';

@@ -2,10 +2,11 @@ import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
 import type { FileSyncItem, GitStatus } from '@/types';
 import { portalService } from '@/services/portal.service';
+import { logger } from '@/utils/logger';
 import type { ProjectSyncSummary } from '@/utils/projectHealth';
 import { isLinkedProject, summariseFiles } from '@/utils/projectHealth';
 import { useConfigStore } from './config.store';
-import { useNoticeStore } from './notice.store';
+import { readableMessage, useNoticeStore } from './notice.store';
 
 /** Git scans run locally, so a few can run at once; the share scan stays one at a time. */
 const GIT_SCAN_CONCURRENCY = 4;
@@ -136,7 +137,8 @@ export const useProjectStatusStore = defineStore('projectStatus', () => {
           if (res.errors.length)
             failed.push(`${name}: ${res.errors.map((e) => e.path).join(', ')}`);
         } catch (err) {
-          failed.push(`${name}: ${err instanceof Error ? err.message : String(err)}`);
+          logger.error(name, err);
+          failed.push(`${name}: ${readableMessage(err)}`);
         }
         await check(id);
       }

@@ -1,3 +1,4 @@
+import { friendlyError } from './friendlyError';
 import type { FileSyncItem, ProjectEntry } from '@/types';
 
 /**
@@ -106,7 +107,7 @@ export function healthBadge(
         toneClass: 'text-danger',
         count: 0,
         label: 'Check failed',
-        title: summary.error ?? 'Could not scan this project',
+        title: friendlyError(summary.error ?? 'Could not scan this project'),
       };
     case 'conflict':
       return {

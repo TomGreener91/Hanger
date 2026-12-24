@@ -1,5 +1,6 @@
 import { ref } from 'vue';
 import { defineStore } from 'pinia';
+import { friendlyError } from '@/utils/friendlyError';
 import { logger } from '@/utils/logger';
 
 export interface Notice {
@@ -7,10 +8,13 @@ export interface Notice {
   text: string;
 }
 
-/** Strip Electron's "Error invoking remote method 'x': SomeError:" prefix from IPC failures. */
+/**
+ * An IPC failure without Electron's "Error invoking remote method 'x': SomeError:" prefix, and with
+ * file system errors put into plain words.
+ */
 export function readableMessage(err: unknown): string {
   const raw = err instanceof Error ? err.message : String(err);
-  return raw.replace(/^Error invoking remote method '[^']+': (?:\w*Error: )?/, '');
+  return friendlyError(raw.replace(/^Error invoking remote method '[^']+': (?:\w*Error: )?/, ''));
 }
 
 /** The single app-wide banner, so failures never disappear silently into the console. */
