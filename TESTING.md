@@ -104,3 +104,29 @@ README renders with the table and code block. No alert appears, the `javascript:
 ## 11. One window per settings folder
 
 Run `npm run sandbox:alice` again while Alice is open: the existing window is focused instead of a second one starting.
+
+## 12. Encryption
+
+Start from a sandbox where both teammates have synced Billing API (sections 1 and 2). Passphrases need 12 characters or more.
+
+1. **Turn on.** Alice: **Settings → Encryption → Turn On**, choose a passphrase, **Turn On Encryption**. Cancel the save dialog: nothing changes and the form says so. Try again and save in the sandbox's `share` folder: it is refused. Then save `hangar-master-key.pem` outside `share`. Expect the badge **On**, `share\billing-api\vault\` holding the files and history, `share\billing-api\secrets` as a one-line file, and `share\.hangar-key.json`.
+2. **Unlock.** Click into Bob's window: **Secrets** says the share is encrypted. **Settings** → **Unlock** with the passphrase. A wrong one is refused. Secrets then shows the files **In Sync**, and a change still syncs both ways.
+3. **Decrypt script.** Expect the output to match Alice's file (`fc.exe` reports no differences):
+
+   ```powershell
+   $box = "$env:TEMP\hangar-sandbox"
+   npm run decrypt -- "$box\share" billing-api "$box\decrypted"
+   fc.exe "$box\decrypted\.env" "$box\alice\repos\billing-api\.env"
+   ```
+
+   Run it again with `--master-key <path to hangar-master-key.pem>` before `"$box\share"` and a new output folder. It does not prompt, and the output is the same.
+
+4. **Change passphrase.** Alice: **Change Passphrase**, confirming with the current passphrase (the master key file works too). Bob is asked to **Unlock** again: the old passphrase is refused and the new one works. Before unlocking, Bob can instead use **Forgot Passphrase** with the master key file to set another; then Alice's **Settings** asks her to **Unlock** with Bob's new one.
+5. **Replace key.** If Bob set a new passphrase in step 4, Alice unlocks with it first, as **Replace Key** is only offered once her PC is unlocked. Alice: **Replace Key**, with the master key file (the passphrase is not offered) and a new passphrase. Bob unlocks with the new passphrase. In the script, the new passphrase decrypts everything and the previous one reports each file as using a key it does not open (use a new output folder each time). `--master-key` still decrypts everything.
+6. **Replace master key.** Alice: **Replace Master Key**, choose the current file, and save the new one under another name; choosing the current file's name is refused. **Replace Key** then refuses the old file and accepts the new one. Bob stays unlocked, and the fingerprint in **Settings** is the one on the first line of the new file.
+7. **Turn off.** Alice: **Turn Off**, enter the passphrase, tick the acknowledgement, **Turn Off Encryption**. Expect `secrets\` to be a folder again and `vault\` gone. Bob's **Settings** offers **Continue Without Encryption**; until then he can't push.
+8. **On again.** Alice: **Turn On** says the same master key is used and shows its fingerprint, and no save dialog opens. The file from step 6 still works in the script.
+
+### Required before release
+
+**Not yet done:** on a real network share, turn encryption on with the new build, then open the same share with the previously released Hangar and try to sync and push. It must fail on the `secrets` file: no plain text written to the share, and no encrypted bytes in a local file. The local sandbox does not prove this.

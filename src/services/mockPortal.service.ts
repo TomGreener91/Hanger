@@ -1,16 +1,22 @@
 import type {
   AppConfig,
+  ChangeProgress,
+  ChangeResult,
+  EncryptionStatus,
   FileSyncItem,
   FileSyncResult,
   GitChange,
   GitStatus,
+  MasterSecret,
   ProjectEntry,
   ProjectLink,
   SecretResolution,
+  ShareSecret,
   SyncDirection,
   SyncStatus,
 } from '@/types';
 import { PREFS_KEY } from '@/stores/ui.store';
+import { LOCK_MESSAGES } from '@/utils/shareLock';
 import { describeSecretConflicts, mergeSecretContent } from '@/utils/secretParser';
 
 /**
@@ -79,12 +85,13 @@ const EXTRA_CLONES: ProjectEntry[] = EXTRA_CLONE_NAMES.map((name, index) => ({
 }));
 
 /** One tracked file in a given state, without sample contents, so sidebar dots vary. */
-const statusOnlyFile = (status: SyncStatus): FileSyncItem[] => [
+const statusOnlyFile = (status: SyncStatus, error?: string): FileSyncItem[] => [
   {
     relativePath: '.env',
     localExists: true,
     remoteExists: true,
     status,
+    error,
     localMtime: minutesAgo(45),
     remoteMtime: minutesAgo(20),
     localSize: 256,
@@ -212,6 +219,10 @@ export const mockState = {
     'mobile-api': statusOnlyFile('CONFLICT'),
     'order-service': statusOnlyFile('LOCAL_AHEAD'),
     'inventory-sync': statusOnlyFile('REMOTE_AHEAD'),
+    'gateway-api': statusOnlyFile(
+      'UNREADABLE',
+      'Could not read .env on the share: Not an encrypted Hangar file. If it is damaged or was not saved by Hangar, move it off the share, then push your copy again.',
+    ),
   } as Record<string, FileSyncItem[]>,
   fileContents: {
     // Only the server changed since the last sync, so Sync pulls
@@ -361,6 +372,7 @@ export function mockSyncFile(
 ): FileSyncResult {
   const item = mockState.files[projectId]?.find((f) => f.relativePath === relativePath);
   if (!item) return { success: false, error: `${relativePath} is not tracked` };
+  if (item.status === 'UNREADABLE') return { success: false, error: item.error };
 
   const contents = mockState.fileContents[relativePath];
   if (!contents) {
@@ -471,4 +483,191 @@ export function mockGitStatus(localPath: string): GitStatus {
 export function mockGitFetch(localPath: string): GitStatus {
   mockFetchedAt[projectIdForPath(localPath)] = new Date().toISOString();
   return mockGitStatus(localPath);
+}
+
+const MOCK_FINGERPRINT = '3F9A-07C2-B81E-5D64';
+
+/** Every encryption screen, by the name used in `?encryption=<name>`. */
+const ENCRYPTION_SCREENS: Record<string, Partial<EncryptionStatus>> = {
+  on: { state: 'on', masterKeyFingerprint: MOCK_FINGERPRINT },
+  'off-again': { masterKeyFingerprint: MOCK_FINGERPRINT },
+  'needs-passphrase': { state: 'on', blocked: 'needs-passphrase' },
+  enabling: { state: 'enabling', blocked: 'change-in-progress' },
+  disabling: { state: 'disabling', blocked: 'change-in-progress' },
+  rotating: { state: 'rotating', blocked: 'change-in-progress' },
+  'confirm-plain': { blocked: 'confirm-plain', masterKeyFingerprint: MOCK_FINGERPRINT },
+  'key-file-missing': { blocked: 'key-file-missing' },
+  'plain-folders': { state: 'on', plainFolders: ['billing-platform', '.trash\\old-api'] },
+  'plain-folders-error': { state: 'on', plainFoldersError: 'EBUSY: resource busy' },
+};
+
+const MOCK_FAILURES = [
+  { path: 'billing-platform\\secrets\\.env', error: 'EBUSY: resource busy or locked' },
+  { path: 'gateway-api\\secrets\\config.json', error: 'It is encrypted with another key' },
+];
+const MOCK_SKIPPED = ['Marketing Assets', 'Finance'];
+
+/** A preview option from the page's address, e.g. `/?encryption=rotating#/settings`. */
+const previewOption = (name: string): string =>
+  (import.meta.env.DEV && new URLSearchParams(globalThis.location?.search).get(name)) || '';
+
+/**
+ * Share encryption in the preview; no secret is kept, and any passphrase, or text file as the master
+ * key, works unless it contains "wrong". `?encryption=` picks the starting screen from
+ * `ENCRYPTION_SCREENS`, or `error` for a status that can't be read. `&encryption-result=` sets how the first change ends: `refused` (nothing
+ * started), `partial` (stops partway), `dropped` (stops partway with an error), `unknown` (the same, and
+ * the share can't be read after), `taken` (another PC started its own change first),
+ * `replaced` (another PC started at the same moment and won),
+ * `finished-elsewhere` (as `partial`, but another PC finishes it before Resume), `skipped` or
+ * `cancelled` (the master key file was not saved).
+ */
+const mockEncryption: EncryptionStatus = {
+  state: 'off',
+  blocked: null,
+  plainFolders: [],
+  ...ENCRYPTION_SCREENS[previewOption('encryption')],
+};
+if (mockEncryption.blocked === 'change-in-progress') {
+  mockEncryption.change = { by: 'alice', startedAt: minutesAgo(25) };
+}
+let isMockShareLost = previewOption('encryption') === 'error';
+let nextChangeResult = previewOption('encryption-result');
+
+const progressListeners = new Set<(progress: ChangeProgress) => void>();
+
+/** A copy of the preview's encryption status, as IPC would deliver it. */
+export function mockGetEncryptionStatus(): Promise<EncryptionStatus> {
+  if (isMockShareLost) {
+    const keyFile = `${mockState.config.globalNetworkRoot}\\.hangar-key.json`;
+    return Promise.reject(new Error(`${keyFile} is damaged or unsupported`));
+  }
+  return Promise.resolve({ ...mockEncryption, plainFolders: [...mockEncryption.plainFolders] });
+}
+
+/** What a scan of one project meets on the share: an error when locked, or a warning to show. */
+export function mockShareWarning(remoteFolder: string): string | undefined {
+  if (mockEncryption.blocked && mockEncryption.blocked !== 'confirm-plain') {
+    throw new Error(LOCK_MESSAGES[mockEncryption.blocked]);
+  }
+  return mockEncryption.plainFolders.includes(remoteFolder)
+    ? "This share is encrypted, but the project also has a plain 'secrets' folder, probably from an older version of Hangar. Any files in it are not encrypted and are not synced."
+    : undefined;
+}
+
+/** Listen for the preview's progress events; returns an unsubscribe function. */
+export function mockOnEncryptionProgress(callback: (progress: ChangeProgress) => void): () => void {
+  progressListeners.add(callback);
+  return () => progressListeners.delete(callback);
+}
+
+/** Refuse a secret containing "wrong", so the preview can show that error. */
+function checkMockSecret(secret?: ShareSecret): void {
+  if (!secret) return;
+  const isPassphrase = 'passphrase' in secret;
+  const given = isPassphrase ? secret.passphrase : secret.masterKey;
+  if (given.toLowerCase().includes('wrong')) {
+    throw new Error(isPassphrase ? 'Wrong passphrase' : 'Wrong master key');
+  }
+}
+
+/** Whether the preview should act as if saving the master key file was cancelled, once. */
+function isMockSaveCancelled(): boolean {
+  if (nextChangeResult !== 'cancelled') return false;
+  nextChangeResult = '';
+  return true;
+}
+
+/** Turn the preview's encryption on; no master key file is really saved. */
+export async function mockEnableEncryption(): Promise<ChangeResult | null> {
+  if (isMockSaveCancelled()) return null;
+  const savesFile = !mockEncryption.masterKeyFingerprint;
+  const result = await mockEncryptionChange('enabling');
+  return savesFile ? { ...result, savedMasterKey: true } : result;
+}
+
+/** Replace the preview's master key, which changes nothing that can be seen. */
+export function mockReplaceMasterKey(secret: MasterSecret): Promise<boolean> {
+  return Promise.resolve().then(() => {
+    checkMockSecret(secret);
+    return !isMockSaveCancelled();
+  });
+}
+
+/**
+ * Run a change with visible progress. Turning encryption on leaves one plain folder behind, so the
+ * preview shows that screen too.
+ */
+export async function mockEncryptionChange(
+  during: 'enabling' | 'disabling' | 'rotating' | 'on',
+  secret?: ShareSecret,
+): Promise<ChangeResult> {
+  checkMockSecret(secret);
+  const outcome = nextChangeResult;
+  nextChangeResult = '';
+  if (outcome === 'refused') {
+    return { success: false, failures: MOCK_FAILURES, skipped: MOCK_SKIPPED };
+  }
+
+  if (outcome === 'resume-too-late') {
+    Object.assign(mockEncryption, { state: 'on', blocked: null, change: undefined });
+    throw new Error('No change to encryption is waiting to be finished');
+  }
+  if (outcome === 'taken' || outcome === 'replaced') {
+    const change = { by: 'alice', startedAt: minutesAgo(1) };
+    const state = during === 'on' ? 'rotating' : during;
+    Object.assign(mockEncryption, { state, blocked: 'change-in-progress', change });
+    const error = 'Encryption was changed from another PC';
+    if (outcome === 'taken') throw new Error(error);
+    return { success: false, started: 'replaced', error, failures: [], skipped: [] };
+  }
+
+  const wasOff = mockEncryption.state === 'off';
+  const change = { by: 'you', startedAt: new Date().toISOString() };
+  if (during !== 'on') {
+    Object.assign(mockEncryption, { state: during, blocked: 'change-in-progress', change });
+  }
+  const total = 24;
+  for (let done = 0; done <= total; done++) {
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    progressListeners.forEach((listener) => listener({ done, total }));
+    if ((outcome === 'dropped' || outcome === 'unknown') && done === total / 2) {
+      isMockShareLost = outcome === 'unknown';
+      const error = 'ENETUNREACH: the network share is not reachable';
+      const started = isMockShareLost ? 'unknown' : true;
+      return { success: false, started, error, failures: [], skipped: [] };
+    }
+  }
+  if (outcome === 'finished-elsewhere') nextChangeResult = 'resume-too-late';
+  if (outcome === 'partial' || outcome === 'finished-elsewhere') {
+    const started = during === 'on' ? undefined : true;
+    return { success: false, started, failures: MOCK_FAILURES, skipped: [] };
+  }
+
+  Object.assign(mockEncryption, {
+    state: during === 'disabling' ? 'off' : 'on',
+    blocked: null,
+    plainFolders: wasOff ? ['reporting-tool'] : [],
+    change: undefined,
+    masterKeyFingerprint: MOCK_FINGERPRINT,
+  });
+  return { success: true, failures: [], skipped: outcome === 'skipped' ? MOCK_SKIPPED : [] };
+}
+
+/** Finish whichever change the preview is partway through. */
+export function mockResumeEncryption(secret: ShareSecret): Promise<ChangeResult> {
+  const { state } = mockEncryption;
+  return mockEncryptionChange(state === 'off' ? 'on' : state, secret);
+}
+
+/** Unlock the preview, or change its passphrase, which leaves this PC unlocked too. */
+export function mockUnlockShare(secret: ShareSecret): Promise<void> {
+  return Promise.resolve().then(() => {
+    checkMockSecret(secret);
+    if (mockEncryption.blocked === 'needs-passphrase') mockEncryption.blocked = null;
+  });
+}
+
+/** Clear the preview's "turned off elsewhere" warning. */
+export function mockAcknowledgePlainShare(): void {
+  if (mockEncryption.blocked === 'confirm-plain') mockEncryption.blocked = null;
 }

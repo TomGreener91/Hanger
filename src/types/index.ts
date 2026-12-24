@@ -1,5 +1,12 @@
 export type SyncStatus =
-  'IN_SYNC' | 'LOCAL_AHEAD' | 'REMOTE_AHEAD' | 'LOCAL_ONLY' | 'REMOTE_ONLY' | 'CONFLICT';
+  | 'IN_SYNC'
+  | 'LOCAL_AHEAD'
+  | 'REMOTE_AHEAD'
+  | 'LOCAL_ONLY'
+  | 'REMOTE_ONLY'
+  | 'CONFLICT'
+  /** The share has the file but it can't be read or decrypted; `error` says why. */
+  | 'UNREADABLE';
 
 export interface FileSyncItem {
   relativePath: string;
@@ -12,9 +19,71 @@ export interface FileSyncItem {
   localSize?: number;
   remoteSize?: number;
   status: SyncStatus;
+  /** Why the share copy is `UNREADABLE`, and what to do about it. */
+  error?: string;
 }
 
 export type SyncDirection = 'push' | 'pull' | 'sync';
+
+/** Where a share is in turning encryption on, off, or replacing its key. */
+export type ShareState = 'off' | 'enabling' | 'on' | 'rotating' | 'disabling';
+
+/** Why secrets on the share can't be read or written right now. */
+export type BlockReason =
+  'needs-passphrase' | 'change-in-progress' | 'key-file-missing' | 'confirm-plain';
+
+/** The private half of the share's master key: the text of the master key file, as PEM. */
+export interface MasterSecret {
+  masterKey: string;
+}
+
+/** Either of the two things that open an encrypted share. */
+export type ShareSecret = { passphrase: string } | MasterSecret;
+
+export interface EncryptionStatus {
+  /** What the share's key file says; `off` when there is none. */
+  state: ShareState;
+  blocked: BlockReason | null;
+  /**
+   * Folders older versions left unencrypted, by path relative to the share; only while `on` and
+   * unlocked.
+   */
+  plainFolders: string[];
+  /**
+   * Tells which master key the share has, whenever it has a key file. While `off`, turning encryption on
+   * uses that master key again.
+   */
+  masterKeyFingerprint?: string;
+  /** Why the share could not be checked for `plainFolders`. */
+  plainFoldersError?: string;
+  change?: { by: string; startedAt: string };
+}
+
+export interface ChangeProgress {
+  done: number;
+  total: number;
+}
+
+export interface ChangeResult {
+  success: boolean;
+  /**
+   * Set when an unsuccessful change is recorded on the share, so its new secrets are the ones in use
+   * and it has to be finished; `unknown` when the share could not be read to find out; `replaced` when
+   * another PC began a change at the same moment and that one was kept. Absent when nothing was started.
+   */
+  started?: true | 'unknown' | 'replaced';
+  /** A new master key file was saved for this change. */
+  savedMasterKey?: true;
+  /** What stopped a started change, when it was not a problem with particular files. */
+  error?: string;
+  /** Files or folders left as they were, by path relative to the share. */
+  failures: { path: string; error: string }[];
+  /**
+   * Folders left alone because nothing shows they are Hangar projects: those with a plain `secrets`
+   * folder, when encrypting, and those this user can't open.
+   */
+  skipped: string[];
+}
 
 /** Which side wins for one conflicting variable. */
 export type SecretResolution = 'local' | 'remote';
@@ -142,6 +211,8 @@ export interface ProjectScanResult {
   localRoot: string;
   remoteRoot: string;
   files: FileSyncItem[];
+  /** Something on the share needs attention, though the files could be read. */
+  shareWarning?: string;
 }
 
 export interface DiffResult {

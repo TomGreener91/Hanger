@@ -22,6 +22,16 @@ export const shell = {
   openPath: vi.fn<(target: string) => Promise<string>>(() => Promise.resolve('')),
 };
 
+/** XOR is enough to prove callers never persist the value as they passed it in. */
+const scramble = (bytes: Buffer): Buffer => Buffer.from(bytes.map((byte) => byte ^ 0x5a));
+
+export const safeStorage = {
+  isEncryptionAvailable: vi.fn<() => boolean>(() => true),
+  encryptString: vi.fn<(text: string) => Buffer>((text) => scramble(Buffer.from(text))),
+  decryptString: vi.fn<(data: Buffer) => string>((data) => scramble(data).toString()),
+};
+
 export const dialog = {
   showOpenDialog: vi.fn(),
+  showSaveDialog: vi.fn(),
 };

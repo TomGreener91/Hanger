@@ -1,19 +1,24 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type {
   AppConfig,
+  ChangeProgress,
+  ChangeResult,
   CloseBehavior,
   ConflictResolution,
   DiffResult,
+  EncryptionStatus,
   FileSyncResult,
   FloorplanInfo,
   GitStatus,
   LinkSyncResult,
+  MasterSecret,
   ProjectLink,
   ProjectManifest,
   ProjectScanResult,
   ProjectScript,
   SaveConfigResult,
   SecretResolution,
+  ShareSecret,
   SyncAllResult,
   SyncDirection,
   UpdateState,
@@ -121,6 +126,26 @@ export const api = {
     subscribe('project:script-output', callback),
   onScriptExit: (callback: (data: ScriptExitEvent) => void) =>
     subscribe('project:script-exit', callback),
+  getEncryptionStatus: (): Promise<EncryptionStatus> => ipcRenderer.invoke('encryption:get-status'),
+  enableEncryption: (passphrase: string): Promise<ChangeResult | null> =>
+    ipcRenderer.invoke('encryption:enable', passphrase),
+  disableEncryption: (secret: ShareSecret): Promise<ChangeResult> =>
+    ipcRenderer.invoke('encryption:disable', secret),
+  resumeEncryption: (secret: ShareSecret): Promise<ChangeResult> =>
+    ipcRenderer.invoke('encryption:resume', secret),
+  rotateEncryptionKey: (secret: MasterSecret, next: string): Promise<ChangeResult> =>
+    ipcRenderer.invoke('encryption:rotate-key', secret, next),
+  replaceMasterKey: (secret: MasterSecret): Promise<boolean> =>
+    ipcRenderer.invoke('encryption:replace-master-key', secret),
+  encryptPlainFolders: (): Promise<ChangeResult> =>
+    ipcRenderer.invoke('encryption:encrypt-plain-folders'),
+  changePassphrase: (secret: ShareSecret, next: string): Promise<void> =>
+    ipcRenderer.invoke('encryption:change-passphrase', secret, next),
+  unlockShare: (secret: ShareSecret): Promise<void> =>
+    ipcRenderer.invoke('encryption:unlock', secret),
+  acknowledgePlainShare: (): Promise<void> => ipcRenderer.invoke('encryption:acknowledge-plain'),
+  onEncryptionProgress: (callback: (progress: ChangeProgress) => void) =>
+    subscribe('encryption:progress', callback),
   getUpdateState: (): Promise<UpdateState> => ipcRenderer.invoke('update:get-state'),
   checkForUpdate: (): Promise<UpdateState> => ipcRenderer.invoke('update:check'),
   downloadUpdate: (): Promise<UpdateState> => ipcRenderer.invoke('update:download'),

@@ -5,6 +5,7 @@
     class="text-text-main m-auto max-h-none w-full overflow-visible bg-transparent p-0 backdrop:bg-black/80 backdrop:backdrop-blur-xs"
     :class="WIDTHS[size]"
     :aria-labelledby="titleId"
+    :closedby="locked ? 'none' : undefined"
     @close="handleNativeClose"
   >
     <div
@@ -24,7 +25,7 @@
             <p v-if="subtitle" class="muted">{{ subtitle }}</p>
           </div>
         </div>
-        <button class="icon-btn" aria-label="Close dialog" @click="emit('close')">
+        <button v-if="!locked" class="icon-btn" aria-label="Close dialog" @click="emit('close')">
           <X class="size-4" />
         </button>
       </header>
@@ -51,10 +52,13 @@
     title = '',
     subtitle = '',
     size = 'md',
+    locked = false,
   } = defineProps<{
     title?: string;
     subtitle?: string;
     size?: 'md' | 'lg' | '2xl' | '3xl' | '4xl';
+    /** Work is running that must not be hidden, so neither Esc nor the close button is available. */
+    locked?: boolean;
   }>();
   const emit = defineEmits<{ (e: 'close'): void }>();
 
@@ -75,7 +79,10 @@
 
   /** Esc (or any native close) asks the owner to close; the owner unmounts us. */
   function handleNativeClose() {
-    if (!isUnmounting) emit('close');
+    if (isUnmounting) return;
+    // Chromium lets a repeated Esc through whatever the page asks for
+    if (locked) dialog.value?.showModal();
+    else emit('close');
   }
 
   onMounted(() => {

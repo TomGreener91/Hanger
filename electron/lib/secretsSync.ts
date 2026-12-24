@@ -29,13 +29,22 @@ import {
   MANIFEST_FILE,
   type ProjectContext,
 } from './projects';
+import { openShareStore, ShareLockedError, type ShareStore } from './shareStore';
 
-const author = () => process.env.USERNAME || process.env.USER || 'developer';
+const PLAIN_FOLDER_WARNING =
+  "This share is encrypted, but the project also has a plain 'secrets' folder, probably from an older version of Hangar. Any files in it are not encrypted and are not synced.";
+
+/** The project's secrets on the share, which must be reachable. */
+async function openStore(ctx: ProjectContext): Promise<ShareStore> {
+  await assertShareReachable(ctx.config);
+  return openShareStore(ctx.config.globalNetworkRoot, ctx.remoteProjectRoot);
+}
+
 const timestamp = () => new Date().toISOString().replace(/[:.]/g, '-');
 const sha256 = (data: Buffer) => crypto.createHash('sha256').update(data).digest('hex');
 
 /** Union of tracked files found locally and on the share, as forward-slash relative paths. */
-async function listTrackedFiles(ctx: ProjectContext): Promise<string[]> {
+async function listTrackedFiles(ctx: ProjectContext, store: ShareStore): Promise<string[]> {
   const patterns = (ctx.manifest.files ?? []).map((f) => f.pattern);
   const ignore = Array.from(new Set([...(ctx.manifest.exclude ?? []), ...DEFAULT_EXCLUDE]));
   // A missing cwd simply matches nothing, so a project without a server folder yet is fine
@@ -44,7 +53,7 @@ async function listTrackedFiles(ctx: ProjectContext): Promise<string[]> {
   const [local, remote] = await Promise.all([
     ctx.project.localPath ? glob(ctx.project.localPath) : Promise.resolve([]),
     findFiles('**/*', {
-      cwd: ctx.remoteSecretsRoot,
+      cwd: store.root,
       dot: true,
       ignore: ['**/.history/**', ...DEFAULT_EXCLUDE],
       expandDirectories: false,
@@ -60,20 +69,36 @@ async function listTrackedFiles(ctx: ProjectContext): Promise<string[]> {
 const baseFile = (ctx: ProjectContext, relPath: string) =>
   resolveInside(path.join(ctx.stateDir, 'secrets-base'), relPath);
 
+/** The share copy, or why it can't be read; a locked share still throws, as no file is usable. */
+async function readShareCopy(store: ShareStore, relPath: string) {
+  try {
+    return { remote: await store.read(relPath) };
+  } catch (err) {
+    if (err instanceof ShareLockedError) throw err;
+    return { remote: null, error: errorMessage(err) };
+  }
+}
+
 /** Compare local, server and last-synced copies to label one tracked file. */
-async function fileStatus(ctx: ProjectContext, relPath: string): Promise<FileSyncItem> {
-  const [local, remote, base] = await Promise.all([
+async function fileStatus(
+  ctx: ProjectContext,
+  store: ShareStore,
+  relPath: string,
+): Promise<FileSyncItem> {
+  const [local, { remote, error }, base] = await Promise.all([
     ctx.project.localPath
       ? readOptional(resolveInside(ctx.project.localPath, relPath))
       : Promise.resolve(null),
-    readOptional(resolveInside(ctx.remoteSecretsRoot, relPath)),
+    readShareCopy(store, relPath),
     readOptional(baseFile(ctx, relPath)),
   ]);
   const localHash = local ? sha256(local.data) : undefined;
   const remoteHash = remote ? sha256(remote.data) : undefined;
 
   let status: SyncStatus;
-  if (!local) status = 'REMOTE_ONLY';
+  // First, so a file that is there but unreadable never looks missing and ready to push
+  if (error !== undefined) status = 'UNREADABLE';
+  else if (!local) status = 'REMOTE_ONLY';
   else if (!remote) status = 'LOCAL_ONLY';
   else if (localHash === remoteHash) status = 'IN_SYNC';
   else if (base) {
@@ -89,7 +114,7 @@ async function fileStatus(ctx: ProjectContext, relPath: string): Promise<FileSyn
   return {
     relativePath: relPath,
     localExists: !!local,
-    remoteExists: !!remote,
+    remoteExists: !!remote || error !== undefined,
     localHash,
     remoteHash,
     localMtime: local ? new Date(local.mtimeMs).toISOString() : undefined,
@@ -97,16 +122,8 @@ async function fileStatus(ctx: ProjectContext, relPath: string): Promise<FileSyn
     localSize: local?.data.length,
     remoteSize: remote?.data.length,
     status,
+    error,
   };
-}
-
-/** Snapshot the server copy into secrets/.history before overwriting it. */
-async function backupRemote(ctx: ProjectContext, relPath: string, data: Buffer): Promise<void> {
-  const dir = path.join(ctx.remoteSecretsRoot, '.history', path.dirname(relPath));
-  await writeFileAtomic(
-    path.join(dir, `${path.basename(relPath)}_${timestamp()}_${author()}`),
-    data,
-  );
 }
 
 /** Snapshot the local copy into the app's data folder before overwriting it. */
@@ -126,6 +143,7 @@ export async function backupLocal(
  */
 async function syncFile(
   ctx: ProjectContext,
+  store: ShareStore,
   relPath: string,
   direction: SyncDirection,
   resolutions: Record<string, SecretResolution> = {},
@@ -139,10 +157,9 @@ async function syncFile(
     };
   }
   const localFile = resolveInside(ctx.project.localPath, relPath);
-  const remoteFile = resolveInside(ctx.remoteSecretsRoot, relPath);
   const [local, remote, base] = await Promise.all([
     readOptional(localFile),
-    readOptional(remoteFile),
+    store.read(relPath),
     readOptional(baseFile(ctx, relPath)),
   ]);
 
@@ -178,15 +195,16 @@ async function syncFile(
 
   const writeLocal = !local || !local.data.equals(next);
   const writeRemote = !remote || !remote.data.equals(next);
-  if (writeRemote) await assertUnchanged(remoteFile, remote?.mtimeMs ?? null);
+  if (writeRemote) {
+    await assertUnchanged(store.path(relPath), remote?.mtimeMs ?? null);
+    // Before the local write, so a share that refuses writes doesn't leave a merge half applied
+    if (remote) await store.backup(relPath, remote.data);
+  }
   if (writeLocal) {
     if (local) await backupLocal(ctx, relPath, local.data);
     await writeFileAtomic(localFile, next);
   }
-  if (writeRemote) {
-    if (remote) await backupRemote(ctx, relPath, remote.data);
-    await writeFileAtomic(remoteFile, next);
-  }
+  if (writeRemote) await store.write(relPath, next);
   await writeFileAtomic(baseFile(ctx, relPath), next);
 
   let action: FileSyncResult['action'] = 'already-synced';
@@ -199,13 +217,15 @@ async function syncFile(
 /** Status of every tracked file for the Secrets view. */
 export async function scanProject(projectId: string): Promise<ProjectScanResult> {
   const ctx = await getProjectContext(projectId);
-  await assertShareReachable(ctx.config);
-  const files = await Promise.all((await listTrackedFiles(ctx)).map((rel) => fileStatus(ctx, rel)));
+  const store = await openStore(ctx);
+  const tracked = await listTrackedFiles(ctx, store);
+  const files = await Promise.all(tracked.map((rel) => fileStatus(ctx, store, rel)));
   return {
     projectId: ctx.project.id,
     localRoot: ctx.project.localPath,
-    remoteRoot: ctx.remoteSecretsRoot,
+    remoteRoot: store.root,
     files,
+    ...(store.hasPlainFolder && { shareWarning: PLAIN_FOLDER_WARNING }),
   };
 }
 
@@ -215,15 +235,17 @@ export async function getFileDiff(
   relativePath: string,
 ): Promise<{ localContent: string; remoteContent: string }> {
   const ctx = await getProjectContext(projectId);
-  await assertShareReachable(ctx.config);
-  const read = async (file: string) => (await readOptional(file))?.data.toString('utf-8') ?? '';
-  const [localContent, remoteContent] = await Promise.all([
+  const store = await openStore(ctx);
+  const [local, remote] = await Promise.all([
     ctx.project.localPath
-      ? read(resolveInside(ctx.project.localPath, relativePath))
-      : Promise.resolve(''),
-    read(resolveInside(ctx.remoteSecretsRoot, relativePath)),
+      ? readOptional(resolveInside(ctx.project.localPath, relativePath))
+      : Promise.resolve(null),
+    store.read(relativePath),
   ]);
-  return { localContent, remoteContent };
+  return {
+    localContent: local?.data.toString('utf-8') ?? '',
+    remoteContent: remote?.data.toString('utf-8') ?? '',
+  };
 }
 
 /** Sync one tracked file in the given direction, with optional per-key conflict choices. */
@@ -234,8 +256,7 @@ export async function syncProjectFile(
   resolutions?: Record<string, SecretResolution>,
 ): Promise<FileSyncResult> {
   const ctx = await getProjectContext(projectId);
-  await assertShareReachable(ctx.config);
-  return syncFile(ctx, relativePath, direction, resolutions);
+  return syncFile(ctx, await openStore(ctx), relativePath, direction, resolutions);
 }
 
 /** Sync every tracked file, collecting conflicts and per-file errors instead of stopping at the first. */
@@ -244,11 +265,11 @@ export async function syncAllFiles(
   direction: SyncDirection,
 ): Promise<SyncAllResult> {
   const ctx = await getProjectContext(projectId);
-  await assertShareReachable(ctx.config);
-  const paths = await listTrackedFiles(ctx);
+  const store = await openStore(ctx);
+  const paths = await listTrackedFiles(ctx, store);
   const results = await Promise.all(
     paths.map((p) =>
-      syncFile(ctx, p, direction).catch((err): FileSyncResult => ({
+      syncFile(ctx, store, p, direction).catch((err): FileSyncResult => ({
         success: false,
         error: errorMessage(err),
       })),
@@ -290,6 +311,14 @@ export async function trackSecretFile(
     throw new Error(`Invalid secret file path: "${relativePath}"`);
   }
 
+  // An offline share is fine (the file shows as local-only and can be pushed later). A locked one is
+  // reported before anything changes locally.
+  const shareReachable = await assertShareReachable(ctx.config).then(
+    () => true,
+    () => false,
+  );
+  const store = shareReachable ? await openStore(ctx) : null;
+
   // 1. If local path exists, ensure the file and .hangar.json manifest are updated
   if (ctx.project.localPath && fs.existsSync(ctx.project.localPath)) {
     const fullLocalPath = resolveInside(ctx.project.localPath, cleanPath);
@@ -318,23 +347,16 @@ export async function trackSecretFile(
     }
   }
 
-  // 2. Seed the file on the share. An offline share is fine (the file shows as local-only and can be
-  // pushed later); any other failure (permissions, a corrupt project.json) is reported.
-  const shareReachable = await assertShareReachable(ctx.config).then(
-    () => true,
-    () => false,
-  );
-  if (shareReachable) {
-    const serverFile = resolveInside(ctx.remoteSecretsRoot, cleanPath);
-    const existingServer = await readOptional(serverFile);
+  // 2. Seed the file on the share. Any failure (permissions, a corrupt project.json) is reported.
+  if (store) {
+    const existingServer = await store.read(cleanPath);
     if (!existingServer) {
       let contentToWrite = initialContent ?? '';
       if (ctx.project.localPath) {
         const local = await readOptional(resolveInside(ctx.project.localPath, cleanPath));
         if (local) contentToWrite = local.data.toString('utf-8');
       }
-      await fs.promises.mkdir(path.dirname(serverFile), { recursive: true });
-      await writeFileAtomic(serverFile, Buffer.from(contentToWrite, 'utf-8'));
+      await store.write(cleanPath, Buffer.from(contentToWrite, 'utf-8'));
     }
 
     await updateJsonFile<Record<string, unknown>>(

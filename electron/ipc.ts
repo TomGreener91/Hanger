@@ -6,13 +6,28 @@ import type {
   AppConfig,
   ConflictResolution,
   GitStatus,
+  MasterSecret,
   ProjectLink,
   ProjectManifest,
   ProjectScript,
   SecretResolution,
+  ShareSecret,
   SyncDirection,
 } from '../src/types';
 import { getCloseBehavior, isCloseBehavior, setCloseBehavior } from './lib/closeBehavior';
+import {
+  acknowledgePlain,
+  changePassphrase,
+  type ChangeProgress,
+  disableEncryption,
+  enableEncryption,
+  encryptPlainFolders,
+  getEncryptionStatus,
+  replaceMasterKey,
+  resumeChange,
+  rotateKey,
+  unlockShare,
+} from './lib/encryptionAdmin';
 import {
   openExternalSafe,
   readJson,
@@ -39,6 +54,7 @@ import {
 } from './lib/secretsSync';
 import { getFloorplanInfo, openFloorplan } from './lib/floorplan';
 import { getLinks, saveLinks, syncPortal } from './lib/hubLinks';
+import { MASTER_KEY_FILE, writeMasterKeyFile } from './lib/masterKeyFile';
 import { runScript, stopScript } from './lib/scriptRunner';
 import {
   checkForUpdate,
@@ -79,6 +95,31 @@ function optionalResolutions(value: unknown): Record<string, SecretResolution> |
     if (choice !== 'local' && choice !== 'remote') throw new Error('Invalid conflict choice');
   }
   return choices as Record<string, SecretResolution>;
+}
+
+/** A passphrase or a master key, never both, rebuilt so nothing else travels with it. */
+function requireSecret(value: unknown): ShareSecret {
+  const { passphrase, masterKey } = requireObject<Record<string, unknown>>(value, 'secret');
+  if ((passphrase === undefined) === (masterKey === undefined)) {
+    throw new Error('Invalid secret');
+  }
+  return passphrase === undefined
+    ? { masterKey: requireString(masterKey, 'master key') }
+    : { passphrase: requireString(passphrase, 'passphrase') };
+}
+
+/** For replacing either key, which locks others out of the share: the passphrase is not enough. */
+function requireMasterSecret(value: unknown): MasterSecret {
+  const secret = requireSecret(value);
+  if (!('masterKey' in secret)) throw new Error('This needs the master key, not the passphrase');
+  return secret;
+}
+
+/** The share from saved settings; the renderer never chooses which folder gets encrypted. */
+async function requireShareRoot(): Promise<string> {
+  const config = await loadConfigCached();
+  await assertShareReachable(config);
+  return config.globalNetworkRoot;
 }
 
 /** A folder that is some registered project's local clone. */
@@ -300,6 +341,74 @@ function handleWrite(
   ipcMain.handle(channel, (event, ...args: unknown[]) => guardWrite(() => handler(event, ...args)));
 }
 
+/** Ask where to keep a new master key and save it there; false when the user cancels. */
+async function saveMasterKey(
+  win: BrowserWindow | null,
+  shareRoot: string,
+  privateKey: string,
+): Promise<boolean> {
+  if (!win) return false;
+  const { canceled, filePath } = await dialog.showSaveDialog(win, {
+    title: 'Save the master key file',
+    defaultPath: MASTER_KEY_FILE,
+    filters: [{ name: 'Master key', extensions: ['pem'] }],
+  });
+  if (canceled || !filePath) return false;
+  await writeMasterKeyFile(shareRoot, filePath, privateKey);
+  return true;
+}
+
+/** Register the handlers that read and change the share's encryption. */
+function registerEncryptionHandlers(
+  getWindow: () => BrowserWindow | null,
+  send: (channel: string, payload: unknown) => void,
+): void {
+  /** Pass a change's progress on to the window. */
+  const report = (progress: ChangeProgress) => send('encryption:progress', progress);
+
+  ipcMain.handle('encryption:get-status', async () =>
+    getEncryptionStatus(await requireShareRoot()),
+  );
+  handleWrite('encryption:enable', async (_, passphrase: unknown) => {
+    const next = requireString(passphrase, 'passphrase');
+    const root = await requireShareRoot();
+    return enableEncryption(root, next, (pem) => saveMasterKey(getWindow(), root, pem), report);
+  });
+  handleWrite('encryption:disable', async (_, secret: unknown) => {
+    const current = requireSecret(secret);
+    return disableEncryption(await requireShareRoot(), current, report);
+  });
+  handleWrite('encryption:resume', async (_, secret: unknown) => {
+    const current = requireSecret(secret);
+    return resumeChange(await requireShareRoot(), current, report);
+  });
+  handleWrite('encryption:rotate-key', async (_, secret: unknown, passphrase: unknown) => {
+    const current = requireMasterSecret(secret);
+    const next = requireString(passphrase, 'new passphrase');
+    return rotateKey(await requireShareRoot(), current, next, report);
+  });
+  handleWrite('encryption:replace-master-key', async (_, secret: unknown) => {
+    const current = requireMasterSecret(secret);
+    const root = await requireShareRoot();
+    return replaceMasterKey(root, current, (pem) => saveMasterKey(getWindow(), root, pem));
+  });
+  handleWrite('encryption:encrypt-plain-folders', async () =>
+    encryptPlainFolders(await requireShareRoot(), report),
+  );
+  handleWrite('encryption:change-passphrase', async (_, secret: unknown, passphrase: unknown) => {
+    const current = requireSecret(secret);
+    const next = requireString(passphrase, 'new passphrase');
+    await changePassphrase(await requireShareRoot(), current, next);
+  });
+  handleWrite('encryption:unlock', async (_, secret: unknown) => {
+    const current = requireSecret(secret);
+    await unlockShare(await requireShareRoot(), current);
+  });
+  handleWrite('encryption:acknowledge-plain', async () =>
+    acknowledgePlain(await requireShareRoot()),
+  );
+}
+
 /** Register every renderer → main IPC handler. */
 export function registerIpcHandlers(getWindow: () => BrowserWindow | null): void {
   const send = (channel: string, payload: unknown) => {
@@ -307,6 +416,7 @@ export function registerIpcHandlers(getWindow: () => BrowserWindow | null): void
     if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
   };
 
+  registerEncryptionHandlers(getWindow, send);
   initUpdater((state) => send('update:state', state));
   ipcMain.handle('update:get-state', () => getUpdateState());
   ipcMain.handle('update:check', () => checkForUpdate());

@@ -1,30 +1,44 @@
 import type { Api, ScriptExitEvent, ScriptOutputEvent } from '../../electron/preload';
 import type {
   AppConfig,
+  ChangeProgress,
+  ChangeResult,
   CloseBehavior,
   ConflictResolution,
   DiffResult,
+  EncryptionStatus,
   FileSyncResult,
   FloorplanInfo,
   GitStatus,
   LinkSyncResult,
+  MasterSecret,
   ProjectLink,
   ProjectManifest,
   ProjectScanResult,
   ProjectScript,
   SaveConfigResult,
   SecretResolution,
+  ShareSecret,
   SyncAllResult,
   SyncDirection,
   UpdateState,
 } from '@/types';
 import { logger } from '@/utils/logger';
 import {
+  mockAcknowledgePlainShare,
+  mockEnableEncryption,
+  mockEncryptionChange,
+  mockGetEncryptionStatus,
   mockGitFetch,
   mockGitStatus,
+  mockOnEncryptionProgress,
+  mockReplaceMasterKey,
+  mockResumeEncryption,
+  mockShareWarning,
   mockState,
   mockSyncFile,
   mockTrackSecretFile,
+  mockUnlockShare,
   refreshMockStatus,
   seedMockPreferences,
 } from './mockPortal.service';
@@ -76,16 +90,18 @@ export const portalService = {
   },
 
   /** Sync status of every tracked file in a project. */
-  scanProject(projectId: string): Promise<ProjectScanResult> {
+  async scanProject(projectId: string): Promise<ProjectScanResult> {
     if (ipc) return ipc.scanProject(projectId);
     const project = mockState.config.projects.find((p) => p.id === projectId);
+    const shareWarning = mockShareWarning(project?.remoteFolder ?? projectId);
     (mockState.files[projectId] ?? []).forEach(refreshMockStatus);
-    return Promise.resolve({
+    return {
       projectId,
       localRoot: project?.localPath ?? `C:\\projects\\${projectId}`,
       remoteRoot: `${mockState.config.globalNetworkRoot}\\${project?.remoteFolder ?? projectId}\\secrets`,
       files: plain(mockState.files[projectId] ?? []),
-    });
+      shareWarning,
+    };
   },
 
   /** Local and server content of one tracked file. */
@@ -321,6 +337,68 @@ export const portalService = {
     logger.info('[Mock] Delete remote project:', projectId);
     mockState.config.projects = mockState.config.projects.filter((p) => p.id !== projectId);
     return Promise.resolve(true);
+  },
+
+  /** Whether the share is encrypted, and what this PC must do before using it. */
+  getEncryptionStatus(): Promise<EncryptionStatus> {
+    return ipc ? ipc.getEncryptionStatus() : mockGetEncryptionStatus();
+  },
+
+  /**
+   * Encrypt every project on the share. Asks where to save a master key file if the share never had
+   * one; null when that is cancelled.
+   */
+  enableEncryption(passphrase: string): Promise<ChangeResult | null> {
+    return ipc ? ipc.enableEncryption(passphrase) : mockEnableEncryption();
+  },
+
+  /** Put every project's secrets back as plain text. */
+  disableEncryption(secret: ShareSecret): Promise<ChangeResult> {
+    if (ipc) return ipc.disableEncryption(plain(secret));
+    return mockEncryptionChange('disabling', secret);
+  },
+
+  /** Finish a change that stopped partway. */
+  resumeEncryption(secret: ShareSecret): Promise<ChangeResult> {
+    if (ipc) return ipc.resumeEncryption(plain(secret));
+    return mockResumeEncryption(secret);
+  },
+
+  /** Replace the key and passphrase, and encrypt every file again. */
+  rotateEncryptionKey(secret: MasterSecret, next: string): Promise<ChangeResult> {
+    if (ipc) return ipc.rotateEncryptionKey(plain(secret), next);
+    return mockEncryptionChange('rotating', secret);
+  },
+
+  /** Save a new master key file and stop the current one working; false when saving is cancelled. */
+  replaceMasterKey(secret: MasterSecret): Promise<boolean> {
+    return ipc ? ipc.replaceMasterKey(plain(secret)) : mockReplaceMasterKey(secret);
+  },
+
+  /** Encrypt the folders older versions wrote as plain text. */
+  encryptPlainFolders(): Promise<ChangeResult> {
+    if (ipc) return ipc.encryptPlainFolders();
+    return mockEncryptionChange('on');
+  },
+
+  /** Give the share a new passphrase without touching any file. */
+  changePassphrase(secret: ShareSecret, next: string): Promise<void> {
+    return ipc ? ipc.changePassphrase(plain(secret), next) : mockUnlockShare(secret);
+  },
+
+  /** Check a passphrase or master key and remember the share's key on this PC. */
+  unlockShare(secret: ShareSecret): Promise<void> {
+    return ipc ? ipc.unlockShare(plain(secret)) : mockUnlockShare(secret);
+  },
+
+  /** Accept that encryption was turned off, so this PC may write plain text again. */
+  acknowledgePlainShare(): Promise<void> {
+    return ipc ? ipc.acknowledgePlainShare() : Promise.resolve(mockAcknowledgePlainShare());
+  },
+
+  /** Subscribe to the progress of an encryption change; returns an unsubscribe function. */
+  onEncryptionProgress(callback: (progress: ChangeProgress) => void): () => void {
+    return ipc ? ipc.onEncryptionProgress(callback) : mockOnEncryptionProgress(callback);
   },
 
   /** Where the app update flow currently is (checked, downloading, ready to restart...). */

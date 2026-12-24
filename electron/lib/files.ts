@@ -14,36 +14,64 @@ export const errorMessage = (err: unknown): string =>
 export const isMissing = (err: unknown): boolean =>
   (err as NodeJS.ErrnoException | undefined)?.code === 'ENOENT';
 
+/** True when a filesystem error means this user isn't allowed to look. */
+export const isRefused = (err: unknown): boolean =>
+  ['EPERM', 'EACCES'].includes((err as NodeJS.ErrnoException | undefined)?.code ?? '');
+
 const RETRYABLE_RENAME_CODES = new Set(['EPERM', 'EBUSY', 'EACCES']);
 const RENAME_BACKOFF_MS = [50, 100, 200, 400];
 
-const isRetryableRename = (err: unknown): boolean =>
+/** True for errors that a lock on the target causes, or a share that denies renaming over a file. */
+export const isRetryableRename = (err: unknown): boolean =>
   RETRYABLE_RENAME_CODES.has((err as NodeJS.ErrnoException | undefined)?.code ?? '');
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** Rename `tmp` over `file`, retrying transient Windows/SMB lock errors before falling back to an in-place write. */
-async function replaceFile(tmp: string, file: string, data: string | Buffer): Promise<void> {
+/** Throws when a file must not be replaced after all; run right before each attempt to do so. */
+type BeforeReplace = () => Promise<void>;
+
+/** Rename a file, waiting out the brief locks antivirus and SMB put on new files. */
+export async function renameWithRetry(
+  from: string,
+  to: string,
+  beforeReplace?: BeforeReplace,
+): Promise<void> {
   for (let attempt = 0; ; attempt++) {
+    await beforeReplace?.();
     try {
-      await fsp.rename(tmp, file);
+      await fsp.rename(from, to);
       return;
     } catch (err) {
-      if (!isRetryableRename(err)) throw err;
-      if (attempt < RENAME_BACKOFF_MS.length) {
-        await sleep(RENAME_BACKOFF_MS[attempt]);
-        continue;
-      }
-      // Some Windows SMB shares deny rename-over-existing while AV/oplocks or share permissions hold the target;
-      // fall back to writing directly so we don't fail when the file is actually writable.
-      await fsp.writeFile(file, data);
-      return;
+      if (!isRetryableRename(err) || attempt >= RENAME_BACKOFF_MS.length) throw err;
+      await sleep(RENAME_BACKOFF_MS[attempt]);
     }
   }
 }
 
+/** Rename `tmp` over `file`, retrying transient Windows/SMB lock errors before falling back to an in-place write. */
+async function replaceFile(
+  tmp: string,
+  file: string,
+  data: string | Buffer,
+  beforeReplace?: BeforeReplace,
+): Promise<void> {
+  try {
+    await renameWithRetry(tmp, file, beforeReplace);
+  } catch (err) {
+    if (!isRetryableRename(err)) throw err;
+    // Some Windows SMB shares deny rename-over-existing while AV/oplocks or share permissions hold the target;
+    // fall back to writing directly so we don't fail when the file is actually writable.
+    await beforeReplace?.();
+    await fsp.writeFile(file, data);
+  }
+}
+
 /** Write via temp file + rename so a crash or a dropped share never leaves a truncated file. */
-export async function writeFileAtomic(file: string, data: string | Buffer): Promise<void> {
+export async function writeFileAtomic(
+  file: string,
+  data: string | Buffer,
+  beforeReplace?: BeforeReplace,
+): Promise<void> {
   await fsp.mkdir(path.dirname(file), { recursive: true });
   // `.~` prefix keeps tracked patterns like `.env*` from ever matching the temp file
   const tmp = path.join(
@@ -52,7 +80,7 @@ export async function writeFileAtomic(file: string, data: string | Buffer): Prom
   );
   try {
     await fsp.writeFile(tmp, data);
-    await replaceFile(tmp, file, data);
+    await replaceFile(tmp, file, data, beforeReplace);
   } finally {
     await fsp.rm(tmp, { force: true }).catch(() => undefined);
   }

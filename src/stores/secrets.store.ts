@@ -2,7 +2,11 @@ import { ref } from 'vue';
 import { defineStore } from 'pinia';
 import type { FileSyncItem, SecretConflict, SecretResolution, SyncDirection } from '@/types';
 import { portalService } from '@/services/portal.service';
-import { useNoticeStore } from './notice.store';
+import { summariseFailures } from '@/utils/friendlyError';
+import { logger } from '@/utils/logger';
+import { isLockMessage } from '@/utils/shareLock';
+import { useEncryptionStore } from './encryption.store';
+import { readableMessage, useNoticeStore } from './notice.store';
 import { useProjectStatusStore } from './projectStatus.store';
 
 export interface OpenDiff {
@@ -17,6 +21,8 @@ export interface OpenDiff {
 export const useSecretsStore = defineStore('secrets', () => {
   const projectId = ref<string | null>(null);
   const files = ref<FileSyncItem[]>([]);
+  /** Something on the share needs attention for this project, though its files could be read. */
+  const shareWarning = ref('');
   const isLoading = ref(false);
   const isSyncing = ref(false);
   const diff = ref<OpenDiff | null>(null);
@@ -29,15 +35,29 @@ export const useSecretsStore = defineStore('secrets', () => {
     if (targetProjectId !== projectId.value) {
       projectId.value = targetProjectId;
       files.value = [];
+      shareWarning.value = '';
     }
     isLoading.value = true;
     try {
       const res = await portalService.scanProject(targetProjectId);
       // Ignore a slow scan that finishes after the user switched projects
-      if (targetProjectId === projectId.value) files.value = res.files;
+      if (targetProjectId === projectId.value) {
+        files.value = res.files;
+        // The cards show these in plain words, so the detail is kept here
+        for (const file of res.files) if (file.error) logger.warn(file.relativePath, file.error);
+        shareWarning.value = res.shareWarning ?? '';
+      }
       useProjectStatusStore().recordScan(targetProjectId, res.files);
+      // It could be read after all, so a warning that says otherwise is out of date
+      if (useEncryptionStore().isLocked) void useEncryptionStore().refresh();
     } catch (err) {
-      useNoticeStore().showError(err, 'Could not scan project files');
+      if (targetProjectId === projectId.value) shareWarning.value = '';
+      const encryptionStore = useEncryptionStore();
+      await encryptionStore.refresh();
+      // The Secrets tab and Settings explain a locked share themselves, with what to do about it
+      if (!encryptionStore.isLocked || !isLockMessage(readableMessage(err))) {
+        useNoticeStore().showError(err, 'Could not scan project files');
+      }
     } finally {
       isLoading.value = false;
     }
@@ -111,7 +131,11 @@ export const useSecretsStore = defineStore('secrets', () => {
       const res = await portalService.syncAll(projectId.value, direction);
       await refresh();
       if (res.errors.length) {
-        notice.showError(res.errors.map((e) => `${e.path}: ${e.error}`).join('; '), 'Sync All');
+        logger.error('Sync All', res.errors);
+        notice.showError(
+          summariseFailures(res.errors.map((e) => ({ name: e.path, error: e.error }))),
+          'Sync All',
+        );
       }
       const [first, ...rest] = res.conflicts;
       if (first) {
@@ -129,6 +153,7 @@ export const useSecretsStore = defineStore('secrets', () => {
   return {
     projectId,
     files,
+    shareWarning,
     isLoading,
     isSyncing,
     diff,
