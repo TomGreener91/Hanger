@@ -484,6 +484,8 @@ export async function saveConfig(input: AppConfig): Promise<SaveConfigResult> {
   const unchangedLinks = new Set(previous.filter((p) => p.localPath?.trim()).map(localLinkKey));
   for (const project of config.projects) {
     if (!project.localPath?.trim()) continue;
+    // A project listed from the share carries this until it gets a folder (clone, link)
+    project.isRemoteOnly = false;
     // Only a new or re-pointed folder needs the git check, so one moved repo can't block every save
     if (!unchangedLinks.has(localLinkKey(project))) {
       await validateProjectLocalPath(config, project);

@@ -141,6 +141,13 @@ describe('saveConfig', () => {
     expect(await fs.promises.readdir(sb.remote(''))).toEqual([]);
   });
 
+  it('stops calling a project remote-only once it has a local folder', async () => {
+    // What the clone dialog saves: the share's entry plus the folder it cloned into
+    const saved = await registerProject(sb, { isRemoteOnly: true });
+
+    expect(saved.projects[0].isRemoteOnly).toBe(false);
+  });
+
   it('does not rewrite an unchanged project.json on every save', async () => {
     await registerProject(sb);
     const before = await fs.promises.stat(projectJsonFile());
