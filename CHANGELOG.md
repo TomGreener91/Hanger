@@ -1,3 +1,10 @@
+# [1.6.0](https://github.com/TomGreener91/Hanger/compare/v1.5.1...v1.6.0) (2026-12-24)
+
+
+### Features
+
+* optional encryption of secrets on the share ([49e09b2](https://github.com/TomGreener91/Hanger/commit/49e09b2708ccec10c985e355f9a86a810e943fe3))
+
 ## [1.5.1](https://github.com/TomGreener91/Hanger/compare/v1.5.0...v1.5.1) (2026-12-23)
 
 
