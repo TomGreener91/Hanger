@@ -50,6 +50,7 @@ export const ACTION_TEXT: Record<EncryptionAction, ActionText> = {
   disable: {
     title: 'Turn Off Encryption',
     points: [
+      'Needs the recovery key, so only whoever holds it can do this.',
       "Saves every project's secrets and their history on the share as plain text, for the whole team.",
       'Other PCs ask for confirmation before they save to the share again.',
       NO_CANCEL,
@@ -59,7 +60,10 @@ export const ACTION_TEXT: Record<EncryptionAction, ActionText> = {
   },
   'change-passphrase': {
     title: 'Change Passphrase',
-    points: CHANGE_PASSPHRASE_POINTS,
+    points: [
+      'Needs the recovery key, so only whoever holds it can do this.',
+      ...CHANGE_PASSPHRASE_POINTS,
+    ],
     confirm: 'Change Passphrase',
     done: 'Passphrase changed. Share the new one with your team.',
   },
@@ -75,6 +79,7 @@ export const ACTION_TEXT: Record<EncryptionAction, ActionText> = {
   rotate: {
     title: 'Replace Key',
     points: [
+      'Needs the recovery key, so only whoever holds it can do this.',
       'Encrypts every secret again with a new key, passphrase and recovery key, for the whole team.',
       'The old passphrase and recovery key stop opening the files on the share.',
       'Anyone who had access may have kept copies, so change the secrets themselves too.',

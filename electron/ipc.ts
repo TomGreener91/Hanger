@@ -106,6 +106,14 @@ function requireSecret(value: unknown): ShareSecret {
     : { passphrase: requireString(passphrase, 'passphrase') };
 }
 
+/** For changes that can lock the team out or expose the secrets: the passphrase is not enough. */
+function requireRecoverySecret(value: unknown): ShareSecret {
+  const secret = requireSecret(value);
+  if (!('recoveryKey' in secret))
+    throw new Error('This needs the recovery key, not the passphrase');
+  return secret;
+}
+
 /** The share from saved settings; the renderer never chooses which folder gets encrypted. */
 async function requireShareRoot(): Promise<string> {
   const config = await loadConfigCached();
@@ -347,7 +355,7 @@ function registerEncryptionHandlers(send: (channel: string, payload: unknown) =>
     return enableEncryption(await requireShareRoot(), next, recovery, report);
   });
   handleWrite('encryption:disable', async (_, secret: unknown) => {
-    const current = requireSecret(secret);
+    const current = requireRecoverySecret(secret);
     return disableEncryption(await requireShareRoot(), current, report);
   });
   handleWrite('encryption:resume', async (_, secret: unknown) => {
@@ -357,7 +365,7 @@ function registerEncryptionHandlers(send: (channel: string, payload: unknown) =>
   handleWrite(
     'encryption:rotate-key',
     async (_, secret: unknown, passphrase: unknown, recoveryKey: unknown) => {
-      const current = requireSecret(secret);
+      const current = requireRecoverySecret(secret);
       const next = requireString(passphrase, 'new passphrase');
       const recovery = requireString(recoveryKey, 'recovery key');
       return rotateKey(await requireShareRoot(), current, next, recovery, report);
@@ -367,7 +375,7 @@ function registerEncryptionHandlers(send: (channel: string, payload: unknown) =>
     encryptPlainFolders(await requireShareRoot(), report),
   );
   handleWrite('encryption:change-passphrase', async (_, secret: unknown, passphrase: unknown) => {
-    const current = requireSecret(secret);
+    const current = requireRecoverySecret(secret);
     const next = requireString(passphrase, 'new passphrase');
     await changePassphrase(await requireShareRoot(), current, next);
   });

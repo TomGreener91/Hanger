@@ -170,6 +170,7 @@ describe('share encryption', () => {
   const PASSPHRASE = 'correct horse battery';
   const NEXT = 'another long passphrase';
   const secret = { passphrase: PASSPHRASE };
+  const recovery = { recoveryKey: 'K' };
   const newRecoveryKey = () => invoke('encryption:new-recovery-key') as Promise<string>;
   const status = () => invoke('encryption:get-status');
 
@@ -197,9 +198,13 @@ describe('share encryption', () => {
     ['encryption:disable', [{ passphrase: PASSPHRASE, recoveryKey: 'K' }], /Invalid secret/],
     ['encryption:resume', [[PASSPHRASE]], /Invalid secret/],
     ['encryption:rotate-key', [{}, NEXT, 'K'], /Invalid secret/],
-    ['encryption:rotate-key', [secret, 42, 'K'], /Invalid new passphrase/],
-    ['encryption:rotate-key', [secret, NEXT, undefined], /Invalid recovery key/],
-    ['encryption:change-passphrase', [secret, { not: 'text' }], /Invalid new passphrase/],
+    ['encryption:rotate-key', [recovery, 42, 'K'], /Invalid new passphrase/],
+    ['encryption:rotate-key', [recovery, NEXT, undefined], /Invalid recovery key/],
+    ['encryption:change-passphrase', [recovery, { not: 'text' }], /Invalid new passphrase/],
+    // Only whoever holds the recovery key may change the key, the passphrase or turn it off
+    ['encryption:disable', [secret], /needs the recovery key/],
+    ['encryption:rotate-key', [secret, NEXT, 'K'], /needs the recovery key/],
+    ['encryption:change-passphrase', [secret, NEXT], /needs the recovery key/],
   ] as const)('%s rejects bad arguments %j', async (channel, args, error) => {
     await registerProject(sb);
     await expect(invoke(channel, ...args)).rejects.toThrow(error);
@@ -208,11 +213,11 @@ describe('share encryption', () => {
   it.each([
     ['encryption:get-status', []],
     ['encryption:enable', [PASSPHRASE, 'K']],
-    ['encryption:disable', [secret]],
+    ['encryption:disable', [recovery]],
     ['encryption:resume', [secret]],
-    ['encryption:rotate-key', [secret, NEXT, 'K']],
+    ['encryption:rotate-key', [recovery, NEXT, 'K']],
     ['encryption:encrypt-plain-folders', []],
-    ['encryption:change-passphrase', [secret, NEXT]],
+    ['encryption:change-passphrase', [recovery, NEXT]],
     ['encryption:unlock', [secret]],
     ['encryption:acknowledge-plain', []],
   ] as const)('%s refuses to run without a share folder', async (channel, args) => {
@@ -286,15 +291,17 @@ describe('share encryption', () => {
   });
 
   it('changes the passphrase, replaces the key and turns off', async () => {
-    await enable();
-    await invoke('encryption:change-passphrase', secret, NEXT);
+    const recoveryKey = await enable();
+    await invoke('encryption:change-passphrase', { recoveryKey }, NEXT);
     await expect(invoke('encryption:unlock', secret)).rejects.toThrow(/^Wrong passphrase$/);
 
-    const recoveryKey = await newRecoveryKey();
+    const replacement = await newRecoveryKey();
     await expect(
-      invoke('encryption:rotate-key', { passphrase: NEXT }, PASSPHRASE, recoveryKey),
+      invoke('encryption:rotate-key', { recoveryKey }, PASSPHRASE, replacement),
     ).resolves.toMatchObject({ success: true });
-    await expect(invoke('encryption:disable', secret)).resolves.toMatchObject({ success: true });
+    await expect(invoke('encryption:disable', { recoveryKey: replacement })).resolves.toMatchObject(
+      { success: true },
+    );
 
     await expect(status()).resolves.toEqual({ state: 'off', blocked: null, plainFolders: [] });
     expect(await readText(sb.remote('.env'))).toBe('A=1\n');

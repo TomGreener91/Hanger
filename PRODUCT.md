@@ -39,7 +39,7 @@ Success means secrets never travel over chat, a new machine or teammate is set u
 - **Hub:** launch WebStorm, terminal, Explorer and the share folder; git branch and working-tree status; team bookmarks synced through `portal.json` with three-way conflict resolution.
 - **Scripts:** run the repo's npm scripts with a live ANSI console. Tools load their own `.env` files; Hangar injects nothing.
 - **Docs:** render the repo's README.
-- **Encryption (optional, off by default):** a team can encrypt its share's secrets and history with a shared passphrase and recovery key, change either, replace the key, or turn it off.
+- **Encryption (optional, off by default):** a team can encrypt its share's secrets and history with a shared passphrase and recovery key, change either, replace the key, or turn it off (the last three with the recovery key only).
 - **Security constraints:** README HTML, manifests and package scripts come from repositories and are treated as untrusted. Strict CSP, no in-window navigation, isolated preload API, and every path confined to the project folder or share root.
 - **Undecided:** retention policy for `.history` backups on the share; auto-update.
 

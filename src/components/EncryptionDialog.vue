@@ -31,10 +31,7 @@
           </ul>
 
           <template v-if="needsCurrent">
-            <fieldset
-              v-if="action !== 'reset-passphrase'"
-              class="flex flex-wrap items-center gap-x-4 gap-y-2"
-            >
+            <fieldset v-if="!needsRecoveryKey" class="flex flex-wrap items-center gap-x-4 gap-y-2">
               <legend class="text-text-main mb-1.5 text-xs font-medium">Confirm with</legend>
               <label
                 v-for="option in SECRET_KINDS"
@@ -116,8 +113,8 @@
         <h3 tabindex="-1" data-step class="focus:outline-none">Save the recovery key</h3>
         <p class="leading-relaxed">
           Keep this in your team's password manager. It is the only way in if the passphrase is
-          forgotten, and Hangar can't show it again. If you lose both, nobody can read the encrypted
-          secrets.
+          forgotten, is needed to change or turn off encryption, and Hangar can't show it again. If
+          you lose both, nobody can read the encrypted secrets.
         </p>
         <p v-if="action === 'rotate'" class="text-warning leading-relaxed">
           Save it as a new entry. Keep the current key until this finishes.
@@ -299,6 +296,10 @@
   const needsNew = ['enable', 'rotate', 'change-passphrase', 'reset-passphrase'].includes(action);
   const needsCurrent = !['enable', 'encrypt-plain', 'acknowledge'].includes(action);
   const makesRecoveryKey = action === 'enable' || action === 'rotate';
+  // Changing or removing the key is for whoever holds the recovery key, not everyone with the passphrase
+  const needsRecoveryKey = ['rotate', 'change-passphrase', 'reset-passphrase', 'disable'].includes(
+    action,
+  );
 
   // As they were on opening, since the status behind the dialog moves on
   const stateBefore = store.status?.state;
@@ -307,7 +308,7 @@
   const step = ref<Step>('form');
   const isBusy = ref(false);
   const secretKind = ref<'passphrase' | 'recoveryKey'>(
-    action === 'reset-passphrase' ? 'recoveryKey' : 'passphrase',
+    needsRecoveryKey ? 'recoveryKey' : 'passphrase',
   );
   const current = ref('');
   const next = ref('');
@@ -358,7 +359,9 @@
   });
 
   const currentLabel = computed(() => {
-    if (secretKind.value === 'recoveryKey') return 'Recovery key';
+    if (secretKind.value === 'recoveryKey') {
+      return action === 'rotate' ? 'Current recovery key' : 'Recovery key';
+    }
     return action === 'unlock' || action === 'resume' ? 'Team passphrase' : 'Current passphrase';
   });
   const currentHint = computed(() =>
@@ -399,12 +402,6 @@
       const chosen = normalisePassphrase(next.value);
       if ([...chosen].length < MIN_PASSPHRASE_LENGTH) {
         found.next = `Use at least ${MIN_PASSPHRASE_LENGTH} characters.`;
-      } else if (
-        needsCurrent &&
-        secretKind.value === 'passphrase' &&
-        chosen === normalisePassphrase(current.value)
-      ) {
-        found.next = 'Choose a passphrase that is different from the current one.';
       }
       if (chosen !== normalisePassphrase(repeat.value)) {
         found.repeat = "The passphrases don't match.";

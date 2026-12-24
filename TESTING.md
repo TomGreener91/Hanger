@@ -119,9 +119,9 @@ Start from a sandbox where both teammates have synced Billing API (sections 1 an
    fc.exe "$box\decrypted\.env" "$box\alice\repos\billing-api\.env"
    ```
 
-4. **Change passphrase.** Alice: **Change Passphrase**. Bob is asked to **Unlock** again: the old passphrase is refused and the new one works. Before unlocking, Bob can instead use **Forgot Passphrase** with the recovery key to set another; then Alice's **Settings** asks her to **Unlock** with Bob's new one.
-5. **Replace key.** If Bob set a new passphrase in step 4, Alice unlocks with it first, as **Replace Key** is only offered once her PC is unlocked. Alice: **Replace Key**, with a new passphrase and recovery key. Bob unlocks with the new passphrase. In the script, the new passphrase decrypts everything and the previous one reports each file as using a key it does not open (use a new output folder each time).
-6. **Turn off.** Alice: **Turn Off**, tick the acknowledgement, **Turn Off Encryption**. Expect `secrets\` to be a folder again and `vault\` gone. Bob's **Settings** offers **Continue Without Encryption**; until then he can't push.
+4. **Change passphrase.** Alice: **Change Passphrase**, confirming with the recovery key (the passphrase is not accepted here, or for **Replace Key** and **Turn Off**). Bob is asked to **Unlock** again: the old passphrase is refused and the new one works. Before unlocking, Bob can instead use **Forgot Passphrase** with the recovery key to set another; then Alice's **Settings** asks her to **Unlock** with Bob's new one.
+5. **Replace key.** If Bob set a new passphrase in step 4, Alice unlocks with it first, as **Replace Key** is only offered once her PC is unlocked. Alice: **Replace Key**, with the current recovery key, then a new passphrase and recovery key. Bob unlocks with the new passphrase. In the script, the new passphrase decrypts everything and the previous one reports each file as using a key it does not open (use a new output folder each time).
+6. **Turn off.** Alice: **Turn Off**, enter the recovery key, tick the acknowledgement, **Turn Off Encryption**. Expect `secrets\` to be a folder again and `vault\` gone. Bob's **Settings** offers **Continue Without Encryption**; until then he can't push.
 
 ### Required before release
 

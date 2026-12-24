@@ -62,7 +62,7 @@ The share root is per machine and never in git: set it in **Settings** (sidebar)
 
 ## Encryption
 
-Optional and off by default. A team turns it on in **Settings → Encryption** for its whole share: one team passphrase, entered once per PC, and a recovery key to keep in the team's password manager. The same section changes the passphrase, replaces the key and turns encryption off.
+Optional and off by default. A team turns it on in **Settings → Encryption** for its whole share: one team passphrase, entered once per PC, and a recovery key to keep in the team's password manager. The same section changes the passphrase, replaces the key and turns encryption off; those three need the recovery key, so keep it with whoever should be able to do them. The passphrase only unlocks. This stops mistakes in the app, not someone editing files on the share: share permissions do that.
 
 | Encryption | Secrets              | History                       |
 | ---------- | -------------------- | ----------------------------- |

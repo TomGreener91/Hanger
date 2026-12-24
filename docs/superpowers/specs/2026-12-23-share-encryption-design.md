@@ -86,7 +86,7 @@ If it stops partway, any PC with the passphrase can resume it. Files already don
 
 ## Turning it off
 
-Needs the passphrase or recovery key. The same steps run in reverse, ending with state `off`. The key file stays, so "turned off on purpose" differs from "key file deleted". Turning it on again creates a new data key, passphrase and recovery key.
+Needs the recovery key. The same steps run in reverse, ending with state `off`. The key file stays, so "turned off on purpose" differs from "key file deleted". Turning it on again creates a new data key, passphrase and recovery key.
 
 ## Changing the passphrase or key
 
@@ -98,6 +98,8 @@ Needs the passphrase or recovery key. The same steps run in reverse, ending with
 Both keys stay in the key file until re-encryption finishes. Other PCs see the new passphrase version and ask for it before reading or writing. For a routine change this prompt is a prompt only: those PCs already hold the data key.
 
 A forgotten passphrase is reset with the recovery key.
+
+Changing the passphrase, replacing the key and turning off all need the recovery key; the passphrase only unlocks and resumes a change already started. Enforced by the app, so share permissions are still what stops someone editing the files.
 
 ## What each PC does
 
