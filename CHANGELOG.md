@@ -1,3 +1,11 @@
+## [1.5.1](https://github.com/TomGreener91/Hanger/compare/v1.5.0...v1.5.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* remove the default application menu from installed builds ([98b46ae](https://github.com/TomGreener91/Hanger/commit/98b46aef6779bc9dd9ed4588eb17c9fb66750781))
+* use the single-deck icon in the tray and three decks on the site ([#5](https://github.com/TomGreener91/Hanger/issues/5)) ([7af99ed](https://github.com/TomGreener91/Hanger/commit/7af99ed733a15a6e19f5d0079bfe26d9b326f7f4))
+
 # [1.5.0](https://github.com/TomGreener91/Hanger/compare/v1.4.0...v1.5.0) (2026-12-23)
 
 
